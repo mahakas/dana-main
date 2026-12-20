@@ -1,0 +1,121 @@
+# docker-compose تولید دانا - روی سرور Debian:
+#   cp .env.production.example .env.production   # مقادیر را پر کن
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+#   bash scripts/migrate.sh   # با DATABASE_URL دیتابیس compose (از داخل شبکه)
+# فقط Caddy پورت عمومی دارد؛ API، وب، دیتابیس و Redis از بیرون در دسترس نیستند.
+name: dana-prod
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-dana}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD را در .env.production تنظیم کن}
+      POSTGRES_DB: ${POSTGRES_DB:-dana}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [dana]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [dana]
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: dana-api:latest
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      HOST: 0.0.0.0
+      DATABASE_URL: postgres://${POSTGRES_USER:-dana}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-dana}
+      REDIS_URL: redis://redis:6379
+      STORAGE_DIR: /data/uploads
+      # فقط Caddy در همین شبکه به API می‌رسد؛ پس X-Forwarded-For از پراکسی خودی است.
+      TRUST_PROXY: "true"
+      WEB_ORIGIN: https://${DOMAIN:-localhost}
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [dana]
+
+  worker:
+    image: dana-api:latest
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER:-dana}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-dana}
+      REDIS_URL: redis://redis:6379
+      STORAGE_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      api: { condition: service_started }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [dana]
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: dana-web:latest
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: /v1
+      API_INTERNAL_URL: http://api:3001
+    depends_on:
+      - api
+    networks: [dana]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - api
+    networks: [dana]
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:
+  caddy_data:
+  caddy_config:
+
+networks:
+  dana:
+    driver: bridge

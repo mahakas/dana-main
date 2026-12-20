@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="دانا">
+  <defs>
+    <linearGradient id="dana-gradient" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3c50e0" />
+      <stop offset="1" stop-color="#8a5bff" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#dana-gradient)" />
+  <circle cx="256" cy="256" r="128" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="10" />
+  <text x="256" y="324" text-anchor="middle" font-family="Vazirmatn, Tahoma, 'Noto Sans Arabic', sans-serif" font-size="205" font-weight="800" fill="#ffffff">د</text>
+</svg>

@@ -1,0 +1,70 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: dana
+      POSTGRES_PASSWORD: dana
+      POSTGRES_DB: dana
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dana -d dana"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  # فضای ذخیره سازگار با S3 برای آپلود presigned (فاز ۳). تصویر رسمی MinIO در
+  # سپتامبر ۲۰۲۶ از Docker Hub حذف شد؛ RustFS جایگزین متن‌باز همان API است.
+  # فقط روی localhost گوش می‌دهد؛ دسترسی مرورگر از تونل/پروکسی انتشار می‌آید.
+  rustfs:
+    image: rustfs/rustfs:latest
+    ports:
+      - "127.0.0.1:9000:9000"
+    environment:
+      RUSTFS_VOLUMES: /data/rustfs0
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-dana}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-change-me-in-dev}
+      RUSTFS_CORS_ALLOWED_ORIGINS: ${S3_CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes:
+      - rustfsdata:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # ساخت بردار معنایی محلی با BGE-M3 (سند ۰۸: embedding محلی، ۱۰۲۴ بعد)؛
+  # مسیر سازگار با OpenAI روی /v1/embeddings. مدل یک‌بار دانلود و در volume می‌ماند.
+  embed:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+    # سقف دسته ۴۰۹۶ توکن: پیش‌فرض TEI هنگام گرم‌شدن چند گیگ بافر می‌گیرد و کنار rerank روی سرور کوچک OOM می‌شود.
+    command: ["--model-id", "BAAI/bge-m3", "--max-batch-tokens", "4096", "--max-client-batch-size", "32"]
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - embedcache:/data
+
+  # رتبه‌بندی دوبارهٔ نامزدهای بازیابی با کراس‌انکودر چندزبانه BGE (سند ۰۸ §۴ اختیاری)؛
+  # فقط وقتی تنظیم ادمین rag_rerank_enabled روشن باشد صدا زده می‌شود و نبودنش چت را نمی‌شکند.
+  rerank:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+    command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--max-batch-tokens", "4096", "--max-client-batch-size", "32"]
+    ports:
+      - "127.0.0.1:8082:80"
+    volumes:
+      - rerankcache:/data
+
+volumes:
+  pgdata:
+  rustfsdata:
+  embedcache:
+  rerankcache:

@@ -1,0 +1,17 @@
+node_modules
+**/node_modules
+.next
+**/.next
+dist
+**/dist
+.git
+.env
+.env.local
+.data
+.backups
+coverage
+playwright-report
+test-results
+*.log
+*.tsbuildinfo
+docs

@@ -1,0 +1,4620 @@
+openapi: 3.1.0
+info:
+  title: Dana API
+  version: 1.0.0
+  description: |
+    قرارداد ماشین‌خوان API پلتفرم آموزشی «دانا» (وب، اندروید، iOS).
+    قواعد: REST + JSON، خطاها با RFC 7807، صفحه‌بندی cursor، مبالغ به ریال (BIGINT)،
+    زمان‌ها ISO 8601 UTC و نمایش در Asia/Tehran. جزئیات در docs/03-architecture.md و docs/21-api-openapi.md.
+  contact:
+    name: Dana backend
+    email: dev@dana.example
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: https://api.dana.example/v1
+    description: Production
+  - url: http://localhost:3001/v1
+    description: Local development
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+  - name: Me
+  - name: Meta
+  - name: Materials
+  - name: Chat
+  - name: ExamPrep
+  - name: Quiz
+  - name: Flashcards
+  - name: MockExam
+  - name: Podcast
+  - name: Whiteboard
+  - name: OralExam
+  - name: Billing
+  - name: Payments
+  - name: IAP
+  - name: ExamArchive
+  - name: AdminContent
+  - name: Ops
+  - name: Notifications
+  - name: Gamification
+  - name: Family
+  - name: Teacher
+  - name: Admin
+
+paths:
+  /health:
+    get:
+      tags: [Meta]
+      operationId: getHealth
+      security: []
+      summary: سلامت سرویس و اتصال دیتابیس
+      responses:
+        '200':
+          description: سالم
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, db]
+                properties:
+                  status: { type: string, example: ok }
+                  db: { type: string, example: ok }
+        '503':
+          description: دیتابیس در دسترس نیست
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, db, detail]
+                properties:
+                  status: { type: string, example: error }
+                  db: { type: string, example: unavailable }
+                  detail: { type: string }
+  /auth/otp/request:
+    post:
+      tags: [Auth]
+      operationId: requestOtp
+      security: []
+      summary: ارسال کد یک‌بارمصرف
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone:
+                  type: string
+                  pattern: '^09\d{9}$'
+                  example: '09999000001'
+      responses:
+        '200':
+          description: کد ارسال شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  expiresIn: { type: integer, example: 300 }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /auth/otp/verify:
+    post:
+      tags: [Auth]
+      operationId: verifyOtp
+      security: []
+      summary: تأیید کد و دریافت توکن‌ها
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, code]
+              properties:
+                phone: { type: string, example: '09999000001' }
+                code: { type: string, pattern: '^\d{6}$', example: '123456' }
+      responses:
+        '200':
+          description: توکن دسترسی صادر شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accessToken: { type: string }
+                  expiresIn: { type: integer, example: 900 }
+                  user: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshToken
+      security: []
+      summary: تمدید نشست (کوکی refresh چرخشی)
+      parameters:
+        - $ref: '#/components/parameters/RefreshCookie'
+      responses:
+        '200':
+          description: توکن جدید
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accessToken: { type: string }
+                  expiresIn: { type: integer, example: 900 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: خروج و ابطال نشست جاری
+      parameters:
+        - $ref: '#/components/parameters/RefreshCookie'
+      responses:
+        '204': { description: انجام شد }
+  /auth/logout-all:
+    post:
+      tags: [Auth]
+      operationId: logoutAll
+      summary: خروج از همه دستگاه‌ها (ابطال همه نشست‌ها)
+      parameters:
+        - $ref: '#/components/parameters/RefreshCookie'
+      responses:
+        '204': { description: انجام شد }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me:
+    get:
+      tags: [Me]
+      operationId: getMe
+      summary: پروفایل من
+      responses:
+        '200':
+          description: پروفایل
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Me]
+      operationId: updateMe
+      summary: ویرایش پروفایل
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 80 }
+                grade: { type: string, example: 'دوازدهم' }
+                email: { type: string, format: email }
+                birthYear: { type: integer, minimum: 1920, maximum: 2100 }
+                birthDate: { type: string, format: date, example: '2013-05-01', description: تاریخ تولد کامل؛ اگر داده شود سال تولد از آن مشتق می‌شود و سن زیر ۱۳ سال دقیق سنجیده می‌شود }
+                parentEmail: { type: string, format: email }
+      responses:
+        '200':
+          description: به‌روزشده
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+    delete:
+      tags: [Me]
+      operationId: deleteMe
+      summary: حذف حساب و ناشناس‌سازی داده کاربر
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: { type: boolean, enum: [true] }
+      responses:
+        '204': { description: حذف شد }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: آخرین مالک ادمین نمی‌تواند حسابش را حذف کند
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422':
+          description: تأیید صریح لازم است
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /meta/subjects:
+    get:
+      tags: [Meta]
+      operationId: listSubjects
+      security: []
+      summary: دروس و سطوح
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Subject' }
+  /meta/plans:
+    get:
+      tags: [Meta]
+      operationId: listPlans
+      security: []
+      summary: پلن‌های اشتراک و قیمت
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Plan' }
+  /meta/locales:
+    get:
+      tags: [Meta]
+      operationId: listLocales
+      security: []
+      summary: زبان‌های فعال رابط (fa پیش‌فرض؛ en با تنظیم english_enabled ادمین)
+      responses:
+        '200':
+          description: زبان پیش‌فرض و زبان‌های فعال
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [defaultLocale, locales]
+                properties:
+                  defaultLocale: { type: string, example: fa }
+                  locales:
+                    type: array
+                    items: { type: string, enum: [fa, en] }
+  /meta/materials-upload:
+    get:
+      tags: [Meta]
+      operationId: getMaterialsUploadSettings
+      security: []
+      summary: تنظیم نمایش پیشرفت آپلود فایل درسی (materials_upload_progress_enabled ادمین)
+      responses:
+        '200':
+          description: آیا نوار پیشرفت آپلود (کیلوبایت و درصد) به کاربر نشان داده شود
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [progressEnabled]
+                properties:
+                  progressEnabled: { type: boolean, example: true }
+                  presignedEnabled: { type: boolean, example: false, description: آپلود مستقیم presigned در این استقرار تنظیم و با تنظیم ادمین روشن است }
+  /materials:
+    get:
+      tags: [Materials]
+      operationId: listMaterials
+      summary: مواد درسی من
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: صفحه‌ای از مواد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Material' }
+                  nextCursor: { type: [string, 'null'] }
+    post:
+      tags: [Materials]
+      operationId: uploadMaterial
+      summary: آپلود multipart فایل درسی به سرور (مسیر جایگزین وقتی presigned تنظیم نیست)؛ با صف روشن ماده در وضعیت uploaded ثبت و پردازش در صف انجام می‌شود
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                title: { type: string }
+      responses:
+        '201':
+          description: ثبت شد؛ با صف روشن وضعیت uploaded دارد و با صف خاموش آماده است
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Material' }
+        '403': { description: آپلود فایل درسی توسط مدیریت غیرفعال است }
+        '413': { description: فایل بزرگ‌تر از سقف مجاز }
+        '422': { description: نوع فایل پشتیبانی نمی‌شود، محتوا ناهمخوان است، یا متنی از فایل استخراج نشد }
+        '503': { description: صف پردازش در دسترس نیست }
+  /materials/uploads:
+    post:
+      tags: [Materials]
+      operationId: initMaterialUpload
+      summary: شروع آپلود؛ اگر presigned تنظیم باشد لینک امضاشده PUT مستقیم می‌دهد، وگرنه multipart
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, sizeBytes]
+              properties:
+                filename: { type: string, maxLength: 255 }
+                title: { type: string, maxLength: 200 }
+                sizeBytes: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: presigned تنظیم نیست؛ کلاینت با multipart به POST /materials آپلود کند
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mode]
+                properties:
+                  mode: { type: string, enum: [multipart] }
+        '201':
+          description: ماده با وضعیت uploaded ساخته شد؛ لینک امضاشده پنج‌دقیقه‌ای برای PUT مستقیم فایل
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mode, materialId, s3Key, uploadUrl, expiresInSeconds]
+                properties:
+                  mode: { type: string, enum: [presigned] }
+                  materialId: { type: string, format: uuid }
+                  s3Key: { type: string }
+                  uploadUrl: { type: string }
+                  expiresInSeconds: { type: integer, example: 300 }
+        '403': { description: آپلود فایل درسی توسط مدیریت غیرفعال است }
+        '413': { description: فایل بزرگ‌تر از سقف مجاز }
+        '422': { description: نوع فایل پشتیبانی نمی‌شود }
+  /materials/{id}/complete:
+    post:
+      tags: [Materials]
+      operationId: completeMaterialUpload
+      summary: پایان آپلود مستقیم یا تلاش دوباره پردازش؛ وجود و حجم واقعی فایل سمت سرور بررسی و پردازش در صف ثبت می‌شود
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: ماده آماده است یا همین حالا در حال پردازش است
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Material' }
+        '202':
+          description: فایل بررسی شد و پردازش در صف ثبت شد؛ وضعیت uploaded تا آماده‌شدن
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Material' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { description: فایل بزرگ‌تر از سقف مجاز }
+        '422': { description: فایل آپلودشده یافت نشد یا خالی است }
+        '503': { description: صف پردازش یا فضای ذخیره در دسترس نیست }
+  /materials/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Materials]
+      operationId: getMaterial
+      summary: وضعیت پردازش و متن استخراجی
+      responses:
+        '200':
+          description: ماده
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Material' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Materials]
+      operationId: updateMaterialText
+      summary: ویرایش متن استخراجی یا عنوان ماده؛ با ذخیره متن، تکه‌های قبلی جایگزین می‌شوند
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: { type: string, minLength: 1 }
+                title: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        '200':
+          description: ماده به‌روزشده با متن استخراجی تازه
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Material' }
+        '403': { description: ویرایش متن استخراجی توسط مدیریت غیرفعال است }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { description: متن خالی یا نامعتبر } 
+    delete:
+      tags: [Materials]
+      operationId: deleteMaterial
+      summary: حذف ماده و داده استخراجی
+      responses:
+        '204': { description: حذف شد }
+  /chat/threads:
+    get:
+      tags: [Chat]
+      operationId: listChatThreads
+      summary: گفتگوهای من (پین‌شده‌ها اول)
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: q
+          in: query
+          description: جستجو در عنوان گفتگو (سمت سرور)
+          schema: { type: string, maxLength: 120 }
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ChatThread' }
+                  nextCursor: { type: [string, 'null'] }
+    post:
+      tags: [Chat]
+      operationId: createChatThread
+      summary: شروع گفتگوی جدید
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 120 }
+                materialIds:
+                  type: array
+                  items: { type: string, format: uuid }
+      responses:
+        '201':
+          description: ساخته شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatThread' }
+  /chat/threads/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Chat]
+      operationId: patchChatThread
+      summary: تغییر عنوان یا وضعیت پین گفتگو
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, minLength: 1, maxLength: 120 }
+                pinned: { type: boolean, description: true یعنی پین، false یعنی برداشتن پین }
+      responses:
+        '200':
+          description: گفتگوی به‌روزشده
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatThread' }
+        '403': { description: پین‌کردن گفتگو توسط مدیریت غیرفعال است }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { description: نه عنوان و نه وضعیت پین ارسال نشده، یا عنوان نامعتبر است }
+    delete:
+      tags: [Chat]
+      operationId: deleteChatThread
+      summary: حذف نرم گفتگو
+      responses:
+        '204': { description: حذف شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /chat/threads/{id}/messages:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Chat]
+      operationId: listChatMessages
+      summary: پیام‌های گفتگو
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ChatMessage' }
+                  nextCursor: { type: [string, 'null'] }
+    post:
+      tags: [Chat]
+      operationId: sendChatMessage
+      summary: ارسال پیام؛ پاسخ به صورت SSE برگردانده می‌شود
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string, maxLength: 4000 }
+                materialIds:
+                  type: array
+                  description: پیوست مستقیم عکس/PDF در چت (فاز ۶)؛ ماده باید آماده و متعلق به کاربر باشد
+                  items: { type: string, format: uuid }
+                mode:
+                  type: string
+                  enum: [step, socratic]
+                  default: step
+      responses:
+        '200':
+          description: >-
+            جریان SSE با eventهای token و done و error و usage. بدنه usage شامل
+            tokensIn و tokensOut (توکن این پاسخ) و used و limit و remaining
+            (سهمیه روزانه پلن) است. پاسخ موفق در رویداد done علاوه بر messageId
+            می‌تواند sources (منابع با عنوان و صفحه) هم داشته باشد. در گفتگوی
+            متصل به ماده درسی، اگر منبع مرتبطی پیدا نشود پاسخ ثابت سروری
+            «پیدا نشد» بدون فراخوانی مدل برمی‌گردد (فاز ۳).
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /chat/threads/{id}/stop:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Chat]
+      operationId: stopChatGeneration
+      summary: توقف صریح تولید پاسخ جاری (بخش تولیدشده با پرچم ناتمام ذخیره می‌شود)
+      responses:
+        '200':
+          description: نتیجه درخواست توقف
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stopped]
+                properties:
+                  stopped: { type: boolean }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /exam-preps:
+    post:
+      tags: [ExamPrep]
+      operationId: createExamPrep
+      summary: ساخت برنامه آمادگی امتحان از مواد آماده (استخراج ۸ تا ۲۰ موضوع و پخش روی روزها تا امتحان)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [examDate, materialIds]
+              properties:
+                title: { type: string, maxLength: 200 }
+                subjectId: { type: string, format: uuid }
+                examDate: { type: string, format: date }
+                materialIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { type: string, format: uuid }
+      responses:
+        '201':
+          description: برنامه در حال تولید
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExamPrep' }
+    get:
+      tags: [ExamPrep]
+      operationId: listExamPreps
+      summary: برنامه‌های من
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ExamPrep' }
+  /exam-preps/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [ExamPrep]
+      operationId: getExamPrep
+      summary: جزئیات برنامه و mastery موضوعات
+      responses:
+        '200':
+          description: برنامه
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExamPrep' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [ExamPrep]
+      operationId: updateExamPrep
+      summary: ویرایش عنوان یا تاریخ امتحان (با تغییر تاریخ، روز مطالعه موضوع‌ها دوباره پخش می‌شود)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 200 }
+                examDate: { type: string, format: date }
+      responses:
+        '200':
+          description: برنامه به‌روزشده
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExamPrep' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [ExamPrep]
+      operationId: deleteExamPrep
+      summary: حذف نرم برنامه
+      responses:
+        '204': { description: حذف شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /exam-preps/{id}/topics:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [ExamPrep]
+      operationId: createExamTopic
+      summary: افزودن موضوع به برنامه
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, maxLength: 200 }
+                summary: { type: ['string', 'null'] }
+                weight: { type: integer, minimum: 1, maximum: 5, default: 3 }
+                estMinutes: { type: integer, minimum: 1, maximum: 600, default: 30 }
+                studyDate: { type: ['string', 'null'], format: date }
+                mastery: { type: string, enum: [new, learning, mastered] }
+      responses:
+        '201':
+          description: موضوع ساخته شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExamTopic' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /exam-preps/{id}/topics/reorder:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [ExamPrep]
+      operationId: reorderExamTopics
+      summary: تغییر ترتیب موضوع‌ها (فهرست باید دقیقاً همه شناسه‌های برنامه باشد)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [topicIds]
+              properties:
+                topicIds:
+                  type: array
+                  minItems: 1
+                  items: { type: string, format: uuid }
+      responses:
+        '200':
+          description: ترتیب تازه
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  topics:
+                    type: array
+                    items: { $ref: '#/components/schemas/ExamTopic' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /exam-preps/{id}/topics/{topicId}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - name: topicId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [ExamPrep]
+      operationId: updateExamTopic
+      summary: ویرایش موضوع (عنوان، خلاصه، اهمیت، زمان، روز مطالعه، وضعیت تسلط)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 200 }
+                summary: { type: ['string', 'null'] }
+                weight: { type: integer, minimum: 1, maximum: 5 }
+                estMinutes: { type: integer, minimum: 1, maximum: 600 }
+                studyDate: { type: ['string', 'null'], format: date }
+                mastery: { type: string, enum: [new, learning, mastered] }
+      responses:
+        '200':
+          description: موضوع به‌روزشده
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExamTopic' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [ExamPrep]
+      operationId: deleteExamTopic
+      summary: حذف موضوع
+      responses:
+        '204': { description: حذف شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /exam-preps/{id}/share:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [ExamPrep]
+      operationId: createExamPrepShareLink
+      summary: ساخت لینک اشتراک فقط‌خواندنی برنامه برای هم‌کلاسی (توکن خام فقط همین یک بار برمی‌گردد؛ در دیتابیس هش آن است و لینک قبلی باطل می‌شود)
+      responses:
+        '201':
+          description: لینک ساخته شد
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shareToken, sharePath, shared]
+                properties:
+                  shareToken: { type: string }
+                  sharePath: { type: string, example: /shared/exam-prep/TOKEN }
+                  shared: { type: boolean }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { description: اشتراک‌گذاری توسط مدیریت غیرفعال است }
+    delete:
+      tags: [ExamPrep]
+      operationId: revokeExamPrepShareLink
+      summary: باطل‌کردن لینک اشتراک برنامه
+      responses:
+        '204': { description: لینک باطل شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /exam-preps/shared/{token}:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [ExamPrep]
+      operationId: getSharedExamPrep
+      summary: نمای عمومی فقط‌خواندنی برنامه اشتراکی (بدون ورود؛ بدون فایل‌ها و شناسه کاربر)
+      responses:
+        '200':
+          description: برنامه اشتراکی
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SharedExamPrep' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /quizzes:
+    post:
+      tags: [Quiz]
+      operationId: createQuiz
+      summary: تولید کوییز چندنوعی (single/multi/short/essay) از مواد یا از یک موضوع برنامه؛ کوییز موضوعی پیش‌فرض ۵ سؤال (۳ تک‌گزینه، ۱ کوتاه، ۱ تشریحی)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                materialIds:
+                  type: array
+                  minItems: 1
+                  items: { type: string, format: uuid }
+                topicId: { type: string, format: uuid }
+                count: { type: integer, minimum: 3, maximum: 30 }
+      responses:
+        '201':
+          description: کوییز ساخته شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quiz' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /quizzes/{id}/start:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Quiz]
+      operationId: startQuiz
+      summary: شروع کوییز
+      responses:
+        '200':
+          description: سؤال‌ها بدون کلید
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  attemptId: { type: string, format: uuid }
+                  questions:
+                    type: array
+                    items: { $ref: '#/components/schemas/QuizQuestion' }
+  /quizzes/{id}/answers:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Quiz]
+      operationId: submitQuizAnswers
+      summary: ثبت پاسخ‌ها و دریافت نتیجه
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attemptId, answers]
+              properties:
+                attemptId: { type: string, format: uuid }
+                answers:
+                  type: array
+                  items:
+                    type: object
+                    required: [questionId]
+                    description: بر حسب نوع سؤال دقیقاً یکی از choice (single)، choices (multi) یا text (short/essay)
+                    properties:
+                      questionId: { type: string, format: uuid }
+                      choice: { type: integer, minimum: 0 }
+                      choices:
+                        type: array
+                        maxItems: 20
+                        items: { type: integer, minimum: 0 }
+                      text: { type: string, maxLength: 4000 }
+                      timeMs: { type: integer }
+      responses:
+        '200':
+          description: نتیجه
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuizResult' }
+  /flashcards/generate:
+    post:
+      tags: [Flashcards]
+      operationId: generateFlashcards
+      summary: ساخت فلش‌کارت با هوش مصنوعی از مواد آماده یا یک موضوع برنامه
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                materialIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { type: string, format: uuid }
+                topicId: { type: string, format: uuid }
+                count: { type: integer, minimum: 1, maximum: 30, default: 10 }
+      responses:
+        '201':
+          description: کارت‌های ساخته‌شده
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cards:
+                    type: array
+                    items: { $ref: '#/components/schemas/Flashcard' }
+                  count: { type: integer }
+  /flashcards:
+    post:
+      tags: [Flashcards]
+      operationId: createFlashcard
+      summary: ساخت دستی فلش‌کارت
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [front, back]
+              properties:
+                front: { type: string }
+                back: { type: string }
+                topicId: { type: string, format: uuid }
+      responses:
+        '201':
+          description: کارت ساخته شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Flashcard' }
+    get:
+      tags: [Flashcards]
+      operationId: listFlashcards
+      summary: همه فلش‌کارت‌های من بر حسب موعد
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Flashcard' }
+  /flashcards/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    delete:
+      tags: [Flashcards]
+      operationId: deleteFlashcard
+      summary: حذف فلش‌کارت
+      responses:
+        '204': { description: حذف شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /flashcards/due:
+    get:
+      tags: [Flashcards]
+      operationId: listDueFlashcards
+      summary: کارت‌های موعد مرور (SM-2)
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Flashcard' }
+  /flashcards/{id}/review:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Flashcards]
+      operationId: reviewFlashcard
+      summary: ثبت مرور و کیفیت پاسخ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quality]
+              properties:
+                quality: { type: integer, minimum: 0, maximum: 5 }
+      responses:
+        '200':
+          description: کارت با موعد بعدی
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Flashcard' }
+  /mock-exams:
+    post:
+      tags: [MockExam]
+      operationId: createMockExam
+      summary: ساخت امتحان آزمایشی زمان‌دار از برنامه امتحان یا مواد آماده (سؤال‌های single/multi/short با موضوع هر سؤال؛ بدون کلید تصحیح در پاسخ)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 200 }
+                examPrepId: { type: string, format: uuid }
+                materialIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { type: string, format: uuid }
+                durationMin: { type: integer, minimum: 5, maximum: 180, description: نبودش یعنی مدت پیش‌فرض تنظیم ادمین }
+                count: { type: integer, minimum: 3, maximum: 30, default: 10 }
+      responses:
+        '201':
+          description: امتحان ساخته شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MockExamCreated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { description: درخواست نامعتبر یا مهلت امتحان تمام شده است }
+    get:
+      tags: [MockExam]
+      operationId: listMockExams
+      summary: امتحان‌های آزمایشی من
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MockExam' }
+  /mock-exams/{id}/start:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [MockExam]
+      operationId: startMockExam
+      summary: شروع تلاش امتحان (مهلت از همین لحظه سمت سرور حساب می‌شود؛ تلاش بازِ منقضی‌نشده از سر گرفته می‌شود)
+      responses:
+        '200':
+          description: تلاش شروع شد؛ سؤال‌ها بدون کلید
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MockExamStart' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: این تلاش قبلاً ثبت شده است }
+  /mock-exams/{id}/attempts/{attemptId}/submit:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - name: attemptId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [MockExam]
+      operationId: submitMockExam
+      summary: ثبت پاسخ‌ها و دریافت نمره ۰ تا ۱۰۰ با تفکیک موضوع و ضعف‌ها (پاسخ بی‌پاسخ سؤال غلط حساب می‌شود)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answers]
+              properties:
+                answers:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [questionId]
+                    properties:
+                      questionId: { type: string, format: uuid }
+                      choice: { type: integer, minimum: 0 }
+                      choices:
+                        type: array
+                        maxItems: 20
+                        items: { type: integer, minimum: 0 }
+                      text: { type: string, maxLength: 4000 }
+      responses:
+        '200':
+          description: نتیجه و گزارش ضعف موضوعی
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MockExamResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: این تلاش قبلاً ثبت شده است }
+        '422': { description: درخواست نامعتبر یا مهلت امتحان تمام شده است }
+  /mock-exams/{id}/result:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [MockExam]
+      operationId: getMockExamResult
+      summary: آخرین نتیجه ثبت‌شده امتحان (کارنامه و تحلیل ضعف موضوعی)
+      responses:
+        '200':
+          description: کارنامه
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MockExamResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /podcasts:
+    post:
+      tags: [Podcast]
+      operationId: createPodcast
+      summary: درخواست پادکست درسی از مواد
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: دست‌کم یکی از materialIds یا topicId لازم است (فاز ۶)
+              properties:
+                materialIds:
+                  type: array
+                  maxItems: 10
+                  items: { type: string, format: uuid }
+                topicId: { type: string, format: uuid }
+                voice: { type: string, enum: [female, male], default: female }
+      responses:
+        '202':
+          description: در صف تولید
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Podcast' }
+    get:
+      tags: [Podcast]
+      operationId: listPodcasts
+      summary: پادکست‌های من
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Podcast' }
+  /podcasts/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Podcast]
+      operationId: getPodcast
+      summary: یک پادکست (پیگیری وضعیت ساخت)
+      responses:
+        '200':
+          description: پادکست
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Podcast' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /podcasts/{id}/audio:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Podcast]
+      operationId: downloadPodcastAudio
+      summary: دانلود/پخش MP3 پادکست آماده (فقط مالک)
+      responses:
+        '200':
+          description: فایل MP3 ‏۶۴kbps مونو
+          content:
+            audio/mpeg:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: پادکست هنوز آماده نیست }
+        '410': { description: فایل صوتی منقضی شده است (نگه‌داری سند ۰۴) }
+  /whiteboards:
+    post:
+      tags: [Whiteboard]
+      operationId: createWhiteboard
+      summary: ذخیره تخته تازه (صحنه JSON + تصویر PNG اختیاری)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WhiteboardSave' }
+      responses:
+        '201':
+          description: تخته ذخیره شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Whiteboard' }
+        '422': { description: صحنه یا تصویر PNG نامعتبر است }
+    get:
+      tags: [Whiteboard]
+      operationId: listWhiteboards
+      summary: تخته‌های من
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Whiteboard' }
+  /whiteboards/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Whiteboard]
+      operationId: getWhiteboard
+      summary: یک تخته با صحنه کامل (بازپخش)
+      responses:
+        '200':
+          description: تخته
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Whiteboard' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Whiteboard]
+      operationId: updateWhiteboard
+      summary: ذخیره دوباره تخته (عنوان/صحنه/PNG)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WhiteboardSave' }
+      responses:
+        '200':
+          description: تخته به‌روز شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Whiteboard' }
+    delete:
+      tags: [Whiteboard]
+      operationId: deleteWhiteboard
+      summary: حذف تخته و تصویرش
+      responses:
+        '204': { description: حذف شد }
+  /whiteboards/{id}/png:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Whiteboard]
+      operationId: downloadWhiteboardPng
+      summary: تصویر PNG ذخیره‌شده تخته (فقط مالک)
+      responses:
+        '200':
+          description: تصویر PNG
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /oral-exams/question:
+    post:
+      tags: [OralExam]
+      operationId: createOralQuestion
+      summary: صدور سؤال شفاهی و rubric آن از یک موضوع برنامه (سرور ذخیره می‌کند؛ نمره‌دهی با همین rubric ذخیره‌شده است)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [topicId]
+              properties:
+                topicId: { type: string, format: uuid }
+      responses:
+        '201':
+          description: سؤال صادر شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OralQuestion' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /oral-exams/{id}/answer:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [OralExam]
+      operationId: submitOralAnswer
+      summary: ثبت پاسخ شفاهی (رونویسی گفتار مرورگر یا تایپ‌شده) و نمره‌دهی سرور با rubric؛ تبدیل گفتار به متن سمت سرور در فاز ۶ رسانه می‌آید
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [transcript]
+              properties:
+                transcript: { type: string, minLength: 1, maxLength: 4000 }
+      responses:
+        '200':
+          description: نمره و بازخورد شفاهی
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OralExam' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: این پاسخ قبلاً نمره گرفته است }
+  /oral-exams/{id}/audio:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [OralExam]
+      operationId: submitOralAudio
+      summary: ارسال پاسخ صوتی ضبط‌شده؛ رونویسی سرور (Whisper فارسی) و نمره‌دهی در صف رسانه (فاز ۶)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [audio]
+              properties:
+                audio: { type: string, format: binary }
+      responses:
+        '202':
+          description: در حال رونویسی/نمره‌دهی؛ وضعیت با GET تکی دنبال می‌شود
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OralExam' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: پاسخ قبلاً نمره گرفته یا در حال پردازش است }
+        '413': { description: فایل صوتی بیش از سقف حجم مدیریت است }
+        '422': { description: ظرف صوتی از امضای واقعی فایل پشتیبانی نمی‌شود }
+  /oral-exams/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [OralExam]
+      operationId: getOralExam
+      summary: یک امتحان شفاهی (پیگیری وضعیت پردازش صوتی)
+      responses:
+        '200':
+          description: امتحان شفاهی
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OralExam' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /oral-exams:
+    get:
+      tags: [OralExam]
+      operationId: listOralExams
+      summary: امتحان‌های شفاهی من
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/OralExam' }
+  /billing/plans:
+    get:
+      tags: [Billing]
+      operationId: listBillingPlans
+      security: []
+      summary: پلن‌های فعال فروش (همان کاتالوگ عمومی)
+      responses:
+        '200':
+          description: فهرست پلن‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Plan' }
+  /billing/orders:
+    get:
+      tags: [Billing]
+      operationId: listOrders
+      summary: سفارش‌های من با صفحه‌بندی cursor
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: فهرست سفارش‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Order' }
+                  nextCursor: { type: [string, 'null'] }
+    post:
+      tags: [Billing]
+      operationId: createOrder
+      summary: ساخت سفارش خرید پلن یا کیف پول
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [planId]
+              properties:
+                planId: { type: string, format: uuid }
+                couponCode: { type: string }
+      responses:
+        '201':
+          description: سفارش ساخته شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+  /billing/orders/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Billing]
+      operationId: getOrder
+      summary: وضعیت سفارش
+      responses:
+        '200':
+          description: سفارش
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+  /billing/wallet:
+    get:
+      tags: [Billing]
+      operationId: getWallet
+      summary: کیف پول و گردش
+      responses:
+        '200':
+          description: کیف پول
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Wallet' }
+  /billing/wallet/topups:
+    post:
+      tags: [Billing]
+      operationId: createWalletTopup
+      summary: ساخت سفارش شارژ کیف پول
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountRial]
+              properties:
+                amountRial: { type: string, pattern: '^[0-9]+$', description: 'مبلغ به ریال، بین 10000 تا 100000000' }
+      responses:
+        '201':
+          description: سفارش شارژ ساخته شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+  /billing/invoices:
+    get:
+      tags: [Billing]
+      operationId: listInvoices
+      summary: فاکتورهای من
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Invoice' }
+  /billing/invoices/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Billing]
+      operationId: getInvoice
+      summary: دانلود فاکتور PDF
+      responses:
+        '200':
+          description: فایل PDF
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+  /payments/initiate:
+    post:
+      tags: [Payments]
+      operationId: initiatePayment
+      summary: شروع پرداخت درگاه ایرانی
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orderId]
+              properties:
+                orderId: { type: string, format: uuid }
+                gateway:
+                  type: string
+                  enum: [zarinpal, zibal]
+                  default: zarinpal
+      responses:
+        '201':
+          description: لینک پرداخت
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  paymentId: { type: string, format: uuid }
+                  redirectUrl: { type: string, format: uri }
+  /payments/callback:
+    get:
+      tags: [Payments]
+      operationId: paymentCallbackGet
+      security: []
+      summary: بازگشت مرورگر از درگاه؛ verify سروری و ریدایرکت به صفحه صورتحساب وب
+      parameters:
+        - name: authority
+          in: query
+          schema: { type: string }
+          description: authority زرین‌پال یا trackId زیبال (trackId هم پذیرفته می‌شود)
+        - name: status
+          in: query
+          schema: { type: string }
+          description: وضعیت درگاه برای اطلاع؛ سرور هرگز به آن اعتماد نمی‌کند و verify جداگانه می‌زند
+      responses:
+        '302': { description: ریدایرکت به /a/billing با پارامتر payment=success|failed|pending }
+        '200': { description: authority ناشناخته؛ بدون اثر }
+    post:
+      tags: [Payments]
+      operationId: paymentCallback
+      security: []
+      summary: دریافت callback درگاه (فقط سرور به سرور)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                authority: { type: string }
+                trackId: { type: integer }
+                status: { type: string }
+                success: { type: string }
+      responses:
+        '200': { description: پس از verify سروری؛ در صورت موفقیت سفارش فعال شده است }
+  /payments/{id}/verify:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Payments]
+      operationId: verifyPayment
+      summary: تأیید سرور به سرور پرداخت
+      responses:
+        '200':
+          description: تأیید شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '409': { description: قبلاً تأیید یا منقضی شده }
+  /payments/{id}/inquiry:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Payments]
+      operationId: inquiryPayment
+      summary: استعلام وضعیت از درگاه
+      responses:
+        '200':
+          description: وضعیت فعلی
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+  /gamification/streak:
+    get:
+      tags: [Gamification]
+      operationId: getStreak
+      summary: زنجیره روزانه، XP و نشان‌ها
+      responses:
+        '200':
+          description: وضعیت
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  streakDays: { type: integer }
+                  xp: { type: integer }
+                  badges:
+                    type: array
+                    items: { type: string }
+  /gamification/daily-challenge/today:
+    get:
+      tags: [Gamification]
+      operationId: getDailyChallenge
+      summary: چالش روزانه امروز (روز تهران)؛ اگر ساخته نشده باشد همان‌جا ساخته می‌شود و پاسخ درست تا تکمیل برنمی‌گردد
+      responses:
+        '200':
+          description: وضعیت چالش امروز
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  challenge:
+                    type: [object, 'null']
+                    properties:
+                      id: { type: string, format: uuid }
+                      day: { type: string, format: date }
+                      title: { type: string }
+                      prompt: { type: string }
+                      choices:
+                        type: array
+                        items: { type: string }
+                      xpReward: { type: integer }
+                      status: { type: string, enum: [pending, completed] }
+                      chosenIndex: { type: [integer, 'null'] }
+                      correctIndex: { type: integer }
+                      correct: { type: boolean }
+                      explanation: { type: string }
+                      xpAwarded: { type: integer }
+        '422': { $ref: '#/components/responses/Validation' }
+  /gamification/daily-challenge/answer:
+    post:
+      tags: [Gamification]
+      operationId: answerDailyChallenge
+      summary: پاسخ به چالش امروز؛ اولین پاسخ XP می‌دهد و تکرار همان نتیجه ذخیره‌شده را بدون XP دوباره برمی‌گرداند
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [choice]
+              properties:
+                choice: { type: integer, minimum: 0, maximum: 3 }
+      responses:
+        '200': { description: نتیجه چالش }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /study/heartbeat:
+    post:
+      tags: [Gamification]
+      operationId: studyHeartbeat
+      summary: ثبت زمان مطالعه صفحه قابل مشاهده؛ سرور مقدار را به سقف تنظیم ادمین می‌بُرد و به روز تهران نسبت می‌دهد
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [seconds]
+              properties:
+                seconds: { type: integer, minimum: 1, maximum: 3600 }
+      responses:
+        '200':
+          description: زمان امروز
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  day: { type: string, format: date }
+                  addedSeconds: { type: integer }
+                  totalSeconds: { type: integer }
+                  totalMinutesToday: { type: integer }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /study/summary:
+    get:
+      tags: [Gamification]
+      operationId: getStudySummary
+      summary: خلاصهٔ فقط‌خواندنی زمان مطالعهٔ کاربر در روزهای اخیر (روز تهران) برای داشبورد
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 30, default: 7 }
+      responses:
+        '200':
+          description: خلاصهٔ زمان مطالعه
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  days:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        day: { type: string, format: date }
+                        seconds: { type: integer }
+                        minutes: { type: integer }
+                  totalSeconds: { type: integer }
+                  totalMinutes: { type: integer }
+                  todaySeconds: { type: integer }
+                  todayMinutes: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ---------- فاز ۷: خانواده، معلم و گیمیفیکیشن ----------
+  /family/link-codes:
+    post:
+      tags: [Family]
+      operationId: createFamilyLinkCode
+      summary: ساخت کد یک‌بارمصرف لینک والد (دانش‌آموز)
+      responses:
+        '201':
+          description: کد فقط همین‌جا یک‌بار نشان داده می‌شود
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string, example: "123456" }
+                  expiresAt: { type: string, format: date-time }
+  /family/link-codes/redeem:
+    post:
+      tags: [Family]
+      operationId: redeemFamilyLinkCode
+      summary: مصرف کد لینک توسط والد با شماره دانش‌آموز
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, code]
+              properties:
+                phone: { type: string }
+                code: { type: string, example: "123456" }
+      responses:
+        '201': { description: لینک ساخته شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /family/children:
+    get:
+      tags: [Family]
+      operationId: listLinkedChildren
+      summary: فرزندان لینک‌شده والد با خلاصه پیشرفت (بدون محتوای پیام‌ها)، دقایق مطالعه ۷ روز و وضعیت اعلان هفتگی
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        linkId: { type: string, format: uuid }
+                        linkedAt: { type: string, format: date-time }
+                        weeklyDigestEnabled: { type: boolean }
+                        lastDigestAt: { type: [string, 'null'], format: date-time }
+                        studyMinutesLast7Days: { type: integer }
+                        streakDays: { type: integer }
+                        xp: { type: integer }
+  /family/children/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Family]
+      operationId: getLinkedChild
+      summary: جزئیات یک فرزند لینک‌شده؛ فرزند غیرلینک‌شده 404 است
+      responses:
+        '200': { description: جزئیات }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Family]
+      operationId: revokeChildLink
+      summary: لغو لینک توسط والد
+      responses:
+        '204': { description: لینک لغو شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /family/children/{id}/notifications:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Family]
+      operationId: updateChildNotificationPrefs
+      summary: روشن/خاموش‌کردن خلاصه هفتگی برای همان فرزند لینک‌شده (فقط با لینک فعال؛ audit می‌شود)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [weeklyDigest]
+              properties:
+                weeklyDigest: { type: boolean }
+      responses:
+        '200':
+          description: تنظیم ذخیره شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  childId: { type: string, format: uuid }
+                  weeklyDigestEnabled: { type: boolean }
+                  lastDigestAt: { type: [string, 'null'], format: date-time }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /family/children/{id}/consent:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Family]
+      operationId: grantParentalConsent
+      summary: ثبت رضایت والد برای دانش‌آموز زیر ۱۳ سال
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                parentEmail: { type: string, format: email }
+      responses:
+        '200': { description: رضایت ثبت شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /family/children/{id}/transfer-subscription:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Family]
+      operationId: transferSubscriptionToChild
+      summary: انتقال اشتراک فعال والد به فرزند لینک‌شده
+      responses:
+        '200': { description: اشتراک منتقل شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /family/children/{id}/report:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - name: format
+        in: query
+        schema: { type: string, enum: [pdf, docx], default: pdf }
+    get:
+      tags: [Family]
+      operationId: downloadChildReport
+      summary: گزارش PDF یا DOCX فرزند لینک‌شده
+      responses:
+        '200':
+          description: فایل گزارش
+          content:
+            application/pdf: {}
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document: {}
+        '404': { $ref: '#/components/responses/NotFound' }
+  /family/parents:
+    get:
+      tags: [Family]
+      operationId: listLinkedParents
+      summary: والدهای لینک‌شده دانش‌آموز
+      responses:
+        '200': { description: فهرست }
+  /family/parents/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    delete:
+      tags: [Family]
+      operationId: revokeParentLink
+      summary: لغو لینک توسط دانش‌آموز
+      responses:
+        '204': { description: لینک لغو شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /me/role-requests:
+    get:
+      tags: [Me]
+      operationId: listMyRoleRequests
+      summary: درخواست‌های نقش من
+      responses:
+        '200': { description: فهرست }
+    post:
+      tags: [Me]
+      operationId: createRoleRequest
+      summary: درخواست نقش معلم یا والد (تأیید با ادمین)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [teacher, parent] }
+                note: { type: string }
+      responses:
+        '201': { description: درخواست ثبت شد }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /teacher/classes:
+    get:
+      tags: [Teacher]
+      operationId: listTeacherClasses
+      summary: کلاس‌های معلم
+      responses:
+        '200': { description: فهرست }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Teacher]
+      operationId: createTeacherClass
+      summary: ساخت کلاس (فقط معلم تأییدشده)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        '201': { description: کلاس و کد عضویت یک‌بارنمایش ساخته شد }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /teacher/classes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Teacher]
+      operationId: getTeacherClass
+      summary: جزئیات کلاس و پیشرفت اعضا؛ کلاس دیگران 404 است
+      responses:
+        '200': { description: جزئیات }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /teacher/classes/{id}/join-code:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Teacher]
+      operationId: regenerateClassJoinCode
+      summary: بازسازی کد عضویت کلاس (کد قبلی باطل می‌شود)
+      responses:
+        '200': { description: کد تازه فقط همین‌جا نشان داده می‌شود }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /teacher/classes/{id}/members/{studentId}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - name: studentId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [Teacher]
+      operationId: removeClassMember
+      summary: حذف دانش‌آموز از کلاس خود معلم
+      responses:
+        '204': { description: عضویت حذف شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /teacher/classes/{id}/report:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - name: format
+        in: query
+        schema: { type: string, enum: [pdf, docx], default: pdf }
+    get:
+      tags: [Teacher]
+      operationId: downloadClassReport
+      summary: گزارش PDF یا DOCX کلاس
+      responses:
+        '200':
+          description: فایل گزارش
+          content:
+            application/pdf: {}
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document: {}
+        '404': { $ref: '#/components/responses/NotFound' }
+  /classes/join:
+    post:
+      tags: [Teacher]
+      operationId: joinClassWithCode
+      summary: عضویت دانش‌آموز در کلاس با کد
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, example: "ABC234" }
+      responses:
+        '201': { description: عضو شد }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /classes/mine:
+    get:
+      tags: [Teacher]
+      operationId: listMyClasses
+      summary: کلاس‌هایی که کاربر عضو آن‌ها است
+      responses:
+        '200': { description: فهرست }
+  /teacher/lessons:
+    get:
+      tags: [Teacher]
+      operationId: listTeacherLessons
+      summary: فهرست طرح درس‌های معلم (فقط مال خودش)
+      responses:
+        '200': { description: فهرست }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Teacher]
+      operationId: createTeacherLesson
+      summary: ساخت طرح درس، برگه تمرین و آزمون چندگزینه‌ای از متن درس یا ماده آماده معلم
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, maxLength: 120 }
+                grade: { type: string, maxLength: 40 }
+                topic: { type: string, maxLength: 120 }
+                classId: { type: string, format: uuid }
+                sourceText: { type: string, maxLength: 12000 }
+                materialId: { type: string, format: uuid }
+      responses:
+        '201':
+          description: طرح درس ساخته شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  topic: { type: [string, 'null'] }
+                  worksheet:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        prompt: { type: string }
+                        answer: { type: string }
+                  quiz:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        question: { type: string }
+                        options: { type: array, items: { type: string }, minItems: 4, maxItems: 4 }
+                        correctIndex: { type: integer, minimum: 0, maximum: 3 }
+                        explanation: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /teacher/lessons/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Teacher]
+      operationId: getTeacherLesson
+      summary: جزئیات یک طرح درس؛ طرح درس دیگران 404 است
+      responses:
+        '200': { description: جزئیات }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /teacher/lessons/{id}/export:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - name: format
+        in: query
+        schema: { type: string, enum: [pdf, docx], default: pdf }
+    get:
+      tags: [Teacher]
+      operationId: exportTeacherLesson
+      summary: خروجی PDF یا DOCX طرح درس، برگه تمرین، آزمون و پاسخ‌نامه‌ها
+      responses:
+        '200':
+          description: فایل طرح درس
+          content:
+            application/pdf: {}
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document: {}
+        '404': { $ref: '#/components/responses/NotFound' }
+  /meta/parent-teacher:
+    get:
+      tags: [Meta]
+      operationId: getParentTeacherMeta
+      summary: وضعیت قابلیت‌های والد/معلم/گیمیفیکیشن برای وب
+      responses:
+        '200':
+          description: وضعیت
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  parentEnabled: { type: boolean }
+                  teacherEnabled: { type: boolean }
+                  gamificationEnabled: { type: boolean }
+                  subscriptionTransferEnabled: { type: boolean }
+                  dailyChallengeEnabled: { type: boolean }
+                  studyTimeEnabled: { type: boolean }
+                  teacherLessonsEnabled: { type: boolean }
+                  weeklyDigestEnabled: { type: boolean }
+
+  # ---------- Admin ----------
+  /admin/me:
+    get:
+      tags: [Admin]
+      operationId: adminMe
+      summary: نقش و مجوزهای ادمین
+      responses:
+        '200':
+          description: عضو ادمین
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminMember' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/users:
+    get:
+      tags: [Admin]
+      operationId: adminListUsers
+      summary: فهرست کاربران
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: q
+          in: query
+          description: موبایل، ایمیل، نام یا UUID
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, suspended, deleted] }
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/User' }
+                  nextCursor: { type: [string, 'null'] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/users/{id}/suspend:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin]
+      operationId: adminSuspendUser
+      summary: تعلیق کاربر
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, kind]
+              properties:
+                reason: { type: string }
+                kind: { type: string, enum: [temporary, permanent] }
+      responses:
+        '204': { description: تعلیق شد }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/users/{id}/unsuspend:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin]
+      operationId: adminUnsuspendUser
+      summary: رفع تعلیق کاربر
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '204': { description: رفع تعلیق شد }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/users/{id}/role:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin]
+      operationId: adminSetUserRole
+      summary: تعیین مستقیم نقش محصولی کاربر با مجوز users.role و دلیل
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, reason]
+              properties:
+                role: { type: string, enum: [student, parent, teacher] }
+                reason: { type: string }
+      responses:
+        '200': { description: نقش ذخیره شد }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/role-requests:
+    get:
+      tags: [Admin]
+      operationId: adminListRoleRequests
+      summary: درخواست‌های نقش (پیش‌فرض در انتظار بررسی)
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, approved, rejected], default: pending }
+      responses:
+        '200': { description: فهرست }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/role-requests/{id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin]
+      operationId: adminApproveRoleRequest
+      summary: تأیید درخواست نقش؛ درخواست خود ادمین را نمی‌تواند تأیید کند
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '200': { description: تأیید و نقش اعمال شد }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/role-requests/{id}/reject:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin]
+      operationId: adminRejectRoleRequest
+      summary: رد درخواست نقش با دلیل
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '200': { description: رد شد }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/family/links:
+    get:
+      tags: [Admin]
+      operationId: adminListFamilyLinks
+      summary: فهرست لینک‌های والد-فرزند با اطلاعات تماس ماسک‌شده (مجوز users.read)
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema: { type: string, enum: [active, revoked] }
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object } }
+                  nextCursor: { type: [string, 'null'] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/family/weekly-digest/run:
+    post:
+      tags: [Admin]
+      operationId: adminRunWeeklyDigests
+      summary: اجرای دستی خلاصه‌های هفتگی سررسیدشده (مجوز users.act، دلیل ادمین و audit)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '200':
+          description: نتیجه اجرا
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  checked: { type: integer }
+                  sent: { type: integer }
+                  notifications: { type: integer }
+                  emailsSent: { type: integer }
+                  skipped: { type: integer }
+                  failed: { type: integer }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/family/links/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    delete:
+      tags: [Admin]
+      operationId: adminRevokeFamilyLink
+      summary: لغو هر لینک خانواده توسط ادمین
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '204': { description: لینک لغو شد }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/payments:
+    get:
+      tags: [Admin]
+      operationId: adminListPayments
+      summary: فهرست پرداخت‌ها و تطبیق
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema: { type: string, enum: [created, redirected, callback_received, verified, failed, expired, refunded] }
+        - name: olderThanMinutes
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Payment' }
+                  nextCursor: { type: [string, 'null'] }
+  /admin/payments/{id}/inquiry:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin]
+      operationId: adminInquiryPayment
+      summary: استعلام دستی درگاه
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '200':
+          description: وضعیت
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+  /admin/payments/reconcile:
+    post:
+      tags: [Admin]
+      operationId: adminReconcilePayments
+      summary: تطبیق دستی پرداخت‌های باز قدیمی با درگاه
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '200':
+          description: خلاصه چرخه تطبیق
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  checked: { type: integer }
+                  verified: { type: integer }
+                  failed: { type: integer }
+                  expired: { type: integer }
+                  stillPending: { type: integer }
+  /admin/payments/{id}/manual-verify:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin]
+      operationId: adminManualVerifyPayment
+      summary: تأیید دستی پرداخت پس از استعلام پرداخت‌شده از درگاه
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '200':
+          description: پرداخت تأیید و سفارش فعال شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '409': { description: درگاه پرداخت را پرداخت‌شده اعلام نکرد }
+  /admin/orders:
+    get:
+      tags: [Admin]
+      operationId: adminListOrders
+      summary: فهرست سفارش‌ها
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema: { type: string, enum: [created, pending, paid, fulfilled, failed, refunded, expired] }
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Order' }
+                  nextCursor: { type: [string, 'null'] }
+  /admin/coupons:
+    get:
+      tags: [Admin]
+      operationId: adminListCoupons
+      summary: فهرست کدهای تخفیف
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Coupon' }
+    post:
+      tags: [Admin]
+      operationId: adminCreateCoupon
+      summary: ساخت کد تخفیف
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, percent]
+              properties:
+                code: { type: string, minLength: 3, maxLength: 50 }
+                percent: { type: integer, minimum: 1, maximum: 100 }
+                maxUses: { type: integer, minimum: 1 }
+                expiresAt: { type: string, format: date-time }
+      responses:
+        '201':
+          description: کد ساخته شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Coupon' }
+  /admin/coupons/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Admin]
+      operationId: adminPatchCoupon
+      summary: ویرایش یا غیرفعال‌کردن کد تخفیف (حذف فیزیکی ممنوع)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                percent: { type: integer, minimum: 1, maximum: 100 }
+                maxUses: { type: [integer, 'null'] }
+                expiresAt: { type: [string, 'null'], format: date-time }
+                active: { type: boolean }
+      responses:
+        '200':
+          description: به‌روزرسانی شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Coupon' }
+  /admin/refunds:
+    get:
+      tags: [Admin]
+      operationId: adminListRefunds
+      summary: فهرست بازپرداخت‌ها
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema: { type: string, enum: [requested, approved, sent, done, failed, rejected] }
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Refund' }
+                  nextCursor: { type: [string, 'null'] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin]
+      operationId: adminCreateRefund
+      summary: درخواست بازپرداخت
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentId, amountRial, reason]
+              properties:
+                paymentId: { type: string, format: uuid }
+                amountRial: { type: integer, minimum: 1 }
+                reason: { type: string }
+      responses:
+        '201':
+          description: درخواست ثبت شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refund' }
+  /admin/refunds/{id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin]
+      operationId: adminApproveRefund
+      summary: تأیید بازپرداخت (چهار چشم + step-up)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '200':
+          description: تأیید و ارسال شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refund' }
+        '409': { description: درخواست‌کننده و تأییدکننده یکی هستند یا قبلاً اجرا شده }
+  /admin/plans:
+    get:
+      tags: [Admin]
+      operationId: adminListPlans
+      summary: فهرست پلن‌ها برای مدیریت (شامل غیرفعال‌ها)
+      responses:
+        '200':
+          description: فهرست پلن‌ها
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AdminPlan' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/plans/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Admin]
+      operationId: adminUpdatePlan
+      summary: تغییر قیمت، وضعیت فعال و limits پلن (فقط روی سفارش‌های جدید اثر دارد)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                priceRial: { type: integer, minimum: 0, description: BIGINT ریال }
+                active: { type: boolean }
+                titleFa: { type: string }
+                features:
+                  type: array
+                  items: { type: string }
+                chatPerDay: { type: integer, minimum: 0 }
+                quizzesPerDay: { type: integer, minimum: 0 }
+                mockExamsPerMonth: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: پلن به‌روزشده
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminPlan' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/team:
+    get:
+      tags: [Admin]
+      operationId: adminListTeam
+      summary: فهرست تیم ادمین (فقط owner)
+      responses:
+        '200':
+          description: اعضا
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AdminTeamMember' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin]
+      operationId: adminUpsertTeamMember
+      summary: افزودن عضو یا تغییر نقش (فقط owner؛ آخرین مالک قابل تنزل نیست)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, role]
+              properties:
+                userId: { type: string, format: uuid }
+                role: { type: string, enum: [owner, admin, support, finance, content, moderator, analyst] }
+      responses:
+        '201':
+          description: عضو ثبت شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminTeamMember' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: تغییر نقش خود کاربر یا تنزل آخرین مالک }
+  /admin/team/{userId}/revoke:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Admin]
+      operationId: adminRevokeTeamMember
+      summary: لغو عضویت ادمین (فقط owner؛ آخرین مالک قابل لغو نیست)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '204': { description: لغو شد }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: لغو خود کاربر یا آخرین مالک }
+  /admin/flags:
+    get:
+      tags: [Admin]
+      operationId: adminListFlags
+      summary: فهرست feature flagها (مجوز flags.read)
+      responses:
+        '200':
+          description: فهرست flagها
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/FeatureFlag' }
+  /admin/flags/{key}:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Admin]
+      operationId: adminGetFlag
+      summary: خواندن flag
+      responses:
+        '200':
+          description: flag
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeatureFlag' }
+    patch:
+      tags: [Admin]
+      operationId: adminUpdateFlag
+      summary: تغییر flag (step-up برای flag بحرانی)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                rollout: { type: object, additionalProperties: true }
+      responses:
+        '200':
+          description: به‌روزشده
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeatureFlag' }
+  /admin/settings:
+    get:
+      tags: [Admin]
+      operationId: adminListSettings
+      summary: تنظیم‌های زمان‌اجرا (رجیستری سمت سرور)
+      responses:
+        '200':
+          description: فهرست تنظیم‌ها
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/RuntimeSetting' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/settings/{key}:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [Admin]
+      operationId: adminUpdateSetting
+      summary: تغییر تنظیم زمان‌اجرا (با دلیل ادمین و ثبت در audit)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value:
+                  oneOf:
+                    - { type: boolean }
+                    - { type: number }
+                    - { type: string, maxLength: 8000 }
+      responses:
+        '200':
+          description: به‌روزشده
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuntimeSetting' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { description: مقدار با نوع یا بازه تنظیم نمی‌خواند }
+  /admin/materials/backfill-embeddings:
+    post:
+      tags: [Admin]
+      operationId: adminBackfillMaterialEmbeddings
+      summary: ساخت بردار معنایی برای تکه‌های بدون embedding (یک ماده با materialId یا همه مواد آماده)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                materialId: { type: string, format: uuid }
+      responses:
+        '200':
+          description: نتیجه صف یا اجرای هم‌زمان
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [materials, mode]
+                properties:
+                  materials: { type: integer, description: تعداد ماده‌های هدف }
+                  mode: { type: string, enum: [queue, sync] }
+                  updated: { type: integer, description: فقط در حالت sync، تعداد تکه به‌روزشده }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { description: صف پردازش در دسترس نیست }
+  /admin/materials/rechunk:
+    post:
+      tags: [Admin]
+      operationId: adminRechunkMaterials
+      summary: تکه‌بندی دوباره با روش توکنی برای ماده‌های آماده قدیمی نویسه‌ای (یک ماده با materialId یا همه)؛ متن از تکه‌های فعلی بازسازی می‌شود تا ویرایش کاربر حفظ شود و ماده توکنی رد می‌شود
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                materialId: { type: string, format: uuid }
+      responses:
+        '200':
+          description: نتیجه صف یا اجرای هم‌زمان
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [materials, skipped, mode]
+                properties:
+                  materials: { type: integer, description: تعداد ماده‌های هدف برای تکه‌بندی دوباره }
+                  skipped: { type: integer, description: ماده مشخص‌شده‌ای که از قبل توکنی بود و رد شد }
+                  mode: { type: string, enum: [queue, sync] }
+                  updated: { type: integer, description: فقط در حالت sync، تعداد تکه تازه ساخته‌شده }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { description: صف پردازش در دسترس نیست }
+  /admin/audit:
+    get:
+      tags: [Admin]
+      operationId: adminListAudit
+      summary: دفتر حسابرسی
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: actorId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: action
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AuditEntry' }
+                  nextCursor: { type: [string, 'null'] }
+
+  /meta/assetlinks:
+    get:
+      tags: [Meta]
+      operationId: getAssetlinks
+      security: []
+      summary: فهرست Digital Asset Links برای TWA اندروید
+      description: از تنظیم ادمین android_assetlinks_fingerprints (اثرانگشت‌های SHA-256 معتبر) و نام پکیج ساخته می‌شود؛ برای /.well-known/assetlinks.json.
+      responses:
+        '200':
+          description: آرایهٔ statementها (در نبود اثرانگشت، آرایهٔ خالی)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AssetlinkStatement' }
+  /meta/exam-archive:
+    get:
+      tags: [Meta]
+      operationId: getExamArchiveMeta
+      security: []
+      summary: وضعیت عمومی آرشیو امتحانات و ایمپورت محتوا
+      responses:
+        '200':
+          description: تنظیمات عمومی
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, importProgressEnabled, importMaxMb]
+                properties:
+                  enabled: { type: boolean }
+                  importProgressEnabled: { type: boolean }
+                  importMaxMb: { type: integer, minimum: 1, maximum: 10 }
+  /iap/products:
+    get:
+      tags: [IAP]
+      operationId: listIapProducts
+      security: []
+      summary: نگاشت عمومی محصولات فروشگاه‌های بازار و مایکت
+      description: بدون راز؛ اگر خرید درون‌برنامه‌ای غیرفعال باشد enabled=false و فهرست خالی است.
+      responses:
+        '200':
+          description: محصولات فعال
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, products]
+                properties:
+                  enabled: { type: boolean }
+                  products:
+                    type: array
+                    items:
+                      type: object
+                      required: [market, productId, planCode, interval]
+                      properties:
+                        market: { type: string, enum: [bazaar, myket] }
+                        productId: { type: string }
+                        planCode: { type: string, example: plus }
+                        interval: { type: string, enum: [month, year] }
+  /iap/verify:
+    post:
+      tags: [IAP]
+      operationId: verifyIapPurchase
+      summary: تأیید سمت سرور خرید درون‌برنامه‌ای بازار/مایکت و فعال‌سازی اشتراک
+      description: |
+        امضای RSA دادهٔ خرید (بازار) یا API سروربه‌سرور مایکت (با fallback امضای RSA) پیش از هر تغییر مالی بررسی می‌شود.
+        مبلغ از قیمت پلن در دیتابیس خوانده می‌شود. purchaseToken یکتاست: تکرار همان کاربر همان نتیجه را با
+        alreadyProcessed=true برمی‌گرداند و توکن متعلق به کاربر دیگر 409 می‌گیرد.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IapVerifyRequest' }
+      responses:
+        '200':
+          description: خرید تأیید و پرداخت ثبت شد (یا قبلاً برای همین کاربر ثبت شده بود)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IapVerifyResult' }
+        '400':
+          description: محصول تعریف‌نشده یا ورودی نامعتبر
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: توکن خرید متعلق به حساب دیگری است یا پلن پیدا نشد
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422':
+          description: تأیید امضا/فروشگاه ناموفق یا developerPayload نامطابق
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /exam-archive:
+    get:
+      tags: [ExamArchive]
+      operationId: listExamArchive
+      security: []
+      summary: کاتالوگ امتحانات رسمی با فیلتر پایه، کشور، نوع و جستجو
+      parameters:
+        - name: grade
+          in: query
+          schema: { type: string, maxLength: 80 }
+        - name: country
+          in: query
+          schema: { type: string, maxLength: 80 }
+        - name: examType
+          in: query
+          schema: { type: string, maxLength: 80 }
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 120 }
+      responses:
+        '200':
+          description: کاتالوگ فعال به همراه مقادیر facet فیلترها
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArchiveCatalog' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /exam-archive/{slug}:
+    get:
+      tags: [ExamArchive]
+      operationId: getExamArchiveExam
+      security: []
+      summary: جزئیات امتحان رسمی، موضوعات و نمونه سؤال با پاسخ
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string, maxLength: 120, pattern: '^[a-z0-9-]+$' }
+      responses:
+        '200':
+          description: جزئیات امتحان
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArchiveExamDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /exam-archive/{slug}/attempts:
+    post:
+      tags: [ExamArchive]
+      operationId: startExamArchiveAttempt
+      summary: شروع آزمون زمان‌دار با snapshot سمت سرور (بدون پاسخ‌ها)
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string, maxLength: 120, pattern: '^[a-z0-9-]+$' }
+      responses:
+        '201':
+          description: آزمون شروع‌شده
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArchiveAttemptStart' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /exam-archive/attempts:
+    get:
+      tags: [ExamArchive]
+      operationId: listExamArchiveAttempts
+      summary: آزمون‌های اخیر کاربر جاری
+      responses:
+        '200':
+          description: فهرست آزمون‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ArchiveAttemptListItem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /exam-archive/attempts/{id}:
+    get:
+      tags: [ExamArchive]
+      operationId: getExamArchiveAttempt
+      summary: وضعیت آزمون در حال انجام یا نتیجهٔ آزمون پایان‌یافته
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: وضعیت آزمون؛ در صورت انقضای زمان، سرور آن را نهایی می‌کند
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArchiveAttemptState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /exam-archive/attempts/{id}/answers:
+    patch:
+      tags: [ExamArchive]
+      operationId: saveExamArchiveAnswer
+      summary: ذخیرهٔ پاسخ یک سؤال (فقط مالک آزمون و تا پیش از پایان زمان)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [questionId, optionIndex]
+              properties:
+                questionId: { type: string }
+                optionIndex: { type: [integer, 'null'], minimum: 0, maximum: 20 }
+      responses:
+        '200':
+          description: پاسخ ذخیره شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArchiveAnswerSaveResult' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: زمان آزمون تمام شده؛ نتیجهٔ نهایی در بدنه برگردانده می‌شود
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string, example: expired }
+                  detail: { type: string }
+                  result: { $ref: '#/components/schemas/ArchiveAttemptResult' }
+  /exam-archive/attempts/{id}/submit:
+    post:
+      tags: [ExamArchive]
+      operationId: submitExamArchiveAttempt
+      summary: پایان و نمره‌دهی آزمون سمت سرور (تکرارپذیر)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: نتیجهٔ نهایی
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArchiveAttemptResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /exam-archive/attempts/{id}/review:
+    get:
+      tags: [ExamArchive]
+      operationId: reviewExamArchiveAttempt
+      summary: مرور پاسخ‌ها با پاسخ صحیح و توضیح (فقط آزمون پایان‌یافته)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: مرور کامل
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArchiveReview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/content/exams:
+    get:
+      tags: [AdminContent]
+      operationId: adminListContentExams
+      summary: فهرست امتحانات رسمی برای مدیریت محتوا (شامل آرشیوی‌ها)
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ContentExam' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/content/exams/import:
+    get:
+      tags: [AdminContent]
+      operationId: adminListContentImports
+      summary: ۵۰ کار ایمپورت اخیر
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ContentImportJob' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/content/exams/import/preview:
+    post:
+      tags: [AdminContent]
+      operationId: adminPreviewContentImport
+      summary: اعتبارسنجی و پیش‌نمایش ایمپورت JSON/Markdown (بدون اعمال)
+      description: |
+        بدنه می‌تواند multipart/form-data با فیلد file (json یا md) یا application/json با بدنهٔ مستقیم باشد.
+        سقف حجم از تنظیم content_import_max_mb خوانده می‌شود. Idempotency-Key اختیاری است و خطای اعتبارسنجی
+        به‌صورت پیش‌نمایش با فهرست errors برمی‌گردد (نه 500).
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, markdown] }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '201':
+          description: پیش‌نمایش ساخته شد
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobId, status, preview]
+                properties:
+                  jobId: { type: string, format: uuid }
+                  status: { type: string, example: preview }
+                  createdAt: { type: string, format: date-time }
+                  preview: { $ref: '#/components/schemas/ContentImportPreview' }
+        '200':
+          description: همین Idempotency-Key قبلاً پیش‌نمایش ساخته است
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobId, preview, alreadyExists]
+                properties:
+                  jobId: { type: string, format: uuid }
+                  status: { type: string }
+                  preview: { $ref: '#/components/schemas/ContentImportPreview' }
+                  alreadyExists: { type: boolean }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413':
+          description: فایل بزرگ‌تر از سقف تنظیم content_import_max_mb
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '415':
+          description: نوع محتوا یا فرمت فایل پشتیبانی نمی‌شود
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /admin/content/exams/import/{id}:
+    get:
+      tags: [AdminContent]
+      operationId: adminGetContentImport
+      summary: وضعیت و پیش‌نمایش یک کار ایمپورت
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: کار ایمپورت
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContentImportJob' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/content/exams/import/{id}/confirm:
+    post:
+      tags: [AdminContent]
+      operationId: adminConfirmContentImport
+      summary: تأیید پیش‌نمایش بدون خطا و قرار دادن کار در صف پس‌زمینه
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '202':
+          description: در صف قرار گرفت (یا قبلاً تأیید شده بود)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobId, status]
+                properties:
+                  jobId: { type: string, format: uuid }
+                  status: { type: string, example: queued }
+                  alreadyConfirmed: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/content/exams/import/{id}/report:
+    get:
+      tags: [AdminContent]
+      operationId: adminDownloadContentImportReport
+      summary: دانلود گزارش JSON کار ایمپورت
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: گزارش JSON
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/content/exams/import/{id}/process:
+    post:
+      tags: [AdminContent]
+      operationId: adminProcessContentImport
+      summary: اعمال مستقیم کار تأییدشده در صورت گیرکردن صف (مدیریتی، با audit)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '200':
+          description: گزارش اعمال
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobId, report]
+                properties:
+                  jobId: { type: string, format: uuid }
+                  report: { type: object, additionalProperties: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/content/exams/archive-requests:
+    get:
+      tags: [AdminContent]
+      operationId: adminListArchiveRequests
+      summary: درخواست‌های حذف آرشیوی
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ContentArchiveRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/content/exams/archive-requests/{id}/decide:
+    post:
+      tags: [AdminContent]
+      operationId: adminDecideArchiveRequest
+      summary: تصمیم چهارچشمی روی درخواست آرشیو (تأیید/رد)
+      description: تأییدکننده باید ادمین دیگری غیر از درخواست‌کننده باشد؛ تنها نقش owner می‌تواند درخواست خودش را تأیید کند.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+      responses:
+        '200':
+          description: تصمیم ثبت شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requestId: { type: string, format: uuid }
+                  status: { type: string, enum: [rejected, executed] }
+                  examId: { type: string, format: uuid }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/content/exams/{id}:
+    get:
+      tags: [AdminContent]
+      operationId: adminGetContentExam
+      summary: جزئیات امتحان با سؤال‌ها و تاریخچهٔ نسخه‌ها
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: جزئیات
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [exam, questions, versions]
+                properties:
+                  exam: { $ref: '#/components/schemas/ContentExam' }
+                  questions:
+                    type: array
+                    items: { $ref: '#/components/schemas/ContentExamQuestion' }
+                  versions:
+                    type: array
+                    items: { $ref: '#/components/schemas/ContentExamVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [AdminContent]
+      operationId: adminUpdateContentExam
+      summary: ویرایش تک‌صفحه‌ای امتحان (فیلدها و/یا جای‌گزینی سؤال‌ها) با ثبت نسخهٔ قبل
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nameFa: { type: string, minLength: 1, maxLength: 200 }
+                nameEn: { type: [string, 'null'], maxLength: 200 }
+                country: { type: [string, 'null'], maxLength: 80 }
+                grade: { type: [string, 'null'], maxLength: 80 }
+                examType: { type: [string, 'null'], maxLength: 80 }
+                description: { type: [string, 'null'], maxLength: 2000 }
+                instructions: { type: [string, 'null'], maxLength: 4000 }
+                durationMinutes: { type: integer, minimum: 5, maximum: 600 }
+                topics:
+                  type: array
+                  items: { type: string, maxLength: 80 }
+                isActive: { type: boolean }
+                questions:
+                  type: array
+                  maxItems: 200
+                  items: { $ref: '#/components/schemas/ContentExamQuestionInput' }
+      responses:
+        '200':
+          description: ذخیره شد
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [exam]
+                properties:
+                  exam: { $ref: '#/components/schemas/ContentExam' }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/content/exams/{id}/versions:
+    get:
+      tags: [AdminContent]
+      operationId: adminListContentExamVersions
+      summary: تاریخچهٔ نسخه‌های امتحان
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: نسخه‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ContentExamVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/content/exams/{id}/versions/{version}/restore:
+    post:
+      tags: [AdminContent]
+      operationId: adminRestoreContentExamVersion
+      summary: بازگردانی یک نسخهٔ قبلی به‌عنوان نسخهٔ جدید
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: version
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '200':
+          description: بازگردانی شد
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restored, version]
+                properties:
+                  restored: { type: boolean }
+                  version: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/content/exams/{id}/archive-request:
+    post:
+      tags: [AdminContent]
+      operationId: adminRequestContentExamArchive
+      summary: ثبت درخواست حذف آرشیوی (soft delete) برای تأیید ادمین دوم
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        '201':
+          description: درخواست ثبت شد
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requestId, status]
+                properties:
+                  requestId: { type: string, format: uuid }
+                  status: { type: string, example: pending }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/content/exams/{id}/restore:
+    post:
+      tags: [AdminContent]
+      operationId: adminRestoreContentExam
+      summary: بازگردانی امتحان از آرشیو (soft delete)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        '200':
+          description: بازگردانی شد
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restored, examId]
+                properties:
+                  restored: { type: boolean }
+                  examId: { type: string, format: uuid }
+        '400': { $ref: '#/components/responses/Validation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/ops/health:
+    get:
+      tags: [AdminContent]
+      operationId: adminOpsHealth
+      summary: سلامت عملیاتی (DB، صف‌ها، آرشیو، پرداخت‌ها، outbox) برای نقش‌های دارای ops.read
+      responses:
+        '200':
+          description: سلامت
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpsHealth' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /metrics:
+    get:
+      tags: [Ops]
+      operationId: getMetrics
+      security:
+        - bearerAuth: []
+        - {}
+      summary: معیارهای Prometheus (در ریشهٔ مبدأ، نه زیر /v1)
+      description: |
+        این مسیر در ریشهٔ سرور API سرو می‌شود: http(s)://<host>:<port>/metrics (نه /v1/metrics).
+        با تنظیم METRICS_TOKEN به هدر Authorization: Bearer نیاز دارد؛ در production بدون توکن 404 است
+        و در توسعه/آزمون باز است.
+      responses:
+        '200':
+          description: خروجی متنی Prometheus
+          content:
+            text/plain:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token کوتاه‌عمر ۱۵ دقیقه
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: برای POSTهای مالی اجباری است
+      schema: { type: string, maxLength: 100 }
+    AdminReason:
+      name: X-Admin-Reason
+      in: header
+      required: true
+      description: دلیل اجباری هر عمل نوشتن ادمین؛ در audit ذخیره می‌شود
+      schema: { type: string, minLength: 5, maxLength: 500 }
+    RefreshCookie:
+      name: dana_refresh
+      in: cookie
+      required: false
+      description: کوکی httpOnly نشست چرخشی سمت سرور (مسیر /v1/auth)؛ در ورود صادر و در هر refresh چرخیده می‌شود
+      schema: { type: string }
+  responses:
+    Unauthorized:
+      description: احراز هویت نامعتبر
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: بدون مجوز
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: یافت نشد
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: وضعیت نامعتبر
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: محدودیت نرخ
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Validation:
+      description: درخواست نامعتبر
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ServiceUnavailable:
+      description: سرویس موقتاً در دسترس نیست (تنظیم ادمین یا خطای موقت بالادست)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, example: 'https://api.dana.example/problems/validation' }
+        title: { type: string, example: 'درخواست نامعتبر' }
+        status: { type: integer, example: 422 }
+        detail: { type: string }
+        instance: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              path: { type: string }
+              message: { type: string }
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: [string, 'null'] }
+        phone: { type: string, description: ماسک‌شده در پاسخ‌های عمومی }
+        role: { type: string, enum: [student, parent, teacher, admin] }
+        status: { type: string, enum: [active, suspended, deleted] }
+        grade: { type: [string, 'null'] }
+        plan: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    Subject:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, example: 'ریاضی' }
+        grades: { type: array, items: { type: string } }
+    Plan:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, example: plus }
+        title: { type: string, example: 'پلاس' }
+        priceRial: { type: integer, description: BIGINT ریال }
+        interval: { type: string, enum: [monthly, yearly] }
+        features: { type: array, items: { type: string } }
+    Material:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        mime: { type: string }
+        sizeBytes: { type: integer }
+        status: { type: string, enum: [uploaded, processing, ready, failed] }
+        error: { type: ['string', 'null'], description: پیام فارسی خطای پردازش وقتی failed است }
+        createdAt: { type: string, format: date-time }
+    ChatThread:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        lastMessageAt: { type: [string, 'null'], format: date-time }
+        pinned: { type: boolean, description: گفتگو بالای تاریخچه پین شده است }
+        pinnedAt: { type: ['string', 'null'], format: date-time, description: زمان پین‌کردن؛ null یعنی پین نیست }
+    ChatMessage:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        role: { type: string, enum: [user, assistant, system] }
+        content: { type: string }
+        createdAt: { type: string, format: date-time }
+        partial: { type: boolean, description: پاسخ ناتمام مانده است (توقف کاربر، خطای تولید یا سقف طول) }
+        sources:
+          type: array
+          description: منابع استفاده‌شده در پاسخ (فاز ۳)؛ فقط برای پاسخ‌های دستیار
+          items: { $ref: '#/components/schemas/ChatSource' }
+        materials:
+          type: array
+          description: فایل‌های پیوست‌شده به پیام کاربر (فاز ۶)
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string }
+    ChatSource:
+      type: object
+      properties:
+        index: { type: integer, minimum: 1, description: شماره مرجع داخل متن پاسخ }
+        materialId: { type: string, format: uuid }
+        title: { type: string }
+        page: { type: integer, minimum: 1, description: شماره صفحه در PDF، در صورت معلوم‌بودن }
+    ExamTopic:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        summary: { type: ['string', 'null'] }
+        weight: { type: integer, minimum: 1, maximum: 5 }
+        estMinutes: { type: integer }
+        order: { type: integer }
+        mastery: { type: string, enum: [new, learning, mastered] }
+        masteryScore: { type: integer, minimum: 0, maximum: 100 }
+        studyDate: { type: ['string', 'null'], format: date }
+    ExamPrep:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        subjectId: { type: ['string', 'null'], format: uuid }
+        examDate: { type: string, format: date }
+        materialIds:
+          type: array
+          items: { type: string, format: uuid }
+        topics:
+          type: array
+          items: { $ref: '#/components/schemas/ExamTopic' }
+        isShared: { type: boolean, description: لینک اشتراک فعال دارد؛ توکن هرگز برنمی‌گردد }
+        createdAt: { type: string, format: date-time }
+        progress:
+          type: object
+          properties:
+            totalTopics: { type: integer }
+            masteredCount: { type: integer }
+            averageMasteryScore: { type: integer, minimum: 0, maximum: 100 }
+    Quiz:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        topicId: { type: ['string', 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+        questionCount: { type: integer }
+    QuizQuestion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [single, multi, short, essay] }
+        prompt: { type: string }
+        choices: { type: array, items: { type: string } }
+        rubric: { type: string, description: معیار تصحیح؛ فقط برای سؤال تشریحی }
+    QuizResult:
+      type: object
+      properties:
+        score: { type: number }
+        correct: { type: integer }
+        total: { type: integer }
+        masteryDelta: { type: number }
+        topicMastery:
+          type: object
+          description: تسلط تازه موضوع؛ فقط وقتی کوییز به موضوعی وصل بوده و دست‌کم یک سؤال نمره گرفته است
+          properties:
+            topicId: { type: string, format: uuid }
+            score: { type: integer, minimum: 0, maximum: 100 }
+            level: { type: string, enum: [new, learning, mastered] }
+        explanations:
+          type: array
+          items:
+            type: object
+            properties:
+              questionId: { type: string, format: uuid }
+              correct: { type: ['boolean', 'null'], description: null یعنی در انتظار تصحیح دستی }
+              pending: { type: boolean }
+              earned: { type: number, minimum: 0, maximum: 1 }
+              why: { type: string }
+              feedback: { type: string }
+              perCriterion:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    criterion: { type: string }
+                    max: { type: number }
+                    given: { type: number }
+                    why: { type: string }
+    Flashcard:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        topicId: { type: ['string', 'null'], format: uuid }
+        front: { type: string }
+        back: { type: string }
+        ease: { type: number, description: ضریب آسانی SM-2 }
+        dueAt: { type: string, format: date-time }
+        intervalDays: { type: integer }
+        reps: { type: integer }
+        lapses: { type: integer }
+    SharedExamPrep:
+      type: object
+      description: نمای عمومی لینک اشتراک؛ materialIds و شناسه کاربر عمداً ندارد
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        subjectId: { type: ['string', 'null'], format: uuid }
+        examDate: { type: string, format: date }
+        topics:
+          type: array
+          items: { $ref: '#/components/schemas/ExamTopic' }
+        isShared: { type: boolean }
+        shared: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        progress:
+          type: object
+          properties:
+            totalTopics: { type: integer }
+            masteredCount: { type: integer }
+            averageMasteryScore: { type: integer, minimum: 0, maximum: 100 }
+    MockExamQuestion:
+      type: object
+      description: سؤال امتحان آزمایشی بدون کلید تصحیح
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [single, multi, short] }
+        prompt: { type: string }
+        choices: { type: array, items: { type: string } }
+        topicLabel: { type: string }
+    MockExam:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        examPrepId: { type: ['string', 'null'], format: uuid }
+        title: { type: string }
+        durationMin: { type: integer }
+        status: { type: string, enum: [in_progress, submitted, graded] }
+        questionCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        submittedAt: { type: ['string', 'null'], format: date-time }
+    MockExamCreated:
+      allOf:
+        - $ref: '#/components/schemas/MockExam'
+        - type: object
+          properties:
+            questions:
+              type: array
+              items: { $ref: '#/components/schemas/MockExamQuestion' }
+    MockExamStart:
+      type: object
+      properties:
+        attemptId: { type: string, format: uuid }
+        startedAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        durationMin: { type: integer }
+        questions:
+          type: array
+          items: { $ref: '#/components/schemas/MockExamQuestion' }
+    MockExamResult:
+      type: object
+      properties:
+        examId: { type: string, format: uuid }
+        attemptId: { type: string, format: uuid }
+        title: { type: string }
+        score: { type: number }
+        percent: { type: number }
+        correct: { type: integer }
+        total: { type: integer }
+        durationMin: { type: integer }
+        elapsedSec: { type: integer }
+        timedOut: { type: boolean }
+        sections:
+          type: array
+          items:
+            type: object
+            properties:
+              topicId: { type: ['string', 'null'], format: uuid }
+              topicLabel: { type: string }
+              correct: { type: integer }
+              total: { type: integer }
+              percent: { type: integer }
+        weaknesses:
+          type: array
+          items: { type: string }
+        explanations:
+          type: array
+          items:
+            type: object
+            properties:
+              questionId: { type: string, format: uuid }
+              correct: { type: boolean }
+              earned: { type: number, minimum: 0, maximum: 1 }
+              why: { type: string }
+    OralQuestion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        topicId: { type: ['string', 'null'], format: uuid }
+        question: { type: string }
+        rubric: { type: ['string', 'null'] }
+        status: { type: string, enum: [awaiting_answer, graded, failed] }
+        expectedPoints:
+          type: array
+          items: { type: string }
+        createdAt: { type: string, format: date-time }
+    Podcast:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        topicId: { type: ['string', 'null'], format: uuid }
+        materialIds:
+          type: array
+          items: { type: string, format: uuid }
+        title: { type: string }
+        voice: { type: string, enum: [female, male] }
+        status: { type: string, enum: [queued, generating, ready, failed] }
+        durationSec: { type: ['integer', 'null'] }
+        script:
+          type: ['array', 'null']
+          items: { $ref: '#/components/schemas/PodcastSegment' }
+        error: { type: ['string', 'null'] }
+        hasAudio: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    PodcastSegment:
+      type: object
+      properties:
+        speaker: { type: string, enum: [A, B] }
+        text: { type: string }
+    WhiteboardStroke:
+      type: object
+      properties:
+        tool: { type: string, enum: [pen, eraser] }
+        color: { type: string }
+        width: { type: number }
+        points:
+          type: array
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items: { type: number }
+        startMs: { type: integer }
+    WhiteboardText:
+      type: object
+      properties:
+        text: { type: string }
+        x: { type: number }
+        y: { type: number }
+        color: { type: string }
+        size: { type: number }
+    WhiteboardScene:
+      type: object
+      properties:
+        version: { type: integer, enum: [1] }
+        width: { type: integer }
+        height: { type: integer }
+        strokes:
+          type: array
+          items: { $ref: '#/components/schemas/WhiteboardStroke' }
+        texts:
+          type: array
+          items: { $ref: '#/components/schemas/WhiteboardText' }
+    Whiteboard:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        scene: { $ref: '#/components/schemas/WhiteboardScene' }
+        hasPng: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    WhiteboardSave:
+      type: object
+      properties:
+        title: { type: string, maxLength: 200 }
+        scene: { $ref: '#/components/schemas/WhiteboardScene' }
+        pngDataUrl: { type: string, description: تصویر PNG با پیشوند data:image/png;base64 (حداکثر ۲ مگابایت پس از decode) }
+    OralExam:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        topicId: { type: ['string', 'null'], format: uuid }
+        question: { type: string }
+        rubric: { type: ['string', 'null'] }
+        status: { type: string, enum: [awaiting_answer, transcribing, grading, graded, failed] }
+        transcript: { type: ['string', 'null'] }
+        hasAudio: { type: boolean }
+        error: { type: ['string', 'null'] }
+        score: { type: ['integer', 'null'], minimum: 0, maximum: 100 }
+        feedback:
+          type: ['object', 'null']
+          properties:
+            score: { type: integer }
+            strengths: { type: array, items: { type: string } }
+            gaps: { type: array, items: { type: string } }
+            suggestedAnswer: { type: string }
+            feedback: { type: string }
+        createdAt: { type: string, format: date-time }
+    Order:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        planId: { type: string, format: uuid }
+        amountRial: { type: integer }
+        discountRial: { type: integer }
+        status: { type: string, enum: [created, pending, paid, fulfilled, failed, refunded, expired] }
+        createdAt: { type: string, format: date-time }
+    Coupon:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        percent: { type: [integer, 'null'] }
+        maxUses: { type: [integer, 'null'] }
+        used: { type: integer }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        active: { type: boolean }
+    Payment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        orderId: { type: string, format: uuid }
+        gateway: { type: string, enum: [zarinpal, zibal] }
+        amountRial: { type: integer }
+        status: { type: string, enum: [created, redirected, callback_received, verified, failed, expired, refunded] }
+        authority: { type: [string, 'null'] }
+        refId: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    Subscription:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        planCode: { type: string }
+        status: { type: string, enum: [active, expired, canceled] }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+    Wallet:
+      type: object
+      properties:
+        balanceRial: { type: integer }
+        transactions:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              amountRial: { type: integer }
+              reason: { type: string }
+              createdAt: { type: string, format: date-time }
+    Invoice:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string }
+        amountRial: { type: integer }
+        issuedAt: { type: string, format: date-time }
+        downloadUrl: { type: string, format: uri }
+    Notification:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: string }
+        readAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+    AdminMember:
+      type: object
+      properties:
+        userId: { type: string, format: uuid }
+        role: { type: string, enum: [owner, admin, support, finance, content, moderator, analyst] }
+        totpEnabled: { type: boolean }
+        permissions: { type: array, items: { type: string } }
+    AdminUserDetail:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          properties:
+            subscription: { $ref: '#/components/schemas/Subscription' }
+            wallet: { $ref: '#/components/schemas/Wallet' }
+            lastPayments:
+              type: array
+              items: { $ref: '#/components/schemas/Payment' }
+            notes:
+              type: array
+              items:
+                type: object
+                properties:
+                  text: { type: string }
+                  by: { type: string, format: uuid }
+                  at: { type: string, format: date-time }
+    Refund:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        paymentId: { type: string, format: uuid }
+        amountRial: { type: integer }
+        reason: { type: string }
+        status: { type: string, enum: [requested, approved, sent, done, failed, rejected] }
+        requestedBy: { type: string, format: uuid }
+        approvedBy: { type: [string, 'null'], format: uuid }
+        gatewayRef: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    AdminPlan:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, example: plus }
+        title: { type: string }
+        titleFa: { type: [string, 'null'] }
+        interval: { type: string, enum: [monthly, yearly] }
+        priceRial: { type: integer, description: BIGINT ریال }
+        active: { type: boolean }
+        features:
+          type: array
+          items: { type: string }
+        limits:
+          type: object
+          additionalProperties: true
+    AdminTeamMember:
+      type: object
+      properties:
+        userId: { type: string, format: uuid }
+        name: { type: [string, 'null'] }
+        phone: { type: [string, 'null'] }
+        role: { type: string, enum: [owner, admin, support, finance, content, moderator, analyst] }
+        totpEnabled: { type: boolean }
+        active: { type: boolean }
+        createdAt: { type: [string, 'null'], format: date-time }
+    FeatureFlag:
+      type: object
+      properties:
+        key: { type: string, example: ai.chat }
+        description: { type: string }
+        enabled: { type: boolean }
+        rollout:
+          type: object
+          additionalProperties: true
+          example: { percent: 10, plans: [plus] }
+        updatedBy: { type: [string, 'null'], format: uuid }
+        updatedAt: { type: string, format: date-time }
+    RuntimeSetting:
+      type: object
+      properties:
+        key: { type: string, example: english_enabled }
+        labelFa: { type: string }
+        descriptionFa: { type: string }
+        labelEn: { type: string }
+        descriptionEn: { type: string }
+        type: { type: string, enum: [boolean, number, text] }
+        value:
+          oneOf:
+            - { type: boolean }
+            - { type: number }
+            - { type: string }
+        min: { type: number, description: حداقل مقدار تنظیم‌های عددی }
+        max: { type: number, description: حداکثر مقدار تنظیم‌های عددی }
+        maxLength: { type: integer, description: حداکثر طول تنظیم‌های متنی }
+        updatedBy: { type: [string, 'null'], format: uuid }
+        updatedAt: { type: [string, 'null'], format: date-time }
+    AuditEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        actorId: { type: [string, 'null'], format: uuid }
+        action: { type: string, example: admin.user.suspend }
+        entity: { type: [string, 'null'] }
+        entityId: { type: [string, 'null'] }
+        diff: { type: [object, 'null'], additionalProperties: true }
+        ip: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    AssetlinkStatement:
+      type: object
+      required: [relation, target]
+      properties:
+        relation:
+          type: array
+          items: { type: string, example: delegate_permission/common.handle_all_urls }
+        target:
+          type: object
+          required: [namespace, package_name, sha256_cert_fingerprints]
+          properties:
+            namespace: { type: string, example: android_app }
+            package_name: { type: string, example: ir.dana.app }
+            sha256_cert_fingerprints:
+              type: array
+              items: { type: string, example: 'AA:BB:...' }
+    IapVerifyRequest:
+      type: object
+      required: [market, productId, purchaseToken]
+      properties:
+        market: { type: string, enum: [bazaar, myket] }
+        productId: { type: string, minLength: 1, maxLength: 120 }
+        purchaseToken: { type: string, minLength: 1, maxLength: 4000 }
+        purchaseData: { type: string, maxLength: 20000, description: دادهٔ خرید بازار (originalJson) برای بررسی امضا }
+        signature: { type: string, maxLength: 8000, description: امضای RSA دادهٔ خرید بازار }
+        developerPayload: { type: string, maxLength: 800, description: شناسهٔ کاربر واردشده (در صورت اجبار تنظیم iap_require_developer_payload) }
+        orderId: { type: string, maxLength: 200 }
+    IapVerifyResult:
+      type: object
+      required: [status, market, productId, planCode, subscriptionEndsAt, paymentId, orderId, alreadyProcessed]
+      properties:
+        status: { type: string, example: active }
+        market: { type: string, enum: [bazaar, myket] }
+        productId: { type: string }
+        planCode: { type: string }
+        subscriptionEndsAt: { type: [string, 'null'], format: date-time }
+        paymentId: { type: string, format: uuid }
+        orderId: { type: string, format: uuid }
+        alreadyProcessed: { type: boolean }
+    ArchiveExamSummary:
+      type: object
+      required: [id, slug, nameFa, nameEn, country, grade, examType, description, topics, durationMinutes, questionCount, version, publishedAt]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        nameFa: { type: string }
+        nameEn: { type: [string, 'null'] }
+        country: { type: [string, 'null'] }
+        grade: { type: [string, 'null'] }
+        examType: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        topics:
+          type: array
+          items: { type: string }
+        durationMinutes: { type: integer }
+        questionCount: { type: integer }
+        version: { type: integer }
+        publishedAt: { type: [string, 'null'], format: date-time }
+    ArchiveCatalog:
+      type: object
+      required: [enabled, items, filters]
+      properties:
+        enabled: { type: boolean }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ArchiveExamSummary' }
+        filters:
+          type: object
+          required: [grades, countries]
+          properties:
+            grades:
+              type: array
+              items: { type: string }
+            countries:
+              type: array
+              items: { type: string }
+    ArchiveSampleQuestion:
+      type: object
+      required: [id, prompt, options, difficulty, year, correctIndex, explanation]
+      properties:
+        id: { type: string }
+        prompt: { type: string }
+        options:
+          type: array
+          items: { type: string }
+        difficulty: { type: integer, minimum: 1, maximum: 5 }
+        year: { type: [integer, 'null'] }
+        correctIndex: { type: [integer, 'null'] }
+        explanation: { type: [string, 'null'] }
+    ArchiveExamDetail:
+      type: object
+      required: [exam, topics, sampleQuestions]
+      properties:
+        exam:
+          allOf:
+            - $ref: '#/components/schemas/ArchiveExamSummary'
+            - type: object
+              properties:
+                instructions: { type: [string, 'null'] }
+        topics:
+          type: array
+          items: { type: string }
+        sampleQuestions:
+          type: array
+          items: { $ref: '#/components/schemas/ArchiveSampleQuestion' }
+    ArchiveAttemptQuestion:
+      type: object
+      required: [id, prompt, options, difficulty, year]
+      properties:
+        id: { type: string }
+        prompt: { type: string }
+        options:
+          type: array
+          items: { type: string }
+        difficulty: { type: integer, minimum: 1, maximum: 5 }
+        year: { type: [integer, 'null'] }
+    ArchiveAttemptStart:
+      type: object
+      required: [attemptId, exam, questions, startedAt, endsAt, serverTime]
+      properties:
+        attemptId: { type: string, format: uuid }
+        exam:
+          type: object
+          properties:
+            slug: { type: string }
+            nameFa: { type: string }
+            durationMinutes: { type: integer }
+            questionCount: { type: integer }
+        questions:
+          type: array
+          items: { $ref: '#/components/schemas/ArchiveAttemptQuestion' }
+        startedAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        serverTime: { type: string, format: date-time }
+    ArchiveAttemptResult:
+      type: object
+      required: [attemptId, status, score, correctCount, totalCount, answeredCount, startedAt, endsAt, submittedAt, durationSeconds]
+      properties:
+        attemptId: { type: string, format: uuid }
+        status: { type: string, enum: [in_progress, submitted, expired] }
+        score: { type: number }
+        correctCount: { type: integer }
+        totalCount: { type: integer }
+        answeredCount: { type: integer }
+        startedAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        submittedAt: { type: [string, 'null'], format: date-time }
+        durationSeconds: { type: [integer, 'null'] }
+        finalized: { type: boolean }
+        alreadySubmitted: { type: boolean }
+    ArchiveAttemptState:
+      allOf:
+        - $ref: '#/components/schemas/ArchiveAttemptResult'
+        - type: object
+          properties:
+            exam:
+              type: object
+              properties:
+                slug: { type: string }
+                nameFa: { type: string }
+                durationMinutes: { type: integer }
+            questions:
+              type: array
+              items: { $ref: '#/components/schemas/ArchiveAttemptQuestion' }
+            answers:
+              type: object
+              additionalProperties: { type: integer }
+            serverTime: { type: string, format: date-time }
+    ArchiveAttemptListItem:
+      allOf:
+        - $ref: '#/components/schemas/ArchiveAttemptResult'
+        - type: object
+          properties:
+            examSlug: { type: string }
+            examNameFa: { type: string }
+            examDurationMinutes: { type: integer }
+    ArchiveAnswerSaveResult:
+      type: object
+      required: [attemptId, saved, questionId, optionIndex, answeredCount, endsAt, serverTime]
+      properties:
+        attemptId: { type: string, format: uuid }
+        saved: { type: boolean }
+        questionId: { type: string }
+        optionIndex: { type: [integer, 'null'] }
+        answeredCount: { type: integer }
+        endsAt: { type: string, format: date-time }
+        serverTime: { type: string, format: date-time }
+    ArchiveReviewQuestion:
+      type: object
+      required: [id, prompt, options, orderIdx, difficulty, year, explanation, selectedIndex, correctIndex, isCorrect]
+      properties:
+        id: { type: string }
+        prompt: { type: string }
+        options:
+          type: array
+          items: { type: string }
+        orderIdx: { type: integer }
+        difficulty: { type: integer }
+        year: { type: [integer, 'null'] }
+        explanation: { type: [string, 'null'] }
+        selectedIndex: { type: [integer, 'null'] }
+        correctIndex: { type: integer }
+        isCorrect: { type: boolean }
+    ArchiveReview:
+      allOf:
+        - $ref: '#/components/schemas/ArchiveAttemptResult'
+        - type: object
+          required: [exam, questions]
+          properties:
+            exam:
+              type: object
+              properties:
+                slug: { type: string }
+                nameFa: { type: string }
+                durationMinutes: { type: integer }
+            questions:
+              type: array
+              items: { $ref: '#/components/schemas/ArchiveReviewQuestion' }
+    ContentExam:
+      type: object
+      required: [id, slug, nameFa, durationMinutes, topics, isActive, version, questionCount]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        nameFa: { type: string }
+        nameEn: { type: [string, 'null'] }
+        country: { type: [string, 'null'] }
+        grade: { type: [string, 'null'] }
+        examType: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        instructions: { type: [string, 'null'] }
+        durationMinutes: { type: integer, minimum: 5, maximum: 600 }
+        topics:
+          type: array
+          items: { type: string }
+        isActive: { type: boolean }
+        version: { type: integer }
+        publishedAt: { type: [string, 'null'], format: date-time }
+        deletedAt: { type: [string, 'null'], format: date-time }
+        archiveReason: { type: [string, 'null'] }
+        questionCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ContentExamQuestion:
+      type: object
+      required: [prompt, options, answer]
+      properties:
+        id: { type: string, format: uuid }
+        prompt: { type: string }
+        options:
+          type: array
+          items: { type: string }
+        answer:
+          oneOf:
+            - { type: integer, minimum: 0 }
+            - type: object
+              required: [correct]
+              properties:
+                correct: { type: integer, minimum: 0 }
+        explanation: { type: [string, 'null'] }
+        difficulty: { type: integer, minimum: 1, maximum: 5 }
+        year: { type: [integer, 'null'] }
+        orderIdx: { type: integer }
+    ContentExamQuestionInput:
+      type: object
+      required: [prompt, options, answer]
+      properties:
+        prompt: { type: string, minLength: 3, maxLength: 2000 }
+        options:
+          type: array
+          minItems: 2
+          maxItems: 6
+          items: { type: string, minLength: 1, maxLength: 500 }
+        answer: { type: integer, minimum: 0, maximum: 5, description: شمارهٔ گزینهٔ صحیح (۰-پایه) }
+        explanation: { type: [string, 'null'], maxLength: 2000 }
+        difficulty: { type: integer, minimum: 1, maximum: 5 }
+        year: { type: [integer, 'null'], minimum: 1300, maximum: 2100 }
+    ContentExamVersion:
+      type: object
+      properties:
+        version: { type: integer }
+        snapshot: { type: object, additionalProperties: true }
+        reason: { type: [string, 'null'] }
+        created_by: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+    ContentImportPreview:
+      type: object
+      required: [format, summary, create, update, errors]
+      properties:
+        format: { type: string, enum: [json, markdown] }
+        summary:
+          type: object
+          required: [create, update, errors, totalQuestions]
+          properties:
+            create: { type: integer }
+            update: { type: integer }
+            errors: { type: integer }
+            totalQuestions: { type: integer }
+        create:
+          type: array
+          items:
+            type: object
+            properties:
+              slug: { type: string }
+              nameFa: { type: string }
+              questionCount: { type: integer }
+              durationMinutes: { type: integer }
+        update:
+          type: array
+          items:
+            type: object
+            properties:
+              slug: { type: string }
+              nameFa: { type: string }
+              questionCount: { type: integer }
+              existingVersion: { type: integer }
+              changes:
+                type: array
+                items: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              path: { type: string }
+              message: { type: string }
+    ContentImportJob:
+      type: object
+      required: [id, kind, format, status]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, example: official_exam }
+        format: { type: string, enum: [json, markdown] }
+        filename: { type: [string, 'null'] }
+        status: { type: string, enum: [preview, queued, processing, completed, failed, cancelled] }
+        error: { type: [string, 'null'] }
+        previewSummary: { type: [object, 'null'], additionalProperties: true }
+        report: { type: [object, 'null'], additionalProperties: true }
+        preview: { $ref: '#/components/schemas/ContentImportPreview' }
+        createdAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+    ContentArchiveRequest:
+      type: object
+      required: [id, exam_id, reason, requested_by, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        exam_id: { type: string, format: uuid }
+        reason: { type: string }
+        requested_by: { type: string, format: uuid }
+        status: { type: string, enum: [pending, approved, rejected, executed] }
+        decided_by: { type: [string, 'null'], format: uuid }
+        decided_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        slug: { type: string }
+        name_fa: { type: string }
+    OpsHealth:
+      type: object
+      required: [status, time, db, process, payments, archive, imports, notifications, queues]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        time: { type: string, format: date-time }
+        db:
+          type: object
+          properties:
+            ok: { type: boolean }
+            latencyMs: { type: number }
+        process:
+          type: object
+          properties:
+            uptimeSeconds: { type: integer }
+            nodeVersion: { type: string }
+            rssBytes: { type: integer }
+            heapUsedBytes: { type: integer }
+        payments:
+          type: object
+          properties:
+            pending: { type: integer }
+            activeSubscriptions: { type: integer }
+        archive:
+          type: object
+          properties:
+            activeExams: { type: integer }
+            archivedExams: { type: integer }
+            pendingArchiveRequests: { type: integer }
+            inProgressAttempts: { type: integer }
+        imports:
+          type: object
+          properties:
+            pending: { type: integer }
+            failed: { type: integer }
+        notifications:
+          type: object
+          properties:
+            outboxPending: { type: integer }
+        queues:
+          type: object
+          properties:
+            transport: { type: string }
+            names:
+              type: array
+              items: { type: string }

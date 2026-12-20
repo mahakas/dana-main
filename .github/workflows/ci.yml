@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # نسخه pnpm فقط از packageManager در package.json خوانده می‌شود؛
+      # دادن version اینجا با آن تداخل می‌کند و اکشن خطا می‌دهد.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r typecheck
+      - run: pnpm --filter @dana/ai test
+      - run: pnpm --filter @dana/api test
+      - run: pnpm --filter @dana/web test
+      # build همهٔ workspaceها: پکیج‌های مشترک، API و وب.
+      - run: pnpm -r build
+
+  openapi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install openapi-spec-validator
+      - run: python -m openapi_spec_validator specs/openapi.yaml
+
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # آینه رسمی pull-through گوگل برای Docker Hub تا رانرهای GitHub به سقف
+        # نرخ/احراز هویت Docker Hub نخورند؛ تصویر کش‌شده است.
+        # سند: https://cloud.google.com/artifact-registry/docs/pull-cached-dockerhub-images
+        image: mirror.gcr.io/pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: dana
+          POSTGRES_PASSWORD: dana
+          POSTGRES_DB: dana
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dana -d dana"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: اعمال مایگریشن‌ها و seed
+        env:
+          DATABASE_URL: postgres://dana:dana@localhost:5432/dana
+        # یک منبع حقیقت: scripts/migrate.sh همهٔ db/migrations/*.sql را به ترتیب
+        # اجرا و ثبت می‌کند؛ افزودن مایگریشن جدید نیازی به ویرایش CI ندارد.
+        run: |
+          bash scripts/migrate.sh
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.sql
+      - name: مایگریشن از صفر روی دیتابیس دوم (تست تکرارپذیری)
+        env:
+          DATABASE_URL: postgres://dana:dana@localhost:5432/dana_ci_fresh
+        run: |
+          PGPASSWORD=dana psql -h localhost -U dana -d postgres -c 'CREATE DATABASE dana_ci_fresh'
+          bash scripts/migrate.sh
