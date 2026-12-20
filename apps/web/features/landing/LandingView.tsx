@@ -12,6 +12,7 @@ import { Logo } from "@/components/ui/Logo";
 import type { Locale, Messages } from "@/lib/i18n";
 import { DemoMarquee } from "./DemoMarquee";
 import { LandingHeader } from "./LandingHeader";
+import { ScreenshotGallery } from "./ScreenshotGallery";
 
 const FEATURE_ICONS: IconName[] = ["chat", "book", "quiz", "layers", "board", "users"];
 const SHOT_FILES = [
@@ -269,35 +270,7 @@ export function LandingView({ m, locale }: { m: Messages; locale: Locale }) {
             <p className="mt-3 text-sm leading-7 text-text-muted">{l.screenshotsBody}</p>
           </Reveal>
 
-          <div className="mt-12 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {shots.map((shot, index) => (
-              <Reveal key={shot.title} delay={(index % 3) * 0.06} y={20}>
-                <figure className="group surface-card surface-card-hover overflow-hidden">
-                  <div className="relative aspect-[16/10] overflow-hidden border-b border-border/70 bg-bg-muted">
-                    <div className="absolute inset-x-0 top-0 z-10 flex h-7 items-center gap-1.5 border-b border-border/60 bg-surface/80 px-3 backdrop-blur">
-                      <i className="h-2 w-2 rounded-full bg-danger/60" />
-                      <i className="h-2 w-2 rounded-full bg-accent/70" />
-                      <i className="h-2 w-2 rounded-full bg-aqua/60" />
-                    </div>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={`/screenshots/${SHOT_FILES[index]}`}
-                      alt={`${shot.title} — ${shot.cap}`}
-                      width={1440}
-                      height={900}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-cover object-top pt-7 transition-transform duration-700 ease-premium group-hover:scale-[1.025]"
-                    />
-                  </div>
-                  <figcaption className="p-4 sm:p-5">
-                    <p className="text-sm font-extrabold text-text">{shot.title}</p>
-                    <p className="mt-1 text-xs leading-6 text-text-muted">{shot.cap}</p>
-                  </figcaption>
-                </figure>
-              </Reveal>
-            ))}
-          </div>
+          <ScreenshotGallery shots={shots} files={SHOT_FILES} />
         </div>
       </section>
 

@@ -16,6 +16,9 @@ describe("RBAC ادمین", () => {
     expect(can("analyst", "users.act")).toBe(false);
     expect(can("owner", "settings.write")).toBe(true);
     expect(can("support", "settings.write")).toBe(false);
+    expect(can("support", "support.read")).toBe(true);
+    expect(can("support", "support.write")).toBe(true);
+    expect(can("finance", "support.read")).toBe(false);
     expect(can("analyst", "settings.read")).toBe(false);
   });
 

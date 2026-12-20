@@ -49,7 +49,8 @@ export type AdminTab =
   | "coupons"
   | "roleRequests"
   | "family"
-  | "team";
+  | "team"
+  | "support";
 export type AuthStage = "checking" | "guest" | "member" | "denied" | "error";
 
 export const userStatusTone: Record<UserStatus, BadgeTone> = {

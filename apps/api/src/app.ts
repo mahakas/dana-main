@@ -56,6 +56,7 @@ import { registerPaymentRoutes } from "./modules/payments.js";
 import { registerPodcastRoutes } from "./modules/podcasts.js";
 import { registerQuizRoutes } from "./modules/quizzes.js";
 import { registerTeacherRoutes } from "./modules/teacher.js";
+import { registerSupportRoutes } from "./modules/support.js";
 import { registerWhiteboardRoutes } from "./modules/whiteboards.js";
 
 /** وابستگی‌های مسیرها؛ در تست‌ها با نسخه‌های ساختگی جایگزین می‌شوند. */
@@ -371,6 +372,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   await registerIapRoutes(app, deps);
   await registerExamArchiveRoutes(app, deps);
   await registerOpsRoutes(app, deps);
+  await registerSupportRoutes(app, deps);
   await registerAdminRoutes(app, deps);
   await registerAdminContentRoutes(app, deps);
 

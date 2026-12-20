@@ -76,7 +76,7 @@ export function SidebarContent({
         ) : null}
       </div>
 
-      <nav aria-label={m.shell.menu} className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+      <nav aria-label={m.shell.menu} className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-4">
         {groups.map((group) => {
           const expanded = isCollapsed
             ? true
@@ -197,7 +197,7 @@ export function SidebarContent({
             <Icon name={iconForPlan(user?.plan)} size={18} />
           </Link>
           <Link
-            href="/#faq"
+            href="/a/support"
             title={m.shell.supportTitle}
             aria-label={`${m.shell.supportTitle} · ${m.shell.supportHint}`}
             className="grid h-10 w-10 place-items-center rounded-[13px] border border-border/70 bg-surface/55 text-text-muted transition-colors hover:border-primary/35 hover:text-link"
@@ -235,7 +235,7 @@ export function SidebarContent({
         </div>
 
         <Link
-          href="/#faq"
+          href="/a/support"
           onClick={onNavigate}
           aria-label={`${m.shell.supportTitle} · ${m.shell.supportHint}`}
           className="group flex items-center gap-2.5 rounded-[16px] border border-border/70 bg-surface/55 p-2.5 transition-colors hover:border-primary/35 hover:bg-primary-soft/45 [@media(max-height:740px)]:p-1.5"

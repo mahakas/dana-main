@@ -31,6 +31,8 @@ export const ADMIN_PERMISSIONS = [
   "content.publish",
   "content.archive",
   "ops.read",
+  "support.read",
+  "support.write",
 ] as const;
 
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
@@ -43,7 +45,7 @@ const ALL: readonly AdminPermission[] = ADMIN_PERMISSIONS.filter(
 export const ROLE_PERMISSIONS: Record<AdminRole, readonly AdminPermission[]> = {
   owner: ADMIN_PERMISSIONS,
   admin: ALL,
-  support: ["users.read", "users.act", "payments.read", "payments.inquiry"],
+  support: ["users.read", "users.act", "payments.read", "payments.inquiry", "support.read", "support.write"],
   finance: [
     "payments.read",
     "payments.inquiry",

@@ -929,3 +929,25 @@ export interface DailyChallengeToday {
   enabled: boolean;
   challenge: DailyChallenge | null;
 }
+
+export type SupportCategory = "account" | "billing" | "learning" | "technical" | "privacy" | "other";
+export type SupportStatus = "open" | "answered" | "closed";
+
+export interface SupportRequest {
+  id: string;
+  category: SupportCategory;
+  subject: string;
+  message: string;
+  contactEmail: string | null;
+  status: SupportStatus;
+  adminNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminSupportRequest extends SupportRequest {
+  userId: string;
+  userName: string | null;
+  userPhone: string | null;
+  userEmail: string | null;
+}

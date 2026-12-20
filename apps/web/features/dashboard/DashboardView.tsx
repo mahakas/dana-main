@@ -632,7 +632,13 @@ export function DashboardView() {
                   </Link>
                 </div>
               ) : (
-                <ul className="divide-y divide-border/70">
+                <ul
+                  className={cn(
+                    "divide-y divide-border/70",
+                    // بیش از ۵ مورد: لیست اسکرول می‌خورد تا کارت بلند نشود.
+                    recent.length > 5 && "max-h-[336px] overflow-y-auto overscroll-contain pe-1",
+                  )}
+                >
                   {recent.map((item) => (
                     <li key={item.id}>
                       <Link

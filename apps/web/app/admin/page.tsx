@@ -14,6 +14,7 @@ import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { AdminSidebar, type AdminTabItem } from "@/features/admin/AdminSidebar";
 import { BillingPanels } from "@/features/admin/BillingPanels";
 import { SystemPanels } from "@/features/admin/SystemPanels";
+import { SupportRequestsPanel } from "@/features/admin/panels/SupportPanels";
 import { UsersPanels } from "@/features/admin/UsersPanels";
 import type { AdminTab } from "@/features/admin/panels/shared";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -105,6 +106,7 @@ export default function AdminPage() {
   const adminTabs: AdminTabItem[] = [
     { value: "users", label: m.admin.tabs.users, icon: "users" },
     { value: "roleRequests", label: m.admin.tabs.roleRequests, icon: "shield" },
+    { value: "support", label: m.admin.tabs.support, icon: "podcast" },
     { value: "family", label: m.admin.tabs.family, icon: "home" },
     { value: "team", label: m.admin.tabs.team, icon: "user" },
     { value: "payments", label: m.admin.tabs.payments, icon: "credit" },
@@ -349,6 +351,7 @@ export default function AdminPage() {
                 <section role="tabpanel" className="min-w-0">
                   <BillingPanels tab={tab} />
                   <UsersPanels tab={tab} />
+                  {tab === "support" ? <SupportRequestsPanel /> : null}
                   <SystemPanels
                     tab={tab}
                     canManageTeam={member?.role === "owner"}
