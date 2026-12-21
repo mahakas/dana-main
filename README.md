@@ -17,7 +17,7 @@ MVP ساخته و با تست زنده تأیید شده است (دیتابیس 
 | API | Fastify 5 + TypeScript + zod |
 | دیتابیس | PostgreSQL 16 + pgvector |
 | صف/کش | Redis 7 (اختیاری در MVP) |
-| AI | آداپتور OpenAI-compatible با provider `mock` پیش‌فرض |
+| AI | آداپتور OpenAI-compatible + دروازهٔ LiteLLM (چت، بردار، گفتار، صدا) |
 | پرداخت | آداپتور ایرانی: `mock` برای توسعه، زرین‌پال برای sandbox/واقعی |
 | موبایل | اندروید TWA (Bubblewrap) + iOS PWA |
 
@@ -39,6 +39,17 @@ pnpm install
 pnpm dev                              # API روی :3001 و وب روی :3000
 pnpm --filter @dana/api worker        # کارگر صف پردازش فایل و بردار
 ```
+
+### دروازهٔ هوش مصنوعی (اختیاری)
+
+برای مدیریت یک‌جای کلیدها، بودجه و مصرف مدل‌ها، LiteLLM هم در compose هست:
+
+```bash
+docker compose up -d litellm         # نشانی واحد: http://localhost:4000/v1
+```
+
+راهنمای کامل (اتصال پروژه، کلید مجازی، بودجه، مدل‌ها و عیب‌یابی) در
+[`docs/AI_GATEWAY.md`](docs/AI_GATEWAY.md) است.
 
 ## استقرار Production
 

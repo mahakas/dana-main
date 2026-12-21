@@ -20,6 +20,41 @@ services:
     ports:
       - "6379:6379"
 
+  # دروازهٔ هوش مصنوعی (LiteLLM): یک نشانی سازگار با OpenAI برای چت،
+  # بردار، گفتار به متن و متن به گفتار. فقط روی localhost گوش می‌دهد و مدل‌ها
+  # و کلیدها از infra/litellm/config.yaml و .env می‌آیند. راهنما: docs/AI_GATEWAY.md
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    ports:
+      - "127.0.0.1:4000:4000"
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?LITELLM_MASTER_KEY را در .env بگذارید}
+      # دیتابیس جدا برای کلیدهای مجازی و گزارش مصرف؛ همان Postgres پروژه.
+      # از دید کانتینر نام سرویس postgres است (LITELLM_DATABASE_URL در .env برای دسترسی از میزبان است).
+      DATABASE_URL: postgresql://${POSTGRES_USER:-dana}:${POSTGRES_PASSWORD:-dana}@postgres:5432/litellm
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      UI_USERNAME: ${LITELLM_UI_USERNAME:-admin}
+      UI_PASSWORD: ${LITELLM_UI_PASSWORD:-admin}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      # تا Ollama روی خود ماشین از داخل کانتینر قابل دسترسی باشد.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./infra/litellm/config.yaml:/app/config.yaml:ro
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
   # فضای ذخیره سازگار با S3 برای آپلود presigned (فاز ۳). تصویر رسمی MinIO در
   # سپتامبر ۲۰۲۶ از Docker Hub حذف شد؛ RustFS جایگزین متن‌باز همان API است.
   # فقط روی localhost گوش می‌دهد؛ دسترسی مرورگر از تونل/پروکسی انتشار می‌آید.

@@ -1,0 +1,83 @@
+# دروازهٔ هوش مصنوعی دانا (LiteLLM)
+#
+# همهٔ سرویس‌های AI پروژه (چت، بردار، گفتار به متن و متن به گفتار) می‌توانند
+# به‌جای اتصال مستقیم به هر provider، از یک نشانی سازگار با OpenAI به نام
+# http://localhost:4000/v1 عبور کنند. کلید هر provider از .env می‌آید؛
+# نبود کلید یعنی آن مدل فقط خطای ۴۰۱ می‌دهد و بقیه دست نمی‌خورند.
+# راهنمای کامل: docs/AI_GATEWAY.md
+
+model_list:
+  # --- آفلاین: برای آموزش و تست بدون هیچ کلیدی ---
+  - model_name: dana-mock
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: sk-mock
+      mock_response: "این پاسخ نمونه از دروازهٔ هوش مصنوعی داناست؛ برای مدل واقعی کلید provider را در .env بگذارید."
+
+  # --- چت: یک نام مستعار ثابت برای اپ، چند provider پشتش ---
+  - model_name: dana-tutor
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+  - model_name: dana-tutor-claude
+    litellm_params:
+      model: anthropic/claude-3-5-haiku-20241022
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: dana-tutor-gemini
+    litellm_params:
+      model: gemini/gemini-2.0-flash
+      api_key: os.environ/GEMINI_API_KEY
+  - model_name: dana-tutor-openrouter
+    litellm_params:
+      model: openrouter/meta-llama/llama-3.3-70b-instruct
+      api_key: os.environ/OPENROUTER_API_KEY
+  - model_name: dana-tutor-deepseek
+    litellm_params:
+      model: deepseek/deepseek-chat
+      api_key: os.environ/DEEPSEEK_API_KEY
+  # مدل محلی با Ollama روی خود ماشین (بدون هزینه و بدون اینترنت)
+  - model_name: dana-tutor-local
+    litellm_params:
+      model: ollama/llama3.2
+      api_base: os.environ/OLLAMA_BASE_URL
+
+  # --- بردار: اگر خواستید به‌جای TEI محلی از provider ابری استفاده کنید ---
+  - model_name: dana-embed
+    litellm_params:
+      model: openai/text-embedding-3-small
+      api_key: os.environ/OPENAI_API_KEY
+
+  # --- رسانه: رونویسی گفتار و صداسازی ---
+  - model_name: dana-whisper
+    litellm_params:
+      model: openai/whisper-1
+      api_key: os.environ/OPENAI_API_KEY
+  - model_name: dana-tts
+    litellm_params:
+      model: openai/tts-1
+      api_key: os.environ/OPENAI_API_KEY
+
+router_settings:
+  num_retries: 2
+  timeout: 60
+  allowed_fails: 3
+  cooldown_time: 30
+  # اگر provider اصلی خطا داد، به‌ترتیب این مدل‌ها امتحان می‌شوند.
+  fallbacks:
+    - dana-tutor: ["dana-tutor-gemini", "dana-tutor-deepseek"]
+
+litellm_settings:
+  drop_params: true
+  request_timeout: 60
+  # پاسخ تکراری از کش Redis پروژه برگردانده می‌شود (۱۰ دقیقه).
+  cache: true
+  cache_params:
+    type: redis
+    host: redis
+    port: 6379
+    ttl: 600
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  # مدل‌ها از پنل وب دروازه هم قابل افزودن/ویرایش‌اند.
+  store_model_in_db: true
