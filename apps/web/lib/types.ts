@@ -400,6 +400,8 @@ export interface Payment {
   authority: string | null;
   refId: string | null;
   createdAt: string;
+  userId?: string;
+  phone?: string | null;
 }
 
 export interface PaymentInitResponse {
@@ -522,6 +524,110 @@ export interface GamificationStatus {
   xp: number;
   badges: string[];
   earnedBadges: EarnedBadge[];
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  name: string;
+  avatar: "female" | "male" | null;
+  xp: number;
+  streakDays: number;
+  isMe: boolean;
+}
+
+export interface LeaderboardMe {
+  rank: number;
+  xp: number;
+  streakDays: number;
+  inTop: boolean;
+}
+
+export interface LeaderboardResponse {
+  enabled: boolean;
+  items: LeaderboardEntry[];
+  me: LeaderboardMe | null;
+}
+
+export interface NotificationItem {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  link: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationsResponse {
+  items: NotificationItem[];
+  unread: number;
+}
+
+export interface ConsentItem {
+  document: string;
+  version: string;
+  method: string;
+  acceptedAt: string;
+}
+
+export interface AdminOverview {
+  totals: {
+    users: number;
+    newUsers7d: number;
+    teachers: number;
+    parents: number;
+    materials: number;
+    messages: number;
+    aiEvents24h: number;
+  };
+  revenue: { last30d: number; last24h: number; allTime: number; paidOrders: number };
+  tasks: {
+    openSupport: number;
+    pendingRoleRequests: number;
+    pendingRefunds: number;
+    pendingOrders: number;
+    failedMaterials: number;
+  };
+  ai: { events24h: number; tokensIn24h: number; tokensOut24h: number };
+  series: Array<{ day: string; signups: number; revenue: number; messages: number }>;
+  recentAudit: Array<{
+    id: number;
+    action: string;
+    entity: string | null;
+    entityId: string | null;
+    actorName: string | null;
+    actorPhone: string | null;
+    createdAt: string | null;
+  }>;
+}
+
+export interface BroadcastResult {
+  ok: boolean;
+  recipients: number;
+  campaignId: string | null;
+}
+
+export interface AuditLogItem {
+  id: number;
+  actorId: string | null;
+  actorName: string | null;
+  actorAvatar: "female" | "male" | null;
+  action: string;
+  entity: string | null;
+  entityId: string | null;
+  diff: unknown;
+  ip: string | null;
+  createdAt: string | null;
+}
+
+export interface AuditLogPage {
+  items: AuditLogItem[];
+  nextCursor: string | null;
+}
+
+export interface AuditFilterOptions {
+  actions: Array<{ action: string; count: number }>;
+  entities: Array<{ entity: string; count: number }>;
 }
 
 export interface ParentTeacherMeta {

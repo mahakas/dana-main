@@ -24,7 +24,12 @@ export function buildAdminGroups(tabs: AdminTabItem[]): Array<{ id: string; labe
       .map((value) => tabs.find((tab) => tab.value === value))
       .filter((item): item is AdminTabItem => Boolean(item));
   return [
-    { id: "people", label: "کاربران و دسترسی", items: pick(["users", "roleRequests", "family", "team"]) },
+    { id: "general", label: "نمای کلی و اطلاع‌رسانی", items: pick(["overview", "broadcast", "audit"]) },
+    {
+      id: "people",
+      label: "کاربران و دسترسی",
+      items: pick(["users", "roleRequests", "family", "team", "support"]),
+    },
     { id: "finance", label: "مالی و فروش", items: pick(["payments", "orders", "refunds", "plans", "coupons"]) },
     { id: "system", label: "سیستم و محتوا", items: pick(["flags", "settings"]) },
   ];
@@ -33,13 +38,15 @@ export function buildAdminGroups(tabs: AdminTabItem[]): Array<{ id: string; labe
 export function AdminSidebar({
   tabs,
   tab,
-  onSelect,
+  hrefFor,
+  onNavigate,
   member,
   onLogout,
 }: {
   tabs: AdminTabItem[];
   tab: AdminTab;
-  onSelect: (value: AdminTab) => void;
+  hrefFor: (value: AdminTab) => string;
+  onNavigate?: () => void;
   member: AdminMember | null;
   onLogout: () => void;
 }) {
@@ -55,7 +62,7 @@ export function AdminSidebar({
         </span>
       </div>
 
-      <nav role="tablist" aria-label={m.admin.title} className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
+      <nav aria-label={m.admin.title} className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3">
         {groups.map((group) => (
           <div key={group.id}>
             <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-text-muted/80">
@@ -65,12 +72,13 @@ export function AdminSidebar({
               {group.items.map(({ value, label, icon }) => {
                 const active = tab === value;
                 return (
-                  <button
+                  <Link
                     key={value}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => onSelect(value)}
+                    href={hrefFor(value)}
+                    replace
+                    scroll={false}
+                    aria-current={active ? "page" : undefined}
+                    onClick={onNavigate}
                     className={cn(
                       "relative flex w-full items-center gap-2.5 rounded-[12px] px-3 py-2.5 text-start text-[13px] transition-colors",
                       active
@@ -84,7 +92,7 @@ export function AdminSidebar({
                       className={cn("shrink-0", active ? "text-link" : "text-text-muted")}
                     />
                     <span className="truncate">{label}</span>
-                  </button>
+                  </Link>
                 );
               })}
               {group.id === "system" ? (

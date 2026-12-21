@@ -23,6 +23,7 @@ import {
   pickNextStep,
   tehranToday,
 } from "@/lib/dashboard";
+import { LeaderboardCard } from "./LeaderboardCard";
 import {
   errorMessage,
   formatDate,
@@ -825,6 +826,8 @@ export function DashboardView() {
               </section>
             </Reveal>
           ) : null}
+
+          <LeaderboardCard />
 
           {/* دسترسی سریع */}
           <Reveal y={12}>

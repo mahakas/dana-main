@@ -37,7 +37,10 @@ const CreateSchema = z
   .strict();
 
 const AdminListQuerySchema = z
-  .object({ status: z.enum(SUPPORT_STATUSES).optional() })
+  .object({
+    status: z.enum(SUPPORT_STATUSES).optional(),
+    q: z.string().trim().max(200).optional(),
+  })
   .strict();
 
 const AdminUpdateSchema = z
@@ -131,8 +134,13 @@ export async function registerSupportRoutes(app: FastifyInstance, deps: RouteDep
         `SELECT s.*, u.name AS user_name, u.phone AS user_phone, u.email AS user_email
            FROM support_requests s JOIN users u ON u.id = s.user_id
           WHERE ($1::text IS NULL OR s.status = $1)
+            AND ($2::text IS NULL
+                 OR s.subject ILIKE '%' || $2 || '%'
+                 OR s.message ILIKE '%' || $2 || '%'
+                 OR u.name ILIKE '%' || $2 || '%'
+                 OR u.phone ILIKE '%' || $2 || '%')
           ORDER BY s.created_at DESC LIMIT 100`,
-        [query.status ?? null],
+        [query.status ?? null, query.q ?? null],
       );
       return reply.send({ items: result.rows.map(toAdminSupportRequest) });
     },

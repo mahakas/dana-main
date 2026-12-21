@@ -1,0 +1,1640 @@
+openapi: 3.0.3
+info:
+  title: Dana API
+  version: 0.1.0
+  description: |
+    قرارداد HTTP پلتفرم آموزشی دانا (معلم خصوصی هوشمند فارسی).
+    این فایل خلاصهٔ ماشین‌خوان قرارداد اصلی است. مرجع نهایی پیاده‌سازی، مسیرهای Fastify در
+    `apps/api/src/modules` و مستند `docs/API.md` هستند.
+    همهٔ مبالغ به **ریال** و از نوع صحیح هستند. خطاها با `application/problem+json` (RFC 7807) برگردانده می‌شوند.
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:4000/api/v1
+    description: توسعهٔ محلی (مستقیم)
+  - url: http://localhost:3000/api/v1
+    description: توسعهٔ محلی (از طریق پروکسی Next.js)
+tags:
+  - name: Health
+  - name: Auth & Profile
+  - name: Meta & Notifications
+  - name: Materials
+  - name: Chat
+  - name: Learning
+  - name: Gamification
+  - name: Billing
+  - name: Family
+  - name: Teacher
+  - name: Admin
+
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: بررسی سلامت API، پایگاه داده و وضعیت AI
+      security: []
+      responses:
+        '200':
+          description: سالم
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: پایگاه داده در دسترس نیست
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+
+  # ───────────────────────────── Auth & Profile ─────────────────────────────
+  /auth/request-otp:
+    post:
+      tags: [Auth & Profile]
+      summary: درخواست کد یک‌بارمصرف ورود
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string, example: '09120000000', description: 'شماره موبایل ایرانی؛ به 09xxxxxxxxx نرمال می‌شود' }
+      responses:
+        '200':
+          description: کد ارسال شد (در توسعه `debugCode` نیز برمی‌گردد)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sent: { type: boolean }
+                  provider: { type: string, example: console }
+                  delivered: { type: boolean }
+                  expiresInMinutes: { type: integer, example: 5 }
+                  debugCode: { type: string, example: '123456', description: 'فقط در غیر production' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '429': { $ref: '#/components/responses/TooMany' }
+  /auth/verify-otp:
+    post:
+      tags: [Auth & Profile]
+      summary: تأیید کد و ورود/ثبت‌نام
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, code]
+              properties:
+                phone: { type: string }
+                code: { type: string, pattern: '^\\d{6}$' }
+                name: { type: string, maxLength: 80 }
+      responses:
+        '200':
+          description: ورود موفق؛ توکن‌ها در بدنه و کوکی HttpOnly
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '429': { $ref: '#/components/responses/TooMany' }
+  /auth/refresh:
+    post:
+      tags: [Auth & Profile]
+      summary: چرخش Refresh Token و دریافت توکن‌های تازه
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken: { type: string, description: 'در نبود کوکی dana_rt' }
+      responses:
+        '200':
+          description: توکن‌های جدید
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/logout:
+    post:
+      tags: [Auth & Profile]
+      summary: خروج و ابطال نشست فعلی
+      responses:
+        '200':
+          description: خروج موفق
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ok' }
+  /auth/validate-phone:
+    get:
+      tags: [Auth & Profile]
+      summary: بررسی قالب شماره موبایل
+      security: []
+      parameters:
+        - { name: phone, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: نتیجهٔ اعتبارسنجی
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { valid: { type: boolean } }
+  /auth/check-code-format:
+    post:
+      tags: [Auth & Profile]
+      summary: بررسی قالب کد ۶ رقمی
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { code: { type: string } }
+      responses:
+        '200':
+          description: نتیجهٔ اعتبارسنجی
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { valid: { type: boolean } }
+  /me:
+    get:
+      tags: [Auth & Profile]
+      summary: پروفایل، نقش، سطح، streak، مصرف و محدودیت‌های پلن
+      responses:
+        '200':
+          description: اطلاعات کاربر جاری
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Auth & Profile]
+      summary: ویرایش پروفایل
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 80 }
+                bio: { type: string, maxLength: 500 }
+                gradeLevel: { type: integer, minimum: 1, maximum: 12 }
+                locale: { type: string, enum: [fa, en] }
+                theme: { type: string, enum: [dark, light, system] }
+      responses:
+        '200': { description: پروفایل به‌روزرسانی شد }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Validation' }
+    delete:
+      tags: [Auth & Profile]
+      summary: درخواست حذف حساب (حذف نرم و ابطال نشست‌ها)
+      responses:
+        '200': { description: حساب علامت‌گذاری شد }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/logout-all:
+    post:
+      tags: [Auth & Profile]
+      summary: خروج از همهٔ دستگاه‌ها
+      responses:
+        '200': { description: همهٔ نشست‌ها باطل شدند }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/consent:
+    post:
+      tags: [Auth & Profile]
+      summary: ثبت رضایت‌نامه
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, version]
+              properties:
+                kind: { type: string }
+                version: { type: string }
+      responses:
+        '200': { description: ثبت شد }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/consents:
+    get:
+      tags: [Auth & Profile]
+      summary: فهرست رضایت‌نامه‌های کاربر
+      responses:
+        '200': { description: فهرست رضایت‌ها }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/export:
+    get:
+      tags: [Auth & Profile]
+      summary: خروجی JSON از داده‌های کاربر
+      responses:
+        '200': { description: خروجی داده‌ها }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/usage:
+    get:
+      tags: [Auth & Profile]
+      summary: مصرف روزانه/ماهانه به تفکیک قابلیت
+      responses:
+        '200': { description: خلاصهٔ مصرف }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ───────────────────────── Meta & Notifications ───────────────────────────
+  /subjects:
+    get:
+      tags: [Meta & Notifications]
+      summary: فهرست درس‌ها
+      security: []
+      responses:
+        '200':
+          description: درس‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Subject' }
+  /public/landing:
+    get:
+      tags: [Meta & Notifications]
+      summary: دادهٔ صفحهٔ اصلی (آمار واقعی، پلن‌ها، پرچم‌ها)
+      security: []
+      responses:
+        '200': { description: دادهٔ لندینگ }
+  /public/plans:
+    get:
+      tags: [Meta & Notifications]
+      summary: پلن‌های فعال
+      security: []
+      responses:
+        '200':
+          description: پلن‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Plan' }
+  /public/config:
+    get:
+      tags: [Meta & Notifications]
+      summary: تنظیمات عمومی وب (وضعیت AI و پرچم‌ها)
+      security: []
+      responses:
+        '200':
+          description: پیکربندی عمومی
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  aiOnline: { type: boolean }
+                  features: { type: object, additionalProperties: { type: boolean } }
+  /notifications:
+    get:
+      tags: [Meta & Notifications]
+      summary: اعلان‌های کاربر
+      responses:
+        '200': { description: فهرست اعلان‌ها }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /notifications/read-all:
+    post:
+      tags: [Meta & Notifications]
+      summary: علامت‌گذاری همهٔ اعلان‌ها به‌عنوان خوانده‌شده
+      responses:
+        '200': { description: انجام شد }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /notifications/{id}/read:
+    post:
+      tags: [Meta & Notifications]
+      summary: خواندن یک اعلان
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: انجام شد }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ─────────────────────────────── Materials ────────────────────────────────
+  /materials:
+    get:
+      tags: [Materials]
+      summary: فهرست مواد کتابخانهٔ کاربر
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { name: q, in: query, schema: { type: string }, description: 'جست‌وجو در عنوان' }
+        - { name: status, in: query, schema: { type: string, enum: [queued, processing, indexing, ready, failed] } }
+        - { name: subjectId, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: فهرست مواد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Material' } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Materials]
+      summary: آپلود فایل درسی (PDF/DOCX/TXT/MD/تصویر)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                title: { type: string, maxLength: 200 }
+                subjectId: { type: string, format: uuid }
+                gradeLevel: { type: integer, minimum: 1, maximum: 12 }
+      responses:
+        '201':
+          description: ماده ایجاد شد و پردازش آن آغاز شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  material: { $ref: '#/components/schemas/Material' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '422': { $ref: '#/components/responses/Validation' }
+  /materials/{id}:
+    get:
+      tags: [Materials]
+      summary: جزئیات ماده و آمار ایندکس
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: ماده }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Materials]
+      summary: ویرایش عنوان یا متن استخراج‌شده
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 200 }
+                extractedText: { type: string, maxLength: 2000000, description: 'حداقل ۱۰ کاراکتر؛ ایندکس بازسازی می‌شود' }
+      responses:
+        '200': { description: به‌روزرسانی شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Materials]
+      summary: حذف ماده، فایل و چانک‌ها
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: حذف شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /materials/{id}/content:
+    get:
+      tags: [Materials]
+      summary: متن/بخش‌های استخراج‌شدهٔ ماده
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: متن استخراج‌شده و چانک‌ها }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /materials/{id}/reindex:
+    post:
+      tags: [Materials]
+      summary: ایندکس مجدد ماده
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: ایندکس مجدد آغاز شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ───────────────────────────────── Chat ───────────────────────────────────
+  /chat/threads:
+    get:
+      tags: [Chat]
+      summary: فهرست گفتگوها
+      responses:
+        '200': { description: گفتگوها }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Chat]
+      summary: ساخت گفتگوی جدید
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 120 }
+                mode: { type: string, enum: [step, socratic], default: step }
+                materialIds: { type: array, items: { type: string, format: uuid }, maxItems: 10 }
+      responses:
+        '201':
+          description: گفتگو ساخته شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  thread: { $ref: '#/components/schemas/ChatThread' }
+  /chat/threads/{id}:
+    get:
+      tags: [Chat]
+      summary: گفتگو با پیام‌ها و ارجاع‌ها
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: گفتگو }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Chat]
+      summary: تغییر عنوان یا سنجاق‌کردن گفتگو
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, maxLength: 120 }
+                pinned: { type: boolean }
+      responses:
+        '200': { description: به‌روزرسانی شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Chat]
+      summary: حذف گفتگو
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: حذف شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /chat/ask:
+    post:
+      tags: [Chat]
+      summary: پرسش از معلم هوشمند (پاسخ Server-Sent Events)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: { type: string, minLength: 1, maxLength: 4000 }
+                mode: { type: string, enum: [step, socratic], default: step }
+                threadId: { type: string, format: uuid }
+                materialIds: { type: array, items: { type: string, format: uuid }, maxItems: 10 }
+                attachmentId: { type: string, format: uuid, description: 'شناسهٔ مادهٔ پیوست (تصویر/جزوه)' }
+                gradeLevel: { type: integer, minimum: 1, maximum: 12 }
+      responses:
+        '200':
+          description: |
+            جریان SSE با رویدادهای `meta`، `sources`، `delta` (`{"text":"…"}`)، `done` و (در خطا) `error` (`{"title":"…","detail":"…"}`). در صورت `Accept: application/json` و حالت آفلاین، پاسخ JSON برگردانده می‌شود.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: 'هر رویداد به شکل `event: <name>\ndata: <json>\n\n` است.'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '501': { $ref: '#/components/responses/FeatureOff' }
+
+  # ─────────────────────────────── Learning ─────────────────────────────────
+  /quizzes/generate:
+    post:
+      tags: [Learning]
+      summary: تولید کوییز از منابع
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [materialIds]
+              properties:
+                title: { type: string, maxLength: 120, default: کوییز هوشمند }
+                materialIds: { type: array, items: { type: string, format: uuid }, minItems: 1, maxItems: 5 }
+                topic: { type: string, maxLength: 120 }
+                questionCount: { type: integer, minimum: 2, maximum: 20, default: 5 }
+                difficulty: { type: string, enum: [easy, medium, hard], default: medium }
+                types:
+                  type: array
+                  items: { type: string, enum: [single_choice, multiple_choice, short_answer, essay] }
+                  default: [single_choice]
+      responses:
+        '201': { description: کوییز تولید شد }
+        '422': { $ref: '#/components/responses/Validation' }
+        '429': { $ref: '#/components/responses/TooMany' }
+  /quizzes:
+    get:
+      tags: [Learning]
+      summary: فهرست کوییزها
+      parameters: [{ $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/PageSize' }]
+      responses:
+        '200': { description: کوییزها با بهترین نمره و تعداد تلاش }
+    post:
+      tags: [Learning]
+      summary: ساخت دستی کوییز
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, questions]
+              properties:
+                title: { type: string }
+                difficulty: { type: string, enum: [easy, medium, hard] }
+                questions:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { $ref: '#/components/schemas/NewQuestion' }
+      responses:
+        '201': { description: کوییز ساخته شد }
+  /quizzes/{id}:
+    get:
+      tags: [Learning]
+      summary: کوییز و سؤال‌ها
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: کوییز }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Learning]
+      summary: حذف کوییز
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: حذف شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /quizzes/{id}/submit:
+    post:
+      tags: [Learning]
+      summary: ثبت پاسخ‌ها و تصحیح کوییز
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answers]
+              properties:
+                answers:
+                  type: array
+                  items:
+                    type: object
+                    required: [questionId, answer]
+                    properties:
+                      questionId: { type: string, format: uuid }
+                      answer: { type: string, maxLength: 4000 }
+      responses:
+        '200': { description: '`{ attempt, details, xpAwarded, perfect }`' }
+  /flashcards:
+    get:
+      tags: [Learning]
+      summary: فهرست فلش‌کارت‌ها
+      parameters:
+        - { name: due, in: query, schema: { type: string, enum: ['true', '1'] }, description: 'فقط کارت‌های سررسیدشده' }
+      responses:
+        '200': { description: فهرست کارت‌ها }
+    post:
+      tags: [Learning]
+      summary: ساخت فلش‌کارت دستی
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [front, back]
+              properties:
+                front: { type: string, maxLength: 1000 }
+                back: { type: string, maxLength: 2000 }
+                materialId: { type: string, format: uuid }
+      responses:
+        '201': { description: '`{ card }`' }
+  /flashcards/generate:
+    post:
+      tags: [Learning]
+      summary: تولید فلش‌کارت از منابع
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [materialIds]
+              properties:
+                materialIds: { type: array, items: { type: string, format: uuid }, minItems: 1, maxItems: 5 }
+                count: { type: integer, minimum: 3, maximum: 30, default: 10 }
+      responses:
+        '201': { description: '`{ cards, generated }`' }
+  /flashcards/{id}/review:
+    post:
+      tags: [Learning]
+      summary: مرور فلش‌کارت با الگوریتم SM-2
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rating]
+              properties:
+                rating: { type: string, enum: [again, hard, good, easy] }
+      responses:
+        '200': { description: '`{ card, xpAwarded }`' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /flashcards/{id}:
+    delete:
+      tags: [Learning]
+      summary: حذف فلش‌کارت
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: حذف شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /exam-prep:
+    get:
+      tags: [Learning]
+      summary: فهرست برنامه‌های امتحان
+      responses:
+        '200': { description: برنامه‌ها }
+    post:
+      tags: [Learning]
+      summary: ساخت برنامهٔ امتحان از یک منبع
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, examDate, materialId]
+              properties:
+                title: { type: string, maxLength: 120 }
+                examDate: { type: string, format: date, example: '2026-06-15' }
+                materialId: { type: string, format: uuid }
+                minutesPerDay: { type: integer, minimum: 15, maximum: 480, default: 120 }
+      responses:
+        '201': { description: '`{ prep }` با موضوعات' }
+  /exam-prep/{id}:
+    get:
+      tags: [Learning]
+      summary: برنامهٔ امتحان و موضوعات
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: برنامه }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Learning]
+      summary: حذف برنامهٔ امتحان
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: حذف شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /exam-topics/{id}:
+    patch:
+      tags: [Learning]
+      summary: به‌روزرسانی تسلط یا زمان انجام‌شدهٔ موضوع
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mastery: { type: integer, minimum: 0, maximum: 100 }
+                doneMinutes: { type: integer, minimum: 0, maximum: 2000 }
+      responses:
+        '200': { description: موضوع به‌روزرسانی شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /mock-exams:
+    post:
+      tags: [Learning]
+      summary: ساخت آزمون آزمایشی از منابع
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, materialIds]
+              properties:
+                title: { type: string, maxLength: 120 }
+                materialIds: { type: array, items: { type: string, format: uuid }, minItems: 1, maxItems: 5 }
+                questionCount: { type: integer, minimum: 2, maximum: 30, default: 10 }
+                durationMinutes: { type: integer, minimum: 5, maximum: 180, default: 30 }
+      responses:
+        '201': { description: '`{ mockExam }`' }
+    get:
+      tags: [Learning]
+      summary: فهرست آزمون‌های آزمایشی
+      responses:
+        '200': { description: آزمون‌ها }
+  /mock-exams/{id}:
+    get:
+      tags: [Learning]
+      summary: آزمون آزمایشی و سؤال‌ها
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: آزمون }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Learning]
+      summary: حذف آزمون آزمایشی
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: حذف شد }
+  /mock-exams/{id}/submit:
+    post:
+      tags: [Learning]
+      summary: ثبت پاسخ‌های آزمون آزمایشی
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answers]
+              properties:
+                answers: { type: array, items: { type: object } }
+                autoSubmitted: { type: boolean, default: false }
+      responses:
+        '200': { description: '`{ attempt, details, xpAwarded }`' }
+  /mock-exams/{id}/attempts:
+    get:
+      tags: [Learning]
+      summary: تلاش‌های قبلی آزمون آزمایشی
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: تلاش‌ها }
+  /official-exams:
+    get:
+      tags: [Learning]
+      summary: آرشیو امتحانات منتشرشده
+      parameters:
+        - { name: country, in: query, schema: { type: string } }
+        - { name: gradeLevel, in: query, schema: { type: integer } }
+        - { name: subjectId, in: query, schema: { type: string, format: uuid } }
+        - { name: year, in: query, schema: { type: integer } }
+        - { name: examType, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200': { description: '`{ items, total, page, pageSize, filters: { years } }`' }
+  /official-exams/{id}:
+    get:
+      tags: [Learning]
+      summary: امتحان آرشیو و سؤال‌ها
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: امتحان }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /official-exams/{id}/submit:
+    post:
+      tags: [Learning]
+      summary: ثبت پاسخ‌های امتحان آرشیو
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answers]
+              properties:
+                answers: { type: array, items: { type: object } }
+      responses:
+        '200': { description: '`{ attempt, details }`' }
+  /oral-exams:
+    post:
+      tags: [Learning]
+      summary: ساخت امتحان شفاهی
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subject, topic]
+              properties:
+                subject: { type: string, maxLength: 120 }
+                topic: { type: string, maxLength: 200 }
+                materialIds: { type: array, items: { type: string, format: uuid }, maxItems: 5 }
+                questionCount: { type: integer, minimum: 2, maximum: 8, default: 4 }
+      responses:
+        '201': { description: '`{ oralExam, xpAwarded }`' }
+    get:
+      tags: [Learning]
+      summary: فهرست امتحان‌های شفاهی
+      responses:
+        '200': { description: آزمون‌ها }
+  /oral-exams/{id}:
+    get:
+      tags: [Learning]
+      summary: جزئیات امتحان شفاهی
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: آزمون }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /oral-exams/{id}/answer:
+    post:
+      tags: [Learning]
+      summary: ثبت پاسخ یک سؤال شفاهی
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [questionId, answer]
+              properties:
+                questionId: { type: integer, minimum: 1, description: 'شناسهٔ عددی سؤال در oralExam.questions' }
+                answer: { type: string, minLength: 1, maxLength: 4000, description: 'متن پاسخ یا رونوشت صوتی' }
+      responses:
+        '200': { description: '`{ oralExam, completed }`؛ پس از پاسخ به همهٔ سؤال‌ها نمره و بازخورد نیز ثبت می‌شود' }
+  /podcasts:
+    post:
+      tags: [Learning]
+      summary: ساخت پادکست درسی از یک منبع
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [materialId]
+              properties:
+                materialId: { type: string, format: uuid }
+                title: { type: string, maxLength: 120 }
+                minutes: { type: integer, minimum: 2, maximum: 15, default: 5 }
+      responses:
+        '201': { description: '`{ podcast, xpAwarded }`' }
+    get:
+      tags: [Learning]
+      summary: فهرست پادکست‌ها
+      responses:
+        '200': { description: پادکست‌ها }
+  /podcasts/{id}:
+    get:
+      tags: [Learning]
+      summary: جزئیات پادکست و متن گفتار
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: پادکست }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Learning]
+      summary: حذف پادکست
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: حذف شد }
+  /podcasts/{id}/audio:
+    get:
+      tags: [Learning]
+      summary: دریافت فایل صوتی پادکست
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: فایل صوتی
+          content:
+            audio/mpeg: { schema: { type: string, format: binary } }
+            audio/wav: { schema: { type: string, format: binary } }
+            audio/ogg: { schema: { type: string, format: binary } }
+        '404': { description: 'پادکست یا فایل صوتی وجود ندارد (در حالت آفلاین/بدون TTS)' }
+  /whiteboards:
+    get:
+      tags: [Learning]
+      summary: فهرست تخته‌های سفید
+      responses:
+        '200': { description: تخته‌ها }
+    post:
+      tags: [Learning]
+      summary: ساخت تخته‌سفید
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WhiteboardInput' }
+      responses:
+        '201': { description: '`{ whiteboard }`' }
+  /whiteboards/{id}:
+    get:
+      tags: [Learning]
+      summary: دریافت تخته
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: '`{ whiteboard }`' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Learning]
+      summary: ذخیرهٔ صحنهٔ تخته
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WhiteboardInput' }
+      responses:
+        '200': { description: ذخیره شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Learning]
+      summary: حذف تخته
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: حذف شد }
+
+  # ────────────────────────────── Gamification ──────────────────────────────
+  /dashboard:
+    get:
+      tags: [Gamification]
+      summary: دادهٔ واقعی داشبورد
+      responses:
+        '200': { description: '`{ counts, week, streak, … }`' }
+  /gamification/summary:
+    get:
+      tags: [Gamification]
+      summary: خلاصهٔ XP، سطح، نشان‌ها و رتبه
+      responses:
+        '200': { description: '`{ xp, level, badges, streak, … }`' }
+  /study-sessions:
+    post:
+      tags: [Gamification]
+      summary: ثبت زمان مطالعه
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [minutes]
+              properties:
+                kind: { type: string, default: study }
+                minutes: { type: integer, minimum: 1, maximum: 600 }
+                ref: { type: string }
+      responses:
+        '201': { description: '`{ …, loggedMinutes }`' }
+  /gamification/challenges/today:
+    get:
+      tags: [Gamification]
+      summary: چالش روزانهٔ امروز
+      responses:
+        '200': { description: چالش امروز و وضعیت پاسخ کاربر }
+  /gamification/challenges/{id}/answer:
+    post:
+      tags: [Gamification]
+      summary: پاسخ به چالش روزانه
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answer]
+              properties: { answer: { type: string } }
+      responses:
+        '200': { description: نتیجهٔ پاسخ و XP }
+  /gamification/leaderboard:
+    get:
+      tags: [Gamification]
+      summary: جدول امتیاز
+      responses:
+        '200': { description: رتبه‌بندی }
+
+  # ──────────────────────────────── Billing ─────────────────────────────────
+  /billing/plans:
+    get:
+      tags: [Billing]
+      summary: پلن‌های فعال
+      security: []
+      responses:
+        '200': { description: پلن‌ها }
+  /billing/subscription:
+    get:
+      tags: [Billing]
+      summary: اشتراک فعلی کاربر
+      responses:
+        '200': { description: اشتراک }
+  /billing/wallet:
+    get:
+      tags: [Billing]
+      summary: کیف پول و تراکنش‌ها (ریال)
+      responses:
+        '200': { description: '`{ balanceRial, transactions }`' }
+  /billing/checkout:
+    post:
+      tags: [Billing]
+      summary: شروع خرید اشتراک
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [planId]
+              properties:
+                planId: { type: string, format: uuid }
+                couponCode: { type: string, maxLength: 40 }
+      responses:
+        '201': { description: '`{ orderId, paymentUrl, … }`؛ پلن رایگان مستقیماً فعال می‌شود' }
+        '501': { $ref: '#/components/responses/FeatureOff' }
+  /billing/wallet/topup:
+    post:
+      tags: [Billing]
+      summary: شارژ کیف پول
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountRial]
+              properties:
+                amountRial: { type: integer, minimum: 10000, maximum: 500000000 }
+      responses:
+        '201': { description: '`{ orderId, paymentUrl, … }`' }
+  /billing/orders:
+    get:
+      tags: [Billing]
+      summary: سفارش‌های کاربر
+      responses:
+        '200': { description: سفارش‌ها }
+  /billing/invoices:
+    get:
+      tags: [Billing]
+      summary: فاکتورهای کاربر
+      responses:
+        '200': { description: فاکتورها }
+  /billing/orders/{id}/pay-with-wallet:
+    post:
+      tags: [Billing]
+      summary: پرداخت سفارش از کیف پول
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: سفارش پرداخت و تکمیل شد }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /billing/iap/verify:
+    post:
+      tags: [Billing]
+      summary: تأیید خرید درون‌برنامه‌ای بازار/مایکت
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store, sku, token]
+              properties:
+                store: { type: string, enum: [bazaar, myket] }
+                sku: { type: string, description: 'slug پلن' }
+                token: { type: string, description: 'در غیر production توکن آزمایشی mock-… پذیرفته می‌شود' }
+      responses:
+        '200': { description: رسید تأیید و اشتراک فعال شد }
+        '501': { description: 'فروشگاه پیکربندی نشده است (`dana:iap-not-configured`)' }
+  /payments/callback:
+    get:
+      tags: [Billing]
+      summary: کال‌بک درگاه پرداخت (verify و تکمیل سفارش)
+      security: []
+      parameters:
+        - { name: orderId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: Authority, in: query, schema: { type: string } }
+        - { name: authority, in: query, schema: { type: string } }
+        - { name: Status, in: query, schema: { type: string, enum: [OK, NOK] } }
+        - { name: provider, in: query, schema: { type: string } }
+      responses:
+        '302':
+          description: ریدایرکت به `{WEB_PUBLIC_URL}/pay/result?status=success|failed`
+  /payments/mock/complete:
+    post:
+      tags: [Billing]
+      summary: تکمیل یا لغو پرداخت آزمایشی (فقط غیر production)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [authority]
+              properties:
+                authority: { type: string }
+                outcome: { type: string, enum: [paid, canceled], default: paid }
+      responses:
+        '302': { description: ریدایرکت به کال‌بک شبیه‌سازی‌شده }
+        '501': { $ref: '#/components/responses/FeatureOff' }
+
+  # ──────────────────────────── Family & Teacher ────────────────────────────
+  /family/invite:
+    post:
+      tags: [Family]
+      summary: ساخت کد دعوت والد (نقش کاربر به parent ارتقا می‌یابد)
+      responses:
+        '201': { description: '`{ code, … }`' }
+  /family/join:
+    post:
+      tags: [Family]
+      summary: اتصال والد به فرزند با کد دعوت
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties: { code: { type: string, minLength: 4, maxLength: 12 } }
+      responses:
+        '200': { description: پیوند فعال شد }
+  /family/children:
+    get:
+      tags: [Family]
+      summary: فهرست فرزندان متصل
+      responses:
+        '200': { description: فرزندان }
+  /family/children/{id}/report:
+    get:
+      tags: [Family]
+      summary: گزارش خلاصهٔ فعالیت فرزند
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: گزارش فعالیت (بدون متن چت خصوصی) }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /family/links/{id}:
+    delete:
+      tags: [Family]
+      summary: لغو دسترسی والد
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: لغو شد }
+  /teacher/status:
+    get:
+      tags: [Teacher]
+      summary: وضعیت درخواست معلمی
+      responses:
+        '200': { description: وضعیت }
+  /teacher/apply:
+    post:
+      tags: [Teacher]
+      summary: ثبت درخواست نقش معلم
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bio]
+              properties: { bio: { type: string, minLength: 10, maxLength: 1000 } }
+      responses:
+        '201': { description: درخواست ثبت شد }
+  /teacher/classes:
+    get:
+      tags: [Teacher]
+      summary: کلاس‌های معلم
+      responses:
+        '200': { description: کلاس‌ها }
+    post:
+      tags: [Teacher]
+      summary: ساخت کلاس با کد عضویت یکتا
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, maxLength: 120 }
+                subjectId: { type: string, format: uuid }
+      responses:
+        '201': { description: کلاس ساخته شد }
+  /teacher/classes/{id}:
+    get:
+      tags: [Teacher]
+      summary: جزئیات کلاس، دانش‌آموزان و درس‌ها
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: کلاس }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /teacher/classes/join:
+    post:
+      tags: [Teacher]
+      summary: عضویت دانش‌آموز در کلاس با کد
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties: { code: { type: string } }
+      responses:
+        '200': { description: عضو شد }
+  /student/classes:
+    get:
+      tags: [Teacher]
+      summary: کلاس‌های دانش‌آموز
+      responses:
+        '200': { description: کلاس‌ها }
+  /teacher/lessons:
+    get:
+      tags: [Teacher]
+      summary: فهرست طرح درس‌ها
+      responses:
+        '200': { description: طرح درس‌ها }
+    post:
+      tags: [Teacher]
+      summary: تولید طرح درس با AI
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, topic]
+              properties:
+                title: { type: string, maxLength: 160 }
+                kind: { type: string, enum: [lesson_plan, worksheet, quiz], default: lesson_plan }
+                topic: { type: string, maxLength: 200 }
+                materialId: { type: string, format: uuid }
+                classId: { type: string, format: uuid }
+      responses:
+        '201': { description: طرح درس ساخته شد }
+  /teacher/lessons/{id}:
+    get:
+      tags: [Teacher]
+      summary: جزئیات طرح درس
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: طرح درس }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Teacher]
+      summary: حذف طرح درس
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: حذف شد }
+
+  # ──────────────────────────────── Admin ───────────────────────────────────
+  /admin/overview:
+    get: { tags: [Admin], summary: آمار کلی پنل مدیریت (view), responses: { '200': { description: آمار }, '403': { $ref: '#/components/responses/Forbidden' } } }
+  /admin/users:
+    get: { tags: [Admin], summary: 'جست‌وجوی کاربران (users)', parameters: [{ name: q, in: query, schema: { type: string } }], responses: { '200': { description: کاربران }, '403': { $ref: '#/components/responses/Forbidden' } } }
+  /admin/users/{id}:
+    patch:
+      tags: [Admin]
+      summary: ویرایش کاربر (users)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, description: 'نام، نقش، وضعیت، پایه و …' } } } }
+      responses: { '200': { description: به‌روزرسانی شد }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /admin/users/{id}/revoke-sessions:
+    post: { tags: [Admin], summary: 'ابطال نشست‌های کاربر (users)', parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: انجام شد } } }
+  /admin/staff:
+    get: { tags: [Admin], summary: 'فهرست کارکنان (staff)', responses: { '200': { description: کارکنان } } }
+    post:
+      tags: [Admin]
+      summary: افزودن/تغییر نقش کارکنان (staff)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [phone, role], properties: { phone: { type: string }, role: { type: string, enum: [owner, admin, support, finance, content, moderator, analyst] } } } } } }
+      responses: { '201': { description: انجام شد } }
+  /admin/staff/{userId}:
+    delete: { tags: [Admin], summary: 'حذف کارکنان (staff)', parameters: [{ name: userId, in: path, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: حذف شد } } }
+  /admin/settings:
+    get: { tags: [Admin], summary: 'تنظیمات runtime و پرچم‌ها (view)', responses: { '200': { description: '`{ settings, featureFlags }`' } } }
+  /admin/settings/{key}:
+    put:
+      tags: [Admin]
+      summary: ذخیرهٔ تنظیمات و ثبت تاریخچه (settings)
+      parameters: [{ name: key, in: path, required: true, schema: { type: string, description: 'یکی از کلیدهای SETTING_KEYS' } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: true, description: 'فیلدهای حاوی key/secret/token/password/merchant پذیرفته نمی‌شوند (۴۰۰)' } } } }
+      responses: { '200': { description: ذخیره شد }, '400': { $ref: '#/components/responses/BadRequest' } }
+  /admin/settings-history:
+    get: { tags: [Admin], summary: 'تاریخچهٔ تنظیمات (view)', responses: { '200': { description: تاریخچه } } }
+  /admin/plans:
+    get: { tags: [Admin], summary: 'همهٔ پلن‌ها (view)', responses: { '200': { description: پلن‌ها } } }
+    post: { tags: [Admin], summary: 'ایجاد پلن (plans)', requestBody: { required: true, content: { application/json: { schema: { type: object } } } }, responses: { '201': { description: ساخته شد } } }
+  /admin/plans/{id}:
+    patch: { tags: [Admin], summary: 'ویرایش پلن (plans)', parameters: [{ $ref: '#/components/parameters/Id' }], requestBody: { required: true, content: { application/json: { schema: { type: object } } } }, responses: { '200': { description: به‌روزرسانی شد } } }
+  /admin/coupons:
+    get: { tags: [Admin], summary: 'فهرست کوپن‌ها (view)', responses: { '200': { description: کوپن‌ها } } }
+    post: { tags: [Admin], summary: 'ایجاد کوپن (coupons)', requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code, percent], properties: { code: { type: string }, percent: { type: integer, minimum: 1, maximum: 100 }, maxUses: { type: integer }, expiresAt: { type: string, format: date-time } } } } } }, responses: { '201': { description: ساخته شد } } }
+  /admin/coupons/{id}:
+    patch: { tags: [Admin], summary: 'ویرایش/غیرفعال‌سازی کوپن (coupons)', parameters: [{ $ref: '#/components/parameters/Id' }], requestBody: { required: true, content: { application/json: { schema: { type: object } } } }, responses: { '200': { description: به‌روزرسانی شد } } }
+  /admin/payments:
+    get: { tags: [Admin], summary: 'سفارش‌ها و پرداخت‌ها (finance)', responses: { '200': { description: پرداخت‌ها } } }
+  /admin/refunds:
+    get: { tags: [Admin], summary: 'فهرست بازپرداخت‌ها (finance)', responses: { '200': { description: بازپرداخت‌ها } } }
+    post:
+      tags: [Admin]
+      summary: ثبت درخواست بازپرداخت (finance)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [paymentId, amountRial, reason], properties: { paymentId: { type: string, format: uuid }, amountRial: { type: integer, minimum: 1 }, reason: { type: string, minLength: 3, maxLength: 500 } } } } } }
+      responses: { '201': { description: ثبت شد } }
+  /admin/refunds/{id}/decide:
+    post: { tags: [Admin], summary: 'تأیید/رد بازپرداخت (finance)', parameters: [{ $ref: '#/components/parameters/Id' }], requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { approve: { type: boolean }, note: { type: string } } } } } }, responses: { '200': { description: تصمیم ثبت شد } } }
+  /admin/audit:
+    get: { tags: [Admin], summary: 'گزارش ممیزی (audit)', parameters: [{ name: entity, in: query, schema: { type: string } }, { name: page, in: query, schema: { type: integer } }], responses: { '200': { description: رکوردهای ممیزی } } }
+  /admin/official-exams:
+    get: { tags: [Admin], summary: 'فهرست امتحانات آرشیو (content)', responses: { '200': { description: امتحانات } } }
+    post: { tags: [Admin], summary: 'ایجاد امتحان و سؤال‌ها (content)', requestBody: { required: true, content: { application/json: { schema: { type: object } } } }, responses: { '201': { description: ساخته شد } } }
+  /admin/official-exams/{id}:
+    get: { tags: [Admin], summary: 'جزئیات امتحان (content)', parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: امتحان } } }
+    patch: { tags: [Admin], summary: 'ویرایش/انتشار + نسخه‌بندی (content)', parameters: [{ $ref: '#/components/parameters/Id' }], requestBody: { required: true, content: { application/json: { schema: { type: object } } } }, responses: { '200': { description: به‌روزرسانی شد } } }
+    delete: { tags: [Admin], summary: 'حذف امتحان (content)', parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: حذف شد } } }
+  /admin/imports:
+    get: { tags: [Admin], summary: 'تاریخچهٔ ورود دسته‌ای (imports)', responses: { '200': { description: '`{ items }`' } } }
+    post:
+      tags: [Admin]
+      summary: ورود دسته‌ای سؤالات/امتحانات (imports)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, filename, content]
+              properties:
+                kind: { type: string, enum: [json, markdown] }
+                filename: { type: string, maxLength: 200 }
+                content:
+                  description: 'برای json یک شیء با کلیدهای اختیاری subjects/officialExams/plans/dailyChallenges؛ برای markdown رشتهٔ حداکثر ۵۰۰٬۰۰۰ کاراکتری با بلوک‌های `### `'
+                  oneOf:
+                    - type: object
+                    - type: string
+                      maxLength: 500000
+      responses:
+        '201': { description: '`{ job }` با `status: done` و `report` (inserted/skipped/errors) یا `status: failed`' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/Validation' }
+  /admin/teacher-requests:
+    get: { tags: [Admin], summary: 'درخواست‌های معلمی (teachers)', responses: { '200': { description: درخواست‌ها } } }
+  /admin/teacher-requests/{userId}/decide:
+    post: { tags: [Admin], summary: 'تأیید/رد درخواست معلمی (teachers)', parameters: [{ name: userId, in: path, required: true, schema: { type: string, format: uuid } }], requestBody: { required: true, content: { application/json: { schema: { type: object, required: [approve], properties: { approve: { type: boolean }, note: { type: string, maxLength: 300 } } } } } }, responses: { '200': { description: تصمیم ثبت شد } } }
+  /admin/notifications/broadcast:
+    post: { tags: [Admin], summary: 'ارسال اعلان همگانی (broadcast)', requestBody: { required: true, content: { application/json: { schema: { type: object, required: [title, body], properties: { title: { type: string }, body: { type: string }, role: { type: string }, link: { type: string } } } } } }, responses: { '201': { description: '`{ ok, recipients }`' } } }
+  /admin/challenges:
+    get: { tags: [Admin], summary: 'فهرست چالش‌های روزانه (content)', responses: { '200': { description: چالش‌ها } } }
+    post: { tags: [Admin], summary: 'ایجاد/به‌روزرسانی چالش روزانه (content)', requestBody: { required: true, content: { application/json: { schema: { type: object } } } }, responses: { '201': { description: ساخته شد } } }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dana_at
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    BadRequest:
+      description: درخواست نامعتبر
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: احراز هویت لازم است یا توکن معتبر نیست
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: مجوز کافی وجود ندارد
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: منبع پیدا نشد
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: تضاد وضعیت
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Validation:
+      description: خطای اعتبارسنجی (Zod) با جزئیات فیلدها
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooMany:
+      description: عبور از محدودیت نرخ یا سهمیه
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooLarge:
+      description: فایل بزرگ‌تر از حد مجاز
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    FeatureOff:
+      description: قابلیت غیرفعال است یا سرویس خارجی پیکربندی نشده
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, example: 'dana:validation' }
+        title: { type: string, example: 'اطلاعات ورودی نامعتبر است' }
+        status: { type: integer, example: 422 }
+        detail: { type: string }
+        instance: { type: string, example: '/api/v1/auth/request-otp' }
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }
+    Ok:
+      type: object
+      properties: { ok: { type: boolean, example: true } }
+    Health:
+      type: object
+      properties:
+        ok: { type: boolean }
+        db: { type: boolean }
+        ai:
+          type: object
+          properties:
+            offline: { type: boolean }
+            chat: { type: string }
+            embed: { type: string }
+            tts: { type: string }
+        version: { type: string, example: '0.1.0' }
+        time: { type: string, format: date-time }
+    AuthResponse:
+      type: object
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        user: { $ref: '#/components/schemas/Me' }
+    Me:
+      type: object
+      properties:
+        user:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            phone: { type: string }
+            name: { type: string, nullable: true }
+            bio: { type: string, nullable: true }
+            gradeLevel: { type: integer, nullable: true }
+            role: { type: string, enum: [student, parent, teacher, admin] }
+            staffRole: { type: string, nullable: true }
+            status: { type: string }
+            xp: { type: integer }
+            level: { type: integer }
+            levelProgress: { type: integer }
+            levelNeeded: { type: integer }
+            locale: { type: string, enum: [fa, en] }
+            theme: { type: string }
+            createdAt: { type: string, format: date-time }
+        streak:
+          type: object
+          properties:
+            current_streak: { type: integer }
+            longest_streak: { type: integer }
+            last_active_date: { type: string, nullable: true }
+        usage:
+          type: object
+          properties:
+            planId: { type: string, nullable: true }
+            limits: { type: object }
+            usedDay: { type: integer }
+            usedMonth: { type: integer }
+            dayRemaining: { type: integer }
+            monthRemaining: { type: integer }
+            byFeature:
+              type: array
+              items:
+                type: object
+                properties: { feature: { type: string }, credits: { type: integer }, runs: { type: integer } }
+    Subject:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        title_fa: { type: string }
+        title_en: { type: string }
+        grade_level: { type: integer, nullable: true }
+        order_index: { type: integer }
+    Plan:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string, example: gold }
+        title_fa: { type: string }
+        title_en: { type: string }
+        description: { type: string }
+        price_rial: { type: integer, description: 'قیمت به ریال' }
+        interval: { type: string, enum: [monthly, yearly] }
+        limits: { type: object }
+        features: { type: array, items: { type: string } }
+    Material:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        kind: { type: string, enum: [pdf, docx, txt, md, image] }
+        status: { type: string, enum: [queued, processing, indexing, ready, failed] }
+        statusDetail: { type: string, nullable: true }
+        error: { type: string, nullable: true }
+        mime: { type: string }
+        sizeBytes: { type: integer }
+        pageCount: { type: integer, nullable: true }
+        language: { type: string, nullable: true }
+        subjectId: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ChatThread:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        mode: { type: string, enum: [step, socratic] }
+        pinned: { type: boolean }
+        materialIds: { type: array, items: { type: string, format: uuid } }
+        lastMessageAt: { type: string, format: date-time }
+    NewQuestion:
+      type: object
+      required: [type, prompt, answer]
+      properties:
+        type: { type: string, enum: [single_choice, multiple_choice, short_answer, essay] }
+        prompt: { type: string }
+        options: { type: array, items: { type: string } }
+        answer: { type: string }
+        explanation: { type: string }
+        topic: { type: string }
+        points: { type: integer, minimum: 1, maximum: 10 }
+    WhiteboardInput:
+      type: object
+      properties:
+        title: { type: string, maxLength: 120, default: تخته جدید }
+        scene:
+          type: object
+          properties:
+            width: { type: number, minimum: 320, maximum: 4000 }
+            height: { type: number, minimum: 240, maximum: 4000 }
+            background: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+            elements:
+              type: array
+              maxItems: 20000
+              items:
+                type: object
+                properties:
+                  type: { type: string, enum: [pen, text, rect, ellipse, line, eraser] }
+                  points: { type: array, items: { type: object, properties: { x: { type: number }, y: { type: number } } } }
+                  x: { type: number }
+                  y: { type: number }
+                  w: { type: number }
+                  h: { type: number }
+                  text: { type: string, maxLength: 500 }
+                  color: { type: string, pattern: '^#[0-9a-fA-F]{6}$', default: '#3B63F5' }
+                  width: { type: number, minimum: 1, maximum: 64, default: 3 }

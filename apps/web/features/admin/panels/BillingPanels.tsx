@@ -240,7 +240,7 @@ export function PaymentsPanel() {
             {error}
           </Alert>
         ) : items.length === 0 ? (
-          <EmptyState icon="wallet" title={m.admin.emptyPayments} />
+          <EmptyState icon="wallet" title={status ? m.admin.emptyFiltered : m.admin.emptyPayments} />
         ) : (
           <>
             <Table caption={m.admin.paymentsTitle}>
@@ -258,7 +258,12 @@ export function PaymentsPanel() {
                 {items.map((payment) => (
                   <tr key={payment.id}>
                     <Td className="tabular-nums">
-                      {formatToman(payment.amountRial, locale, m.common.toman)}
+                      <span className="block">{formatToman(payment.amountRial, locale, m.common.toman)}</span>
+                      {payment.phone ? (
+                        <span dir="ltr" className="mt-0.5 block text-[10px] text-text-muted">
+                          {payment.phone}
+                        </span>
+                      ) : null}
                     </Td>
                     <Td className="text-xs">
                       {m.labels.gateway[payment.gateway] ?? payment.gateway}
@@ -375,6 +380,7 @@ export function OrdersPanel() {
   const locale = useLocale();
   const [items, setItems] = useState<AdminOrder[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -388,6 +394,7 @@ export function OrdersPanel() {
     }
     try {
       const params = new URLSearchParams({ limit: "20" });
+      if (status) params.set("status", status);
       if (!reset && cursor) params.set("cursor", cursor);
       const page = await apiFetch<Paged<AdminOrder>>(`/admin/orders?${params.toString()}`);
       setItems((current) => (reset ? page.items : [...current, ...page.items]));
@@ -402,8 +409,11 @@ export function OrdersPanel() {
 
   useEffect(() => {
     void load(true);
+    // با تغییر وضعیت دوباره لود می‌شود
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [status]);
+
+  const ORDER_STATUSES = ["created", "pending", "paid", "fulfilled", "failed", "refunded", "expired"] as const;
 
   const orderTone: Record<string, BadgeTone> = {
     created: "neutral",
@@ -417,56 +427,78 @@ export function OrdersPanel() {
 
   return (
     <div>
-      {loading ? (
-        <Card>
-          <SkeletonRows rows={5} />
-        </Card>
-      ) : error ? (
-        <Alert
-          tone="error"
-          action={
-            <Button size="sm" variant="ghost" onClick={() => void load(true)}>
-              {m.common.retry}
-            </Button>
-          }
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor="order-status" className="text-xs text-text-muted">
+          {m.admin.statusCol}
+        </label>
+        <select
+          id="order-status"
+          value={status}
+          onChange={(event) => setStatus(event.target.value)}
+          className="h-9 rounded-[10px] border border-border bg-surface px-3 text-xs text-text focus:border-primary focus:outline-none"
         >
-          {error}
-        </Alert>
-      ) : items.length === 0 ? (
-        <EmptyState icon="wallet" title={m.admin.ordersEmpty} />
-      ) : (
-        <>
-          <Table caption={m.admin.ordersTitle}>
-            <thead>
-              <tr>
-                <Th>{m.admin.dateCol}</Th>
-                <Th>{m.admin.phoneCol}</Th>
-                <Th>{m.admin.kindCol}</Th>
-                <Th>{m.admin.amountCol}</Th>
-                <Th>{m.admin.paymentStatus}</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((order) => (
-                <tr key={order.id}>
-                  <Td className="text-xs text-text-muted">{formatDate(order.createdAt, locale)}</Td>
-                  <Td className="text-xs">
-                    <bdi dir="ltr">{order.phone ?? "—"}</bdi>
-                  </Td>
-                  <Td className="text-xs">{order.kind}</Td>
-                  <Td className="tabular-nums">{formatToman(order.totalRial, locale, m.common.toman)}</Td>
-                  <Td>
-                    <Badge tone={orderTone[order.status] ?? "neutral"}>
-                      {m.labels.orderStatus[order.status] ?? order.status}
-                    </Badge>
-                  </Td>
+          <option value="">{m.admin.filterAll}</option>
+          {ORDER_STATUSES.map((item) => (
+            <option key={item} value={item}>
+              {m.labels.orderStatus[item]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="mt-3">
+        {loading ? (
+          <Card>
+            <SkeletonRows rows={5} />
+          </Card>
+        ) : error ? (
+          <Alert
+            tone="error"
+            action={
+              <Button size="sm" variant="ghost" onClick={() => void load(true)}>
+                {m.common.retry}
+              </Button>
+            }
+          >
+            {error}
+          </Alert>
+        ) : items.length === 0 ? (
+          <EmptyState icon="wallet" title={status ? m.admin.emptyFiltered : m.admin.ordersEmpty} />
+        ) : (
+          <>
+            <Table caption={m.admin.ordersTitle}>
+              <thead>
+                <tr>
+                  <Th>{m.admin.dateCol}</Th>
+                  <Th>{m.admin.phoneCol}</Th>
+                  <Th>{m.admin.kindCol}</Th>
+                  <Th>{m.admin.amountCol}</Th>
+                  <Th>{m.admin.paymentStatus}</Th>
                 </tr>
-              ))}
-            </tbody>
-          </Table>
-          <LoadMore hasMore={Boolean(cursor)} loading={loadingMore} onClick={() => void load(false)} />
-        </>
-      )}
+              </thead>
+              <tbody>
+                {items.map((order) => (
+                  <tr key={order.id}>
+                    <Td className="text-xs text-text-muted">{formatDate(order.createdAt, locale)}</Td>
+                    <Td className="text-xs">
+                      <bdi dir="ltr">{order.phone ?? "—"}</bdi>
+                    </Td>
+                    <Td className="text-xs">
+                      {(m.labels.orderKind as Record<string, string>)[order.kind] ?? order.kind}
+                    </Td>
+                    <Td className="tabular-nums">{formatToman(order.totalRial, locale, m.common.toman)}</Td>
+                    <Td>
+                      <Badge tone={orderTone[order.status] ?? "neutral"}>
+                        {m.labels.orderStatus[order.status] ?? order.status}
+                      </Badge>
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+            <LoadMore hasMore={Boolean(cursor)} loading={loadingMore} onClick={() => void load(false)} />
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -484,6 +516,7 @@ export function CouponsPanel() {
   const [maxUses, setMaxUses] = useState("");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -513,6 +546,11 @@ export function CouponsPanel() {
       setError(m.admin.couponError);
       return;
     }
+    const max = maxUses.trim() ? Number(maxUses) : null;
+    if (max !== null && (!Number.isInteger(max) || max < 1)) {
+      setError(m.admin.couponError);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -522,7 +560,7 @@ export function CouponsPanel() {
         body: {
           code: code.trim(),
           percent: pct,
-          ...(maxUses.trim() ? { maxUses: Number(maxUses) } : {}),
+          ...(max !== null ? { maxUses: max } : {}),
         },
       });
       setCode("");
@@ -551,6 +589,7 @@ export function CouponsPanel() {
         body: { active: !coupon.active },
       });
       setReason("");
+      setConfirmId(null);
       toast(m.admin.couponSaved, "success");
       await load();
     } catch (toggleError) {
@@ -631,12 +670,35 @@ export function CouponsPanel() {
                   </Td>
                   <Td>
                     <span className="flex flex-wrap items-center gap-2">
-                      <Badge tone={coupon.active ? "success" : "danger"}>
-                        {coupon.active ? m.admin.planActive : m.admin.planInactive}
+                      <Badge
+                        tone={
+                          coupon.expiresAt && new Date(coupon.expiresAt) < new Date()
+                            ? "warning"
+                            : coupon.active
+                              ? "success"
+                              : "danger"
+                        }
+                      >
+                        {coupon.expiresAt && new Date(coupon.expiresAt) < new Date()
+                          ? m.labels.paymentStatus.expired
+                          : coupon.active
+                            ? m.admin.planActive
+                            : m.admin.planInactive}
                       </Badge>
-                      <Button size="sm" variant="ghost" onClick={() => void toggleCoupon(coupon)}>
-                        {m.admin.couponToggle}
-                      </Button>
+                      {confirmId === coupon.id ? (
+                        <>
+                          <Button size="sm" variant="danger" onClick={() => void toggleCoupon(coupon)}>
+                            {m.common.confirm}
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setConfirmId(null)}>
+                            {m.common.cancel}
+                          </Button>
+                        </>
+                      ) : (
+                        <Button size="sm" variant="ghost" onClick={() => setConfirmId(coupon.id)}>
+                          {m.admin.couponToggle}
+                        </Button>
+                      )}
                     </span>
                   </Td>
                 </tr>
@@ -655,29 +717,42 @@ export function RefundsPanel() {
   const locale = useLocale();
   const { toast } = useToast();
   const [items, setItems] = useState<Refund[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [status, setStatus] = useState<RefundStatus | "">("");
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [approvingId, setApprovingId] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
 
-  async function load() {
-    setLoading(true);
-    setError(null);
+  async function load(reset: boolean) {
+    if (reset) {
+      setLoading(true);
+      setError(null);
+    } else {
+      setLoadingMore(true);
+    }
     try {
-      const page = await apiFetch<Paged<Refund>>("/admin/refunds?limit=50");
-      setItems(page.items);
+      const params = new URLSearchParams({ limit: "20" });
+      if (status) params.set("status", status);
+      if (!reset && cursor) params.set("cursor", cursor);
+      const page = await apiFetch<Paged<Refund>>(`/admin/refunds?${params.toString()}`);
+      setItems((current) => (reset ? page.items : [...current, ...page.items]));
+      setCursor(page.nextCursor);
     } catch (loadError) {
       setError(errorMessage(loadError, m.admin.refundsError));
     } finally {
-      setLoading(false);
+      if (reset) setLoading(false);
+      else setLoadingMore(false);
     }
   }
 
   useEffect(() => {
-    void load();
-    // یک‌بار در mount
+    void load(true);
+    // با تغییر وضعیت دوباره لود می‌شود
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [status]);
 
   async function approve(refund: Refund) {
     if (reason.trim().length < 5) {
@@ -692,8 +767,9 @@ export function RefundsPanel() {
         headers: { "X-Admin-Reason": encodeHeaderValue(reason.trim()) },
       });
       setReason("");
+      setConfirmId(null);
       toast(m.admin.refundApprovedDone, "success");
-      await load();
+      await load(true);
     } catch (approveError) {
       setError(errorMessage(approveError, m.admin.refundError));
     } finally {
@@ -711,7 +787,25 @@ export function RefundsPanel() {
 
   return (
     <div>
-      <p className="max-w-xl text-xs leading-6 text-text-muted">{m.admin.refundFourEyesHint}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor="refund-status" className="text-xs text-text-muted">
+          {m.admin.paymentStatus}
+        </label>
+        <select
+          id="refund-status"
+          value={status}
+          onChange={(event) => setStatus(event.target.value as RefundStatus | "")}
+          className="h-9 rounded-[10px] border border-border bg-surface px-3 text-xs text-text focus:border-primary focus:outline-none"
+        >
+          <option value="">{m.admin.filterAll}</option>
+          {(["requested", "approved", "sent", "done", "failed", "rejected"] as RefundStatus[]).map((item) => (
+            <option key={item} value={item}>
+              {m.labels.refundStatus[item]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="mt-3 max-w-xl text-xs leading-6 text-text-muted">{m.admin.refundFourEyesHint}</p>
       <div className="mt-3 max-w-xl">
         <Input
           label={m.admin.settingsReason}
@@ -728,7 +822,7 @@ export function RefundsPanel() {
       ) : null}
       {items.length === 0 ? (
         <div className="mt-3">
-          <EmptyState icon="wallet" title={m.admin.refundsEmpty} />
+          <EmptyState icon="wallet" title={status ? m.admin.emptyFiltered : m.admin.refundsEmpty} />
         </div>
       ) : (
         <div className="mt-3">
@@ -755,13 +849,35 @@ export function RefundsPanel() {
                   <Td className="text-xs text-text-muted">{formatDate(refund.createdAt, locale)}</Td>
                   <Td>
                     {refund.status === "requested" ? (
-                      <Button
-                        size="sm"
-                        loading={approvingId === refund.id}
-                        onClick={() => void approve(refund)}
-                      >
-                        {m.admin.refundApprove}
-                      </Button>
+                      confirmId === refund.id ? (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            loading={approvingId === refund.id}
+                            onClick={() => void approve(refund)}
+                          >
+                            {m.common.confirm}
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setConfirmId(null)}>
+                            {m.common.cancel}
+                          </Button>
+                        </span>
+                      ) : (
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            if (reason.trim().length < 5) {
+                              setError(m.admin.reasonRequired);
+                              return;
+                            }
+                            setError(null);
+                            setConfirmId(refund.id);
+                          }}
+                        >
+                          {m.admin.refundApprove}
+                        </Button>
+                      )
                     ) : (
                       <span className="text-xs text-text-muted">—</span>
                     )}
@@ -770,6 +886,7 @@ export function RefundsPanel() {
               ))}
             </tbody>
           </Table>
+          <LoadMore hasMore={Boolean(cursor)} loading={loadingMore} onClick={() => void load(false)} />
         </div>
       )}
     </div>
@@ -892,13 +1009,24 @@ export function PlansPanel() {
         />
       </div>
       {error ? (
-        <Alert tone="error" className="mt-3">
+        <Alert
+          tone="error"
+          className="mt-3"
+          action={
+            items.length === 0 ? (
+              <Button size="sm" variant="ghost" onClick={() => void load()}>
+                {m.common.retry}
+              </Button>
+            ) : undefined
+          }
+        >
           {error}
         </Alert>
       ) : null}
       <div className="mt-4 flex flex-col gap-3">
         {items.map((plan) => {
           const draft = drafts[plan.id] ?? draftFromPlan(plan);
+          const dirty = JSON.stringify(draft) !== JSON.stringify(draftFromPlan(plan));
           return (
             <Card key={plan.id}>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -910,9 +1038,12 @@ export function PlansPanel() {
                     {m.labels.intervals[plan.interval]} · {formatToman(plan.priceRial, locale, m.common.toman)}
                   </CardDescription>
                 </div>
-                <Badge tone={draft.active ? "success" : "neutral"}>
-                  {draft.active ? m.admin.planActive : m.admin.planInactive}
-                </Badge>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {dirty ? <Badge tone="warning">{m.admin.planUnsaved}</Badge> : null}
+                  <Badge tone={draft.active ? "success" : "neutral"}>
+                    {draft.active ? m.admin.planActive : m.admin.planInactive}
+                  </Badge>
+                </div>
               </div>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <Input
@@ -986,7 +1117,7 @@ export function PlansPanel() {
                 />
               </div>
               <div className="mt-4 flex justify-end">
-                <Button size="sm" loading={savingId === plan.id} onClick={() => void save(plan)}>
+                <Button size="sm" loading={savingId === plan.id} disabled={!dirty} onClick={() => void save(plan)}>
                   {m.admin.planSave}
                 </Button>
               </div>

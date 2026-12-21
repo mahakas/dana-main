@@ -79,6 +79,32 @@ export function formatTime(iso: string | null | undefined, locale: Locale = "fa"
   }
 }
 
+/** زمان نسبی («۳ ساعت پیش») برای فهرست‌های زمانی؛ زمان دقیق در tooltip می‌ماند. */
+export function formatRelativeTime(iso: string | null | undefined, locale: Locale = "fa"): string {
+  if (!iso) return FALLBACK_DATE;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return FALLBACK_DATE;
+  const diffMs = date.getTime() - Date.now();
+  const abs = Math.abs(diffMs);
+  try {
+    const rtf = new Intl.RelativeTimeFormat(locale === "en" ? "en-US" : "fa-IR", { numeric: "auto" });
+    const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
+      ["year", 1000 * 60 * 60 * 24 * 365],
+      ["month", 1000 * 60 * 60 * 24 * 30],
+      ["day", 1000 * 60 * 60 * 24],
+      ["hour", 1000 * 60 * 60],
+      ["minute", 1000 * 60],
+      ["second", 1000],
+    ];
+    for (const [unit, ms] of units) {
+      if (abs >= ms || unit === "second") return rtf.format(Math.round(diffMs / ms), unit);
+    }
+  } catch {
+    return formatDateTime(iso, locale);
+  }
+  return formatDateTime(iso, locale);
+}
+
 /**
  * درصد پیشرفت آپلود از رویداد XHR؛ وقتی اندازه کل معلوم نیست (lengthComputable=false)
  * یا کل صفر است، درصد نامعلوم است و null برمی‌گردد تا رابط درصد نسازد.

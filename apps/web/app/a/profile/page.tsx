@@ -23,7 +23,7 @@ import { isoToJalali } from "@/lib/jalali";
 import { useLocale, useMessages } from "@/lib/locale-context";
 import { saveUser } from "@/lib/session";
 import { useHydrated } from "@/lib/use-hydrated";
-import type { DailyChallenge, GamificationStatus, ParentTeacherMeta, User } from "@/lib/types";
+import type { ConsentItem, DailyChallenge, GamificationStatus, ParentTeacherMeta, User } from "@/lib/types";
 
 export default function ProfilePage() {
   const m = useMessages();
@@ -55,6 +55,10 @@ export default function ProfilePage() {
   const [understoodDelete, setUnderstoodDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [consents, setConsents] = useState<ConsentItem[] | null>(null);
+  const [consentsError, setConsentsError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -81,6 +85,22 @@ export default function ProfilePage() {
       cancelled = true;
     };
     // یک‌بار در mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // رضایت‌نامه‌های ثبت‌شده برای بخش حریم خصوصی؛ خطا فقط همان کارت را خالی می‌گذارد.
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<{ items: ConsentItem[] }>("/me/consents")
+      .then((result) => {
+        if (!cancelled) setConsents(result.items);
+      })
+      .catch((consentFailure: unknown) => {
+        if (!cancelled) setConsentsError(errorMessage(consentFailure, m.profile.consentsError));
+      });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -182,6 +202,27 @@ export default function ProfilePage() {
       setAvatarError(errorMessage(avatarFailure, m.profile.avatarError));
     } finally {
       setSavingAvatar(false);
+    }
+  }
+
+  async function handleExport() {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const data = await apiFetch<Record<string, unknown>>("/me/export");
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `dana-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (exportFailure) {
+      setExportError(errorMessage(exportFailure, m.profile.exportError));
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -529,6 +570,51 @@ export default function ProfilePage() {
                   {m.profile.save}
                 </Button>
               </form>
+            </Card>
+          </Reveal>
+
+          <Reveal y={10} delay={0.055}>
+            <Card>
+              <CardTitle className="flex items-center gap-2">
+                <Icon name="lock" size={17} className="text-aqua" />
+                {m.profile.privacyTitle}
+              </CardTitle>
+              <CardDescription>{m.profile.privacyBody}</CardDescription>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <Button
+                  variant="secondary"
+                  loading={exporting}
+                  icon={<Icon name="download" size={16} />}
+                  onClick={() => void handleExport()}
+                >
+                  {m.profile.exportData}
+                </Button>
+                {exportError ? <span className="text-xs text-danger">{exportError}</span> : null}
+              </div>
+
+              <h3 className="mt-5 text-sm font-extrabold text-text">{m.profile.consentsTitle}</h3>
+              {consentsError ? (
+                <p className="mt-2 text-xs text-text-muted">{consentsError}</p>
+              ) : consents === null ? (
+                <p className="mt-2 text-xs text-text-muted">{m.common.loading}</p>
+              ) : consents.length === 0 ? (
+                <p className="mt-2 text-xs text-text-muted">{m.profile.consentsEmpty}</p>
+              ) : (
+                <ul className="mt-2 divide-y divide-border/60">
+                  {consents.map((item) => (
+                    <li
+                      key={`${item.document}-${item.version}-${item.acceptedAt}`}
+                      className="flex items-center justify-between gap-2 py-2 text-xs"
+                    >
+                      <span className="font-semibold text-text">
+                        {m.profile.consentDocs[item.document] ?? item.document}{" "}
+                        <span className="text-text-muted">v{item.version}</span>
+                      </span>
+                      <span className="text-text-muted">{formatDate(item.acceptedAt, locale)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </Card>
           </Reveal>
 

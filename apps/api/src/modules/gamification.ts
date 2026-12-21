@@ -39,6 +39,20 @@ const StudySummarySchema = z.object({
  */
 const dailyChallengeGenerations = new Map<string, Promise<DailyChallengeRow>>();
 
+interface LeaderboardRow {
+  user_id: string;
+  name: string | null;
+  avatar: string | null;
+  xp: number | string;
+  current_streak: number | string;
+}
+
+interface LeaderboardMeRow {
+  xp: number | string | null;
+  current_streak: number | string | null;
+  rank: number | string | null;
+}
+
 interface DailyChallengeRow {
   id: string;
   user_id: string;
@@ -138,6 +152,51 @@ export async function registerGamificationRoutes(app: FastifyInstance, deps: Rou
       xp: status.xp,
       badges: status.badges,
       earnedBadges: status.earnedBadges,
+    });
+  });
+
+  // جدول امتیاز: فقط نام و آواتار و امتیاز، بدون شماره یا ایمیل. رتبهٔ خود کاربر
+  // حتی وقتی بیرون از ۲۰ نفر اول است محاسبه می‌شود.
+  app.get("/v1/gamification/leaderboard", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    if (!(await readSettingValue(db, "gamification_enabled"))) {
+      return reply.send({ enabled: false, items: [], me: null });
+    }
+    const result = await db.query<LeaderboardRow>(
+      `SELECT s.user_id, u.name, u.avatar, s.xp, s.current_streak
+         FROM streaks s JOIN users u ON u.id = s.user_id
+        WHERE u.deleted_at IS NULL AND u.is_suspended = false
+        ORDER BY s.xp DESC, s.current_streak DESC, u.created_at ASC
+        LIMIT 20`,
+    );
+    const mineResult = await db.query<LeaderboardMeRow>(
+      `SELECT coalesce(s.xp, 0)::int AS xp, coalesce(s.current_streak, 0)::int AS current_streak,
+              (SELECT count(*)::int + 1
+                 FROM streaks other JOIN users ou ON ou.id = other.user_id
+                WHERE ou.deleted_at IS NULL AND ou.is_suspended = false
+                  AND other.xp > coalesce(s.xp, 0)) AS rank
+         FROM (SELECT $1::uuid AS user_id) base
+         LEFT JOIN streaks s ON s.user_id = base.user_id`,
+      [user.id],
+    );
+    const mine = mineResult.rows[0];
+    const items = result.rows.map((row, index) => ({
+      rank: index + 1,
+      name: row.name ?? "",
+      avatar: row.avatar,
+      xp: toCount(row.xp),
+      streakDays: toCount(row.current_streak),
+      isMe: row.user_id === user.id,
+    }));
+    return reply.send({
+      enabled: true,
+      items,
+      me: {
+        rank: toCount(mine?.rank) || 1,
+        xp: toCount(mine?.xp),
+        streakDays: toCount(mine?.current_streak),
+        inTop: items.some((item) => item.isMe),
+      },
     });
   });
 

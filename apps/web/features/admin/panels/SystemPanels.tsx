@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -47,11 +47,49 @@ export function FlagsPanel() {
   const { toast } = useToast();
   const [key, setKey] = useState("");
   const [flag, setFlag] = useState<FeatureFlag | null>(null);
+  const [flags, setFlags] = useState<FeatureFlag[]>([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [search, setSearch] = useState("");
   const [enabled, setEnabled] = useState(false);
   const [reason, setReason] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const loadList = useCallback(async () => {
+    setListLoading(true);
+    try {
+      setFlags(await apiFetch<FeatureFlag[]>("/admin/flags"));
+    } catch (listError) {
+      setError(errorMessage(listError, m.admin.flagError));
+    } finally {
+      setListLoading(false);
+    }
+  }, [m.admin.flagError]);
+
+  useEffect(() => {
+    void loadList();
+  }, [loadList]);
+
+  function selectFlag(item: FeatureFlag) {
+    setKey(item.key);
+    setFlag(item);
+    setEnabled(item.enabled);
+    setReason("");
+    setError(null);
+    setTimeout(() => {
+      document.getElementById("flag-editor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 0);
+  }
+
+  const normalizedSearch = search.trim().toLowerCase();
+  const filteredFlags = normalizedSearch
+    ? flags.filter(
+        (item) =>
+          item.key.toLowerCase().includes(normalizedSearch) ||
+          (item.description ?? "").toLowerCase().includes(normalizedSearch),
+      )
+    : flags;
 
   async function loadFlag() {
     const trimmed = key.trim();
@@ -64,6 +102,11 @@ export function FlagsPanel() {
       );
       setFlag(result);
       setEnabled(result.enabled);
+      setFlags((current) =>
+        current.some((item) => item.key === result.key)
+          ? current.map((item) => (item.key === result.key ? result : item))
+          : [...current, result].sort((a, b) => a.key.localeCompare(b.key)),
+      );
     } catch (loadError) {
       setFlag(null);
       setError(errorMessage(loadError, m.admin.flagError));
@@ -91,6 +134,7 @@ export function FlagsPanel() {
       );
       setFlag(updated);
       setEnabled(updated.enabled);
+      setFlags((current) => current.map((item) => (item.key === updated.key ? updated : item)));
       setReason("");
       toast(m.admin.flagSaved, "success");
     } catch (saveError) {
@@ -102,6 +146,63 @@ export function FlagsPanel() {
 
   return (
     <div className="max-w-2xl">
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-sm" as="h3">
+            {m.admin.tabs.flags}
+          </CardTitle>
+          <Button size="sm" variant="ghost" loading={listLoading} onClick={() => void loadList()}>
+            <Icon name="refresh" size={14} />
+            {m.admin.auditRefresh}
+          </Button>
+        </div>
+        <div className="mt-3">
+          <Input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={m.admin.flagSearchPlaceholder}
+            aria-label={m.admin.flagSearchPlaceholder}
+            className="h-9 text-xs"
+          />
+        </div>
+        {listLoading ? (
+          <p role="status" className="mt-3 text-xs text-text-muted">
+            {m.common.loading}
+          </p>
+        ) : filteredFlags.length === 0 ? (
+          <p className="mt-3 text-xs text-text-muted">{m.admin.flagsListEmpty}</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-border/60">
+            {filteredFlags.map((item) => (
+              <li key={item.key}>
+                <button
+                  type="button"
+                  onClick={() => selectFlag(item)}
+                  aria-pressed={flag?.key === item.key}
+                  className={cn(
+                    "flex w-full items-center gap-3 rounded-[10px] px-1 py-2.5 text-start transition-colors hover:bg-surface-2/70",
+                    flag?.key === item.key && "bg-primary-soft/40",
+                  )}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span dir="ltr" className="block truncate font-mono text-xs font-bold text-text">
+                      {item.key}
+                    </span>
+                    {item.description ? (
+                      <span className="mt-0.5 block truncate text-[10px] text-text-muted">{item.description}</span>
+                    ) : null}
+                  </span>
+                  <Badge tone={item.enabled ? "success" : "neutral"}>
+                    {item.enabled ? m.admin.flagEnabled : m.admin.flagDisabled}
+                  </Badge>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
       <form
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
@@ -130,7 +231,7 @@ export function FlagsPanel() {
       ) : null}
 
       {flag ? (
-        <Card className="mt-4">
+        <Card className="mt-4" id="flag-editor">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle className="font-mono text-sm" as="h3">
@@ -206,6 +307,7 @@ export function TeamPanel({ canManage, currentUserId }: { canManage: boolean; cu
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -268,6 +370,7 @@ export function TeamPanel({ canManage, currentUserId }: { canManage: boolean; cu
         headers: { "X-Admin-Reason": encodeHeaderValue(reason.trim()) },
       });
       setReason("");
+      setConfirmRevokeId(null);
       toast(m.admin.teamRevoked, "success");
       await load();
     } catch (revokeError) {
@@ -359,7 +462,14 @@ export function TeamPanel({ canManage, currentUserId }: { canManage: boolean; cu
             <tbody>
               {items.map((member) => (
                 <tr key={member.userId}>
-                  <Td className="font-bold">{member.name ?? "—"}</Td>
+                  <Td className="font-bold">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      {member.name ?? "—"}
+                      {member.userId === currentUserId ? (
+                        <Badge tone="primary">{m.admin.teamYou}</Badge>
+                      ) : null}
+                    </span>
+                  </Td>
                   <Td>
                     <bdi dir="ltr" className="font-mono text-xs">
                       {member.phone ?? "—"}
@@ -374,14 +484,36 @@ export function TeamPanel({ canManage, currentUserId }: { canManage: boolean; cu
                   <Td className="text-xs text-text-muted">{formatDate(member.createdAt, locale)}</Td>
                   <Td>
                     {member.active && member.userId !== currentUserId ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        loading={revokingId === member.userId}
-                        onClick={() => void revoke(member)}
-                      >
-                        {m.admin.teamRevoke}
-                      </Button>
+                      confirmRevokeId === member.userId ? (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            loading={revokingId === member.userId}
+                            onClick={() => void revoke(member)}
+                          >
+                            {m.common.confirm}
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setConfirmRevokeId(null)}>
+                            {m.common.cancel}
+                          </Button>
+                        </span>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            if (reason.trim().length < 5) {
+                              setError(m.admin.reasonRequired);
+                              return;
+                            }
+                            setError(null);
+                            setConfirmRevokeId(member.userId);
+                          }}
+                        >
+                          {m.admin.teamRevoke}
+                        </Button>
+                      )
                     ) : (
                       <span className="text-xs text-text-muted">—</span>
                     )}
@@ -407,6 +539,7 @@ export function SettingsPanel() {
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
 
   async function load() {
     setLoading(true);
@@ -470,12 +603,40 @@ export function SettingsPanel() {
     );
   }
 
+  const normalizedSearch = search.trim().toLowerCase();
+  const filteredItems = normalizedSearch
+    ? items.filter((item) =>
+        [item.key, item.labelFa, item.labelEn, item.descriptionFa, item.descriptionEn]
+          .filter(Boolean)
+          .some((text) => String(text).toLowerCase().includes(normalizedSearch)),
+      )
+    : items;
+  const dirtyCount = items.filter((item) => (draft[item.key] ?? item.value) !== item.value).length;
+
   return (
     <div className="max-w-2xl">
-      <h2 className="text-base font-extrabold text-text">{m.admin.settingsTitle}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-extrabold text-text">{m.admin.settingsTitle}</h2>
+        {dirtyCount > 0 ? (
+          <Badge tone="warning">
+            {m.admin.settingsUnsaved}: {formatNumber(dirtyCount, locale)}
+          </Badge>
+        ) : null}
+      </div>
       <p className="mt-1 text-xs leading-6 text-text-muted">{m.admin.settingsHint}</p>
 
       <div className="mt-4">
+        <Input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder={m.admin.settingsSearchPlaceholder}
+          aria-label={m.admin.settingsSearchPlaceholder}
+          className="h-10 text-xs"
+        />
+      </div>
+
+      <div className="mt-3">
         <Input
           label={m.admin.settingsReason}
           value={reason}
@@ -492,7 +653,10 @@ export function SettingsPanel() {
       ) : null}
 
       <div className="mt-4 flex flex-col gap-3">
-        {items.map((item) => {
+        {filteredItems.length === 0 ? (
+          <p className="text-sm text-text-muted">{m.admin.settingsNoResults}</p>
+        ) : null}
+        {filteredItems.map((item) => {
           const draftValue = draft[item.key] ?? item.value;
           const dirty = draftValue !== item.value;
           const itemLabel = locale === "en" ? item.labelEn : item.labelFa;

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { PhoneOtpForm } from "@/components/auth/PhoneOtpForm";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
@@ -14,6 +15,8 @@ import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { AdminSidebar, type AdminTabItem } from "@/features/admin/AdminSidebar";
 import { BillingPanels } from "@/features/admin/BillingPanels";
 import { SystemPanels } from "@/features/admin/SystemPanels";
+import { AdminBroadcastPanel, AdminOverviewPanel } from "@/features/admin/panels/OverviewPanels";
+import { AuditPanel } from "@/features/admin/panels/AuditPanel";
 import { SupportRequestsPanel } from "@/features/admin/panels/SupportPanels";
 import { UsersPanels } from "@/features/admin/UsersPanels";
 import type { AdminTab } from "@/features/admin/panels/shared";
@@ -29,11 +32,20 @@ type AuthStage = "checking" | "guest" | "member" | "denied" | "error";
 
 /** کنسول ادمین: احراز هویت سمت سرور + پوستهٔ گروه‌بندی‌شده و ماژول‌های کاربران/مالی/سیستم. */
 export default function AdminPage() {
+  return (
+    <Suspense fallback={<div className="min-h-dvh bg-bg" />}>
+      <AdminConsole />
+    </Suspense>
+  );
+}
+
+/** تب فعال از آدرس خوانده می‌شود تا هر تب لینک مستقل و قابل اشتراک داشته باشد. */
+function AdminConsole() {
   const m = useMessages();
+  const searchParams = useSearchParams();
   const [authStage, setAuthStage] = useState<AuthStage>("checking");
   const [member, setMember] = useState<AdminMember | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [tab, setTab] = useState<AdminTab>("users");
   const [menuOpen, setMenuOpen] = useState(false);
 
   async function checkAuth() {
@@ -104,6 +116,9 @@ export default function AdminPage() {
   }, [menuOpen]);
 
   const adminTabs: AdminTabItem[] = [
+    { value: "overview", label: m.admin.tabs.overview, icon: "grid" },
+    { value: "broadcast", label: m.admin.tabs.broadcast, icon: "bell" },
+    { value: "audit", label: m.admin.tabs.audit, icon: "file" },
     { value: "users", label: m.admin.tabs.users, icon: "users" },
     { value: "roleRequests", label: m.admin.tabs.roleRequests, icon: "shield" },
     { value: "support", label: m.admin.tabs.support, icon: "podcast" },
@@ -118,8 +133,14 @@ export default function AdminPage() {
     { value: "settings", label: m.admin.tabs.settings, icon: "settings" },
   ];
 
-  function selectTab(value: AdminTab) {
-    setTab(value);
+  const requestedTab = searchParams.get("tab");
+  const tab: AdminTab = adminTabs.some((item) => item.value === requestedTab)
+    ? (requestedTab as AdminTab)
+    : "overview";
+
+  const tabHref = (value: AdminTab) => `/admin?tab=${value}`;
+
+  function closeMenu() {
     setMenuOpen(false);
   }
 
@@ -251,7 +272,8 @@ export default function AdminPage() {
               <AdminSidebar
                 tabs={adminTabs}
                 tab={tab}
-                onSelect={selectTab}
+                hrefFor={tabHref}
+                onNavigate={closeMenu}
                 member={member}
                 onLogout={() => void handleLogout()}
               />
@@ -274,7 +296,8 @@ export default function AdminPage() {
                   <AdminSidebar
                     tabs={adminTabs}
                     tab={tab}
-                    onSelect={selectTab}
+                    hrefFor={tabHref}
+                    onNavigate={closeMenu}
                     member={member}
                     onLogout={() => void handleLogout()}
                   />
@@ -323,18 +346,17 @@ export default function AdminPage() {
                   </Link>
                 </div>
 
-                <div
-                  role="tablist"
+                <nav
                   aria-label={m.admin.title}
                   className="mb-5 flex flex-nowrap gap-1.5 overflow-x-auto border-b border-border/70 pb-2 lg:hidden"
                 >
                   {adminTabs.map(({ value, label, icon }) => (
-                    <button
+                    <Link
                       key={value}
-                      type="button"
-                      role="tab"
-                      aria-selected={tab === value}
-                      onClick={() => selectTab(value)}
+                      href={tabHref(value)}
+                      replace
+                      scroll={false}
+                      aria-current={tab === value ? "page" : undefined}
                       className={cn(
                         "inline-flex shrink-0 items-center gap-1.5 rounded-[11px] px-3.5 py-2 text-[13px] transition-colors",
                         tab === value
@@ -344,11 +366,14 @@ export default function AdminPage() {
                     >
                       <Icon name={icon} size={15} />
                       {label}
-                    </button>
+                    </Link>
                   ))}
-                </div>
+                </nav>
 
-                <section role="tabpanel" className="min-w-0">
+                <section className="min-w-0">
+                  {tab === "overview" ? <AdminOverviewPanel tabHref={tabHref} /> : null}
+                  {tab === "broadcast" ? <AdminBroadcastPanel /> : null}
+                  {tab === "audit" ? <AuditPanel /> : null}
                   <BillingPanels tab={tab} />
                   <UsersPanels tab={tab} />
                   {tab === "support" ? <SupportRequestsPanel /> : null}

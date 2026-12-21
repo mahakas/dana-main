@@ -157,11 +157,52 @@ async function runWeeklyDigest(): Promise<void> {
 const weeklyDigestTimer = setInterval(() => void runWeeklyDigest(), 15 * 60 * 1000);
 weeklyDigestTimer.unref?.();
 
+// نگه‌داری دوره‌ای (از پروژهٔ قبلی): پاک‌سازی کدهای OTP منقضی، نشست‌های کهنه،
+// رزروهای سهمیهٔ AI، پادکست‌های ناتمام و اعلان‌های خوانده‌شدهٔ قدیمی.
+async function runMaintenance(): Promise<void> {
+  try {
+    const [otp, sessions, reservations, podcasts, notifications] = await Promise.all([
+      db.query(`DELETE FROM otp_codes WHERE expires_at < now() - interval '1 day'`),
+      db.query(
+        `DELETE FROM sessions
+          WHERE expires_at < now() - interval '30 days'
+             OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '30 days')`,
+      ),
+      db.query(`DELETE FROM ai_quota_reservations WHERE expires_at < now()`),
+      db.query(
+        `UPDATE podcasts SET status = 'failed',
+                error = COALESCE(error, 'پردازش ناتمام ماند؛ دوباره بسازید'),
+                updated_at = now()
+          WHERE status IN ('queued', 'generating') AND updated_at < now() - interval '1 hour'`,
+      ),
+      db.query(`DELETE FROM notifications WHERE created_at < now() - interval '120 days' AND read_at IS NOT NULL`),
+    ]);
+    const summary = {
+      otpDeleted: otp.rowCount ?? 0,
+      sessionsDeleted: sessions.rowCount ?? 0,
+      reservationsDeleted: reservations.rowCount ?? 0,
+      stalePodcastsFailed: podcasts.rowCount ?? 0,
+      oldNotificationsDeleted: notifications.rowCount ?? 0,
+    };
+    if (Object.values(summary).some((value) => value > 0)) {
+      console.info(
+        `نگه‌داری: OTP ${summary.otpDeleted}، نشست ${summary.sessionsDeleted}، رزرو ${summary.reservationsDeleted}، پادکست ناتمام ${summary.stalePodcastsFailed}، اعلان کهنه ${summary.oldNotificationsDeleted}`,
+      );
+    }
+  } catch (error) {
+    console.error(`نگه‌داری دوره‌ای ناموفق بود: ${error instanceof Error ? error.message : "خطای ناشناخته"}`);
+  }
+}
+const maintenanceTimer = setInterval(() => void runMaintenance(), 10 * 60 * 1000);
+maintenanceTimer.unref?.();
+void runMaintenance();
+
 async function shutdown(signal: string): Promise<void> {
   console.info(`کارگر ماده درسی: سیگنال ${signal} دریافت شد؛ توقف امن…`);
   clearInterval(reconcileTimer);
   clearInterval(sweepTimer);
   clearInterval(weeklyDigestTimer);
+  clearInterval(maintenanceTimer);
   await worker.close().catch(() => undefined);
   await mediaWorker.close().catch(() => undefined);
   await contentWorker.close().catch(() => undefined);

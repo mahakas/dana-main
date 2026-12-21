@@ -99,6 +99,7 @@ export default function AdminContentPage() {
 
   const [exams, setExams] = useState<ContentExam[]>([]);
   const [examsLoading, setExamsLoading] = useState(false);
+  const [examSearch, setExamSearch] = useState("");
   const [editing, setEditing] = useState<ContentExamDetail | null>(null);
   const [editQuestions, setEditQuestions] = useState<QuestionDraft[]>([]);
   const [editForm, setEditForm] = useState({
@@ -495,6 +496,15 @@ export default function AdminContentPage() {
     [m.contentAdmin.tabExams, m.contentAdmin.tabImport, m.contentAdmin.tabRequests, m.contentAdmin.tabOps],
   );
 
+  const normalizedExamSearch = examSearch.trim().toLowerCase();
+  const filteredExams = normalizedExamSearch
+    ? exams.filter((exam) =>
+        [exam.nameFa, exam.slug, exam.country, exam.grade, exam.examType]
+          .filter(Boolean)
+          .some((text) => String(text).toLowerCase().includes(normalizedExamSearch)),
+      )
+    : exams;
+
   if (authStage === "checking") {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 text-text-muted" role="status">
@@ -624,14 +634,25 @@ export default function AdminContentPage() {
 
         {tab === "exams" ? (
           <section className="mt-5 grid gap-4">
+            <Input
+              type="search"
+              value={examSearch}
+              onChange={(event) => setExamSearch(event.target.value)}
+              placeholder={m.contentAdmin.searchExams}
+              aria-label={m.contentAdmin.searchExams}
+              className="h-10 text-xs"
+            />
             {examsLoading ? (
               <p className="text-sm text-text-muted" role="status">
                 {m.common.loading}
               </p>
-            ) : exams.length === 0 ? (
-              <EmptyState icon="book" title={m.contentAdmin.examsEmpty} />
+            ) : filteredExams.length === 0 ? (
+              <EmptyState
+                icon="book"
+                title={normalizedExamSearch ? m.contentAdmin.examsFilteredEmpty : m.contentAdmin.examsEmpty}
+              />
             ) : (
-              exams.map((exam) => (
+              filteredExams.map((exam) => (
                 <Card key={exam.id} className="surface-card-hover relative overflow-hidden">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">

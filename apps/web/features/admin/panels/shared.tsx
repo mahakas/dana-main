@@ -39,6 +39,9 @@ import type {
 } from "@/lib/types";
 
 export type AdminTab =
+  | "overview"
+  | "broadcast"
+  | "audit"
   | "users"
   | "payments"
   | "flags"

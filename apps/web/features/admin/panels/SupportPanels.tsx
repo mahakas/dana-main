@@ -27,6 +27,8 @@ export function SupportRequestsPanel() {
   const locale = useLocale();
   const { toast } = useToast();
   const [filter, setFilter] = useState<"" | SupportStatus>("open");
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [items, setItems] = useState<AdminSupportRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -34,12 +36,17 @@ export function SupportRequestsPanel() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  async function load(status: "" | SupportStatus) {
+  async function load(status: "" | SupportStatus, queryText = "") {
     setLoading(true);
     setError(null);
     try {
-      const query = status ? `?status=${status}` : "";
-      const result = await apiFetch<{ items: AdminSupportRequest[] }>(`/admin/support-requests${query}`);
+      const params = new URLSearchParams();
+      if (status) params.set("status", status);
+      if (queryText) params.set("q", queryText);
+      const query = params.toString();
+      const result = await apiFetch<{ items: AdminSupportRequest[] }>(
+        `/admin/support-requests${query ? `?${query}` : ""}`,
+      );
       setItems(result.items);
     } catch (loadError) {
       setError(errorMessage(loadError, m.admin.supportError));
@@ -49,9 +56,14 @@ export function SupportRequestsPanel() {
   }
 
   useEffect(() => {
-    void load(filter);
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    void load(filter, debouncedSearch);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter]);
+  }, [filter, debouncedSearch]);
 
   const statusLabel = (value: SupportStatus): string =>
     value === "open" ? m.support.statusOpen : value === "answered" ? m.support.statusAnswered : m.support.statusClosed;
@@ -85,7 +97,7 @@ export function SupportRequestsPanel() {
       });
       toast(m.admin.supportDone, "success");
       setNotes((current) => ({ ...current, [item.id]: "" }));
-      await load(filter);
+      await load(filter, debouncedSearch);
     } catch (updateError) {
       setError(errorMessage(updateError, m.admin.supportError));
     } finally {
@@ -98,7 +110,17 @@ export function SupportRequestsPanel() {
       <CardTitle>{m.admin.supportTitle}</CardTitle>
       <CardDescription>{m.admin.supportHint}</CardDescription>
 
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="min-w-56 flex-1">
+          <Input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={m.admin.supportSearchPlaceholder}
+            aria-label={m.admin.supportSearchPlaceholder}
+            className="h-9 text-xs"
+          />
+        </div>
         {FILTERS.map((value) => (
           <button
             key={value || "all"}
@@ -136,7 +158,9 @@ export function SupportRequestsPanel() {
           {m.common.loading}
         </p>
       ) : items.length === 0 ? (
-        <p className="mt-4 text-sm text-text-muted">{m.admin.supportEmpty}</p>
+        <p className="mt-4 text-sm text-text-muted">
+          {filter || debouncedSearch ? m.admin.supportFilteredEmpty : m.admin.supportEmpty}
+        </p>
       ) : (
         <ul className="mt-4 space-y-3">
           {items.map((item) => (
@@ -167,6 +191,7 @@ export function SupportRequestsPanel() {
                   placeholder={m.admin.supportNotePlaceholder}
                   rows={3}
                   maxLength={1000}
+                  hint={`${(notes[item.id] ?? "").length}/1000`}
                   value={notes[item.id] ?? ""}
                   onChange={(event) =>
                     setNotes((current) => ({ ...current, [item.id]: event.target.value }))

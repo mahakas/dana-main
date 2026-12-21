@@ -52,9 +52,11 @@ export function UsersPanel() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
+  const [status, setStatus] = useState<UserStatus | "">("");
   const [actionReason, setActionReason] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [actingId, setActingId] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
 
   async function actOnUser(user: User) {
     if (actionReason.trim().length < 5) {
@@ -81,6 +83,7 @@ export function UsersPanel() {
         toast(m.admin.userSuspended, "success");
       }
       setActionReason("");
+      setConfirmId(null);
       await load(true);
     } catch (actionFailure) {
       setActionError(errorMessage(actionFailure, m.admin.userActionError));
@@ -99,6 +102,7 @@ export function UsersPanel() {
     try {
       const params = new URLSearchParams({ limit: "20" });
       if (appliedQuery.trim()) params.set("q", appliedQuery.trim());
+      if (status) params.set("status", status);
       if (!reset && cursor) params.set("cursor", cursor);
       const page = await apiFetch<Paged<User>>(`/admin/users?${params.toString()}`);
       setItems((current) => (reset ? page.items : [...current, ...page.items]));
@@ -113,9 +117,9 @@ export function UsersPanel() {
 
   useEffect(() => {
     void load(true);
-    // با تغییر جستجو دوباره لود می‌شود
+    // با تغییر جستجو یا وضعیت دوباره لود می‌شود
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appliedQuery]);
+  }, [appliedQuery, status]);
 
   return (
     <div>
@@ -126,13 +130,26 @@ export function UsersPanel() {
           setAppliedQuery(query);
         }}
       >
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={m.admin.searchUsers}
-          aria-label={m.admin.searchUsers}
-          className="h-9 min-w-48 flex-1 rounded-md border border-border bg-surface px-3 text-xs text-text placeholder:text-text-muted/70 focus:border-primary focus:outline-none"
-        />
+        <div className="min-w-48 flex-1">
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={m.admin.searchUsers}
+            aria-label={m.admin.searchUsers}
+            className="h-9 text-xs"
+          />
+        </div>
+        <select
+          value={status}
+          onChange={(event) => setStatus(event.target.value as UserStatus | "")}
+          aria-label={m.admin.statusCol}
+          className="h-9 rounded-[10px] border border-border bg-surface px-3 text-xs text-text focus:border-primary focus:outline-none"
+        >
+          <option value="">{m.admin.filterAll}</option>
+          <option value="active">{m.labels.userStatus.active}</option>
+          <option value="suspended">{m.labels.userStatus.suspended}</option>
+          <option value="deleted">{m.labels.userStatus.deleted}</option>
+        </select>
         <Button type="submit" size="sm" variant="secondary" disabled={!hydrated}>
           {m.admin.search}
         </Button>
@@ -170,7 +187,10 @@ export function UsersPanel() {
             {error}
           </Alert>
         ) : items.length === 0 ? (
-          <EmptyState icon="user" title={m.admin.emptyUsers} />
+          <EmptyState
+            icon="user"
+            title={appliedQuery || status ? m.admin.emptyFilteredUsers : m.admin.emptyUsers}
+          />
         ) : (
           <>
             <Table caption={m.admin.usersTitle}>
@@ -207,12 +227,32 @@ export function UsersPanel() {
                     <Td>
                       {user.status === "deleted" ? (
                         <span className="text-xs text-text-muted">—</span>
+                      ) : confirmId === user.id ? (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant={user.status === "suspended" ? "secondary" : "danger"}
+                            loading={actingId === user.id}
+                            onClick={() => void actOnUser(user)}
+                          >
+                            {m.common.confirm}
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setConfirmId(null)}>
+                            {m.common.cancel}
+                          </Button>
+                        </span>
                       ) : (
                         <Button
                           size="sm"
                           variant={user.status === "suspended" ? "secondary" : "ghost"}
-                          loading={actingId === user.id}
-                          onClick={() => void actOnUser(user)}
+                          onClick={() => {
+                            if (actionReason.trim().length < 5) {
+                              setActionError(m.admin.reasonRequired);
+                              return;
+                            }
+                            setActionError(null);
+                            setConfirmId(user.id);
+                          }}
                         >
                           {user.status === "suspended" ? m.admin.unsuspendUser : m.admin.suspendUser}
                         </Button>
@@ -244,6 +284,7 @@ export function RoleRequestsPanel() {
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ id: string; decision: "approve" | "reject" } | null>(null);
 
   async function load() {
     setLoading(true);
@@ -277,6 +318,7 @@ export function RoleRequestsPanel() {
         body: { reason: reason.trim() },
       });
       setReason("");
+      setConfirm(null);
       toast(m.admin.roleDone, "success");
       await load();
     } catch (reviewError) {
@@ -288,10 +330,23 @@ export function RoleRequestsPanel() {
 
   return (
     <Card>
-      <CardTitle>{m.admin.roleRequestsTitle}</CardTitle>
-      <CardDescription>{m.admin.roleRequestsHint}</CardDescription>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <CardTitle>{m.admin.roleRequestsTitle}</CardTitle>
+          <CardDescription>{m.admin.roleRequestsHint}</CardDescription>
+        </div>
+        <Button size="sm" variant="secondary" loading={loading} onClick={() => void load()}>
+          <Icon name="refresh" size={14} />
+          {m.admin.auditRefresh}
+        </Button>
+      </div>
       <div className="mt-4 max-w-md">
-        <Input label={m.admin.reasonLabel} value={reason} onChange={(event) => setReason(event.target.value)} />
+        <Input
+          label={m.admin.reasonLabel}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          maxLength={500}
+        />
       </div>
       {error ? (
         <div className="mt-4">
@@ -318,13 +373,52 @@ export function RoleRequestsPanel() {
                   {request.note ? ` · ${request.note}` : ""}
                 </p>
               </div>
-              <div className="flex gap-2">
-                <Button size="sm" loading={busyId === request.id} onClick={() => void review(request, "approve")}>
-                  {m.admin.roleApprove}
-                </Button>
-                <Button variant="danger" size="sm" loading={busyId === request.id} onClick={() => void review(request, "reject")}>
-                  {m.admin.roleReject}
-                </Button>
+              <div className="flex flex-wrap gap-2">
+                {confirm?.id === request.id ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant={confirm.decision === "reject" ? "danger" : "primary"}
+                      loading={busyId === request.id}
+                      onClick={() => void review(request, confirm.decision)}
+                    >
+                      {m.common.confirm}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirm(null)}>
+                      {m.common.cancel}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        if (reason.trim().length < 5) {
+                          setError(m.admin.reasonRequired);
+                          return;
+                        }
+                        setError(null);
+                        setConfirm({ id: request.id, decision: "approve" });
+                      }}
+                    >
+                      {m.admin.roleApprove}
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => {
+                        if (reason.trim().length < 5) {
+                          setError(m.admin.reasonRequired);
+                          return;
+                        }
+                        setError(null);
+                        setConfirm({ id: request.id, decision: "reject" });
+                      }}
+                    >
+                      {m.admin.roleReject}
+                    </Button>
+                  </>
+                )}
               </div>
             </li>
           ))}
@@ -345,6 +439,7 @@ export function FamilyLinksPanel() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [runningDigest, setRunningDigest] = useState(false);
+  const [digestConfirm, setDigestConfirm] = useState(false);
   const [digestResult, setDigestResult] = useState<WeeklyDigestRunSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -413,6 +508,7 @@ export function FamilyLinksPanel() {
       });
       setDigestResult(result);
       setReason("");
+      setDigestConfirm(false);
       toast(m.admin.familyDigestRunDone, "success");
       await load();
     } catch (runError) {
@@ -427,11 +523,33 @@ export function FamilyLinksPanel() {
       <CardTitle>{m.admin.familyLinksTitle}</CardTitle>
       <CardDescription>{m.admin.familyLinksHint}</CardDescription>
       <div className="mt-4 grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
-        <Input label={m.admin.reasonLabel} value={reason} onChange={(event) => setReason(event.target.value)} />
+        <Input label={m.admin.reasonLabel} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} />
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" loading={runningDigest} onClick={() => void runDigest()}>
-            {m.admin.familyDigestRun}
-          </Button>
+          {digestConfirm ? (
+            <>
+              <Button variant="secondary" size="sm" loading={runningDigest} onClick={() => void runDigest()}>
+                {m.common.confirm}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setDigestConfirm(false)}>
+                {m.common.cancel}
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                if (reason.trim().length < 5) {
+                  setError(m.admin.reasonRequired);
+                  return;
+                }
+                setError(null);
+                setDigestConfirm(true);
+              }}
+            >
+              {m.admin.familyDigestRun}
+            </Button>
+          )}
         </div>
       </div>
       {digestResult ? (

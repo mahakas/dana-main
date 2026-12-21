@@ -58,6 +58,13 @@ const RoleRequestCreateSchema = z
 
 const MeDeleteSchema = z.object({ confirm: z.literal(true) }).strict();
 
+const ConsentSchema = z
+  .object({
+    document: z.enum(["terms", "privacy", "child_safety", "refund", "cookies"]),
+    version: z.string().trim().min(1).max(20).default("1"),
+  })
+  .strict();
+
 async function loadUser(deps: RouteDeps, userId: string): Promise<UserRow> {
   const result = await deps.db.query<UserRow>(`SELECT *, birth_date::text AS birth_date_text FROM users WHERE id = $1`, [userId]);
   const row = result.rows[0];
@@ -232,6 +239,118 @@ export async function registerMeRoutes(app: FastifyInstance, deps: RouteDeps): P
               ? null
               : String(row.reviewed_at),
       })),
+    });
+  });
+
+  /** رضایت‌نامه‌های ثبت‌شده برای همین حساب (نسخه و زمان پذیرش). */
+  app.get("/v1/me/consents", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    const result = await deps.db.query<{
+      document: string;
+      version: string;
+      method: string;
+      accepted_at: string | Date;
+    }>(
+      `SELECT document, version, method, accepted_at
+         FROM user_consents WHERE user_id = $1 ORDER BY accepted_at DESC`,
+      [user.id],
+    );
+    return reply.send({
+      items: result.rows.map((row) => ({
+        document: row.document,
+        version: row.version,
+        method: row.method,
+        acceptedAt: row.accepted_at instanceof Date ? row.accepted_at.toISOString() : String(row.accepted_at),
+      })),
+    });
+  });
+
+  /** ثبت پذیرش یک سند حقوقی؛ تکرار همان نسخه کاری نمی‌کند (idempotent). */
+  app.post("/v1/me/consent", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    const body = parseInput(ConsentSchema, request.body);
+    const inserted = await deps.db.query<{ id: string }>(
+      `INSERT INTO user_consents (user_id, document, version, accepted_by, method, ip, user_agent)
+       VALUES ($1, $2, $3, $1, 'checkbox', $4::inet, $5)
+       ON CONFLICT (user_id, document, version, accepted_by) DO NOTHING
+       RETURNING id`,
+      [user.id, body.document, body.version, request.ip, request.headers["user-agent"] ?? null],
+    );
+    return reply.code(inserted.rows[0] ? 201 : 200).send({ ok: true, recorded: Boolean(inserted.rows[0]) });
+  });
+
+  /**
+   * خروجی دادهٔ شخصی (قابلیت انتقال داده): پروفایل، رضایت‌ها، محتوا و سابقهٔ
+   * مالی خود کاربر در یک JSON. هش رمز، کد OTP و نشست‌ها عمداً بیرون می‌مانند.
+   */
+  app.get("/v1/me/export", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    const row = await loadUser(deps, user.id);
+    const plan = await loadPlanCode(deps, user.id);
+    const [consents, threads, materials, flashcards, quizAttempts, orders, wallet, support, family, badges, study, challenges] =
+      await Promise.all([
+        deps.db.query(`SELECT document, version, method, accepted_at FROM user_consents WHERE user_id = $1 ORDER BY accepted_at ASC`, [user.id]),
+        deps.db.query(
+          `SELECT id, title, mode, created_at, updated_at FROM chat_threads WHERE user_id = $1 AND deleted_at IS NULL ORDER BY created_at ASC`,
+          [user.id],
+        ),
+        deps.db.query(
+          `SELECT id, title, kind, mime, bytes, pages, status, created_at FROM materials WHERE user_id = $1 ORDER BY created_at ASC`,
+          [user.id],
+        ),
+        deps.db.query(
+          `SELECT id, front, back, ease, interval_days, due_at, reps, lapses, created_at FROM flashcards WHERE user_id = $1 ORDER BY created_at ASC`,
+          [user.id],
+        ),
+        deps.db.query(
+          `SELECT id, quiz_id, started_at, finished_at, score FROM quiz_attempts WHERE user_id = $1 ORDER BY started_at ASC`,
+          [user.id],
+        ),
+        deps.db.query(
+          `SELECT id, kind, plan_id, amount_rial, discount_rial, total_rial, status, created_at, paid_at
+             FROM orders WHERE user_id = $1 ORDER BY created_at ASC`,
+          [user.id],
+        ),
+        deps.db.query(`SELECT balance_rial FROM wallets WHERE user_id = $1`, [user.id]),
+        deps.db.query(
+          `SELECT id, category, subject, message, status, admin_note, created_at FROM support_requests WHERE user_id = $1 ORDER BY created_at ASC`,
+          [user.id],
+        ),
+        deps.db.query(
+          `SELECT id, parent_user_id, child_user_id, status, created_at, revoked_at
+             FROM parent_links WHERE parent_user_id = $1 OR child_user_id = $1 ORDER BY created_at ASC`,
+          [user.id],
+        ),
+        deps.db.query(
+          `SELECT b.code, b.title_fa, ub.earned_at
+             FROM user_badges ub JOIN badges b ON b.id = ub.badge_id
+            WHERE ub.user_id = $1 ORDER BY ub.earned_at ASC`,
+          [user.id],
+        ),
+        deps.db.query(`SELECT day, seconds FROM study_time_daily WHERE user_id = $1 ORDER BY day ASC`, [user.id]),
+        deps.db.query(
+          `SELECT day, title, status, chosen_index, correct_index, xp_awarded, completed_at
+             FROM daily_challenges WHERE user_id = $1 ORDER BY day ASC`,
+          [user.id],
+        ),
+      ]);
+    const filename = `dana-export-${new Date().toISOString().slice(0, 10)}.json`;
+    reply.header("Content-Disposition", `attachment; filename="${filename}"`);
+    return reply.send({
+      exportedAt: new Date().toISOString(),
+      user: toUser({ ...row, plan }, { includePrivate: true }),
+      consents: consents.rows,
+      chatThreads: threads.rows,
+      materials: materials.rows,
+      flashcards: flashcards.rows,
+      quizAttempts: quizAttempts.rows,
+      orders: orders.rows,
+      wallet: wallet.rows[0] ?? null,
+      supportRequests: support.rows,
+      familyLinks: family.rows,
+      badges: badges.rows,
+      studyTime: study.rows,
+      dailyChallenges: challenges.rows,
     });
   });
 

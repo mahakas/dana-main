@@ -12,6 +12,7 @@ import { useLocale, useMessages } from "@/lib/locale-context";
 import { iconForPlan } from "@/lib/plan";
 import type { User } from "@/lib/types";
 import type { Crumb } from "./nav";
+import { NotificationBell } from "./NotificationBell";
 
 /** هدر اپ: مسیر صفحه، جستجوی سراسری، وضعیت اشتراک و منوی حساب. */
 export function AppHeader({
@@ -128,6 +129,8 @@ export function AppHeader({
         >
           <Icon name="search" size={19} />
         </button>
+
+        <NotificationBell />
 
         <Link
           href="/a/billing"

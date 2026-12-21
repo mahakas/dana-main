@@ -49,6 +49,8 @@ const PaymentsQuerySchema = ListQuerySchema.extend({
 const AuditQuerySchema = ListQuerySchema.extend({
   actorId: z.string().uuid().optional(),
   action: z.string().trim().max(100).optional(),
+  entity: z.string().trim().max(60).optional(),
+  q: z.string().trim().max(200).optional(),
 });
 
 const SuspendSchema = z.object({
@@ -173,6 +175,8 @@ interface FlagRow {
 interface AuditRow {
   id: string | number;
   actor_id: string | null;
+  actor_name: string | null;
+  actor_avatar: "female" | "male" | null;
   action: string;
   entity: string | null;
   entity_id: string | null;
@@ -1547,25 +1551,196 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
   );
 
   app.get(
+    "/v1/admin/overview",
+    { preHandler: [app.authenticate, app.requireAdmin("users.read")] },
+    async (_request, reply) => {
+      const summary = await db.query<{
+        users: number | string;
+        new_users_7d: number | string;
+        teachers: number | string;
+        parents: number | string;
+        materials: number | string;
+        messages: number | string;
+        ai_events_24h: number | string;
+        tokens_in_24h: number | string | null;
+        tokens_out_24h: number | string | null;
+        open_support: number | string;
+        pending_role_requests: number | string;
+        pending_refunds: number | string;
+        pending_orders: number | string;
+        failed_materials: number | string;
+        revenue_30d: number | string | null;
+        revenue_24h: number | string | null;
+        revenue_all: number | string | null;
+        paid_orders: number | string;
+      }>(
+        `SELECT
+           (SELECT count(*)::int FROM users WHERE deleted_at IS NULL) AS users,
+           (SELECT count(*)::int FROM users WHERE deleted_at IS NULL AND created_at >= now() - interval '7 days') AS new_users_7d,
+           (SELECT count(*)::int FROM users WHERE deleted_at IS NULL AND role = 'teacher') AS teachers,
+           (SELECT count(*)::int FROM users WHERE deleted_at IS NULL AND role = 'parent') AS parents,
+           (SELECT count(*)::int FROM materials) AS materials,
+           (SELECT count(*)::int FROM chat_messages) AS messages,
+           (SELECT count(*)::int FROM ai_usage WHERE created_at >= now() - interval '24 hours') AS ai_events_24h,
+           (SELECT coalesce(sum(tokens_in), 0)::bigint FROM ai_usage WHERE created_at >= now() - interval '24 hours') AS tokens_in_24h,
+           (SELECT coalesce(sum(tokens_out), 0)::bigint FROM ai_usage WHERE created_at >= now() - interval '24 hours') AS tokens_out_24h,
+           (SELECT count(*)::int FROM support_requests WHERE status = 'open') AS open_support,
+           (SELECT count(*)::int FROM role_requests WHERE status = 'pending') AS pending_role_requests,
+           (SELECT count(*)::int FROM refunds WHERE status = 'requested') AS pending_refunds,
+           (SELECT count(*)::int FROM orders WHERE status IN ('created', 'pending')) AS pending_orders,
+           (SELECT count(*)::int FROM materials WHERE status = 'failed') AS failed_materials,
+           (SELECT coalesce(sum(total_rial), 0)::bigint FROM orders WHERE paid_at >= now() - interval '30 days') AS revenue_30d,
+           (SELECT coalesce(sum(total_rial), 0)::bigint FROM orders WHERE paid_at >= now() - interval '24 hours') AS revenue_24h,
+           (SELECT coalesce(sum(total_rial), 0)::bigint FROM orders WHERE paid_at IS NOT NULL) AS revenue_all,
+           (SELECT count(*)::int FROM orders WHERE paid_at IS NOT NULL) AS paid_orders`,
+      );
+      const row = summary.rows[0];
+      const series = await db.query<{
+        day: string;
+        signups: number | string;
+        revenue: number | string;
+        messages: number | string;
+      }>(
+        `WITH days AS (
+           SELECT generate_series(
+             (now() AT TIME ZONE 'Asia/Tehran')::date - 13,
+             (now() AT TIME ZONE 'Asia/Tehran')::date,
+             interval '1 day'
+           )::date AS day
+         )
+         SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
+           (SELECT count(*)::int FROM users u
+             WHERE u.deleted_at IS NULL AND (u.created_at AT TIME ZONE 'Asia/Tehran')::date = d.day) AS signups,
+           (SELECT coalesce(sum(o.total_rial), 0)::bigint FROM orders o
+             WHERE o.paid_at IS NOT NULL AND (o.paid_at AT TIME ZONE 'Asia/Tehran')::date = d.day) AS revenue,
+           (SELECT count(*)::int FROM chat_messages cm
+             WHERE (cm.created_at AT TIME ZONE 'Asia/Tehran')::date = d.day) AS messages
+         FROM days d ORDER BY d.day ASC`,
+      );
+      const audit = await db.query<{
+        id: number | string;
+        action: string;
+        entity: string | null;
+        entity_id: string | null;
+        created_at: string | Date;
+        actor_name: string | null;
+        actor_phone: string | null;
+      }>(
+        `SELECT al.id, al.action, al.entity, al.entity_id, al.created_at, u.name AS actor_name, u.phone AS actor_phone
+           FROM audit_logs al LEFT JOIN users u ON u.id = al.actor_id
+          ORDER BY al.created_at DESC, al.id DESC LIMIT 8`,
+      );
+      const n = (value: number | string | null | undefined): number => {
+        const parsed = Number(value ?? 0);
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+      return reply.send({
+        totals: {
+          users: n(row?.users),
+          newUsers7d: n(row?.new_users_7d),
+          teachers: n(row?.teachers),
+          parents: n(row?.parents),
+          materials: n(row?.materials),
+          messages: n(row?.messages),
+          aiEvents24h: n(row?.ai_events_24h),
+        },
+        revenue: {
+          last30d: n(row?.revenue_30d),
+          last24h: n(row?.revenue_24h),
+          allTime: n(row?.revenue_all),
+          paidOrders: n(row?.paid_orders),
+        },
+        tasks: {
+          openSupport: n(row?.open_support),
+          pendingRoleRequests: n(row?.pending_role_requests),
+          pendingRefunds: n(row?.pending_refunds),
+          pendingOrders: n(row?.pending_orders),
+          failedMaterials: n(row?.failed_materials),
+        },
+        ai: {
+          events24h: n(row?.ai_events_24h),
+          tokensIn24h: n(row?.tokens_in_24h),
+          tokensOut24h: n(row?.tokens_out_24h),
+        },
+        series: series.rows.map((entry) => ({
+          day: entry.day,
+          signups: n(entry.signups),
+          revenue: n(entry.revenue),
+          messages: n(entry.messages),
+        })),
+        recentAudit: audit.rows.map((entry) => ({
+          id: Number(entry.id),
+          action: entry.action,
+          entity: entry.entity,
+          entityId: entry.entity_id,
+          actorName: entry.actor_name,
+          actorPhone: maskPhone(entry.actor_phone),
+          createdAt: toIso(entry.created_at),
+        })),
+      });
+    },
+  );
+
+  app.get(
+    "/v1/admin/audit/filters",
+    { preHandler: [app.authenticate, app.requireAdmin("audit.read")] },
+    async (_request, reply) => {
+      const [actions, entities] = await Promise.all([
+        db.query<{ action: string; count: number | string }>(
+          `SELECT action, count(*)::int AS count FROM audit_logs GROUP BY action ORDER BY count DESC, action ASC`,
+        ),
+        db.query<{ entity: string; count: number | string }>(
+          `SELECT entity, count(*)::int AS count FROM audit_logs
+            WHERE entity IS NOT NULL
+            GROUP BY entity ORDER BY count DESC, entity ASC`,
+        ),
+      ]);
+      return reply.send({
+        actions: actions.rows.map((row) => ({ action: row.action, count: Number(row.count) })),
+        entities: entities.rows.map((row) => ({ entity: row.entity, count: Number(row.count) })),
+      });
+    },
+  );
+
+  app.get(
     "/v1/admin/audit",
     { preHandler: [app.authenticate, app.requireAdmin("audit.read")] },
     async (request, reply) => {
       const query = parseInput(AuditQuerySchema, request.query);
       const cursor = decodeCursor(query.cursor);
       const result = await db.query<AuditRow>(
-        `SELECT * FROM audit_logs
-         WHERE ($1::uuid IS NULL OR actor_id = $1)
-           AND ($2::text IS NULL OR action = $2)
-           AND ($3::timestamptz IS NULL OR (created_at, id) < ($3::timestamptz, $4::bigint))
-         ORDER BY created_at DESC, id DESC
-         LIMIT $5`,
-        [query.actorId ?? null, query.action ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, query.limit],
+        `SELECT al.*, u.name AS actor_name, u.avatar AS actor_avatar
+           FROM audit_logs al
+           LEFT JOIN users u ON u.id = al.actor_id
+          WHERE ($1::uuid IS NULL OR al.actor_id = $1)
+            AND ($2::text IS NULL OR al.action = $2)
+            AND ($3::text IS NULL OR al.entity = $3)
+            AND ($4::text IS NULL
+                 OR al.action ILIKE '%' || $4 || '%'
+                 OR al.entity ILIKE '%' || $4 || '%'
+                 OR al.entity_id ILIKE '%' || $4 || '%'
+                 OR al.diff::text ILIKE '%' || $4 || '%'
+                 OR u.name ILIKE '%' || $4 || '%')
+            AND ($5::timestamptz IS NULL OR (al.created_at, al.id) < ($5::timestamptz, $6::bigint))
+          ORDER BY al.created_at DESC, al.id DESC
+          LIMIT $7`,
+        [
+          query.actorId ?? null,
+          query.action ?? null,
+          query.entity ?? null,
+          query.q ?? null,
+          cursor?.createdAt ?? null,
+          cursor?.id ?? null,
+          query.limit,
+        ],
       );
       const last = result.rows[result.rows.length - 1];
       return reply.send({
         items: result.rows.map((row) => ({
           id: Number(row.id),
           actorId: row.actor_id,
+          actorName: row.actor_name,
+          actorAvatar: row.actor_avatar,
           action: row.action,
           entity: row.entity,
           entityId: row.entity_id,

@@ -49,6 +49,7 @@ import { registerIapRoutes } from "./modules/iap.js";
 import { registerMaterialRoutes } from "./modules/materials.js";
 import { registerMeRoutes } from "./modules/me.js";
 import { registerMockExamRoutes } from "./modules/mockExams.js";
+import { registerNotificationRoutes } from "./modules/notifications.js";
 import { registerOpsRoutes } from "./modules/ops.js";
 import { registerOralExamRoutes } from "./modules/oralExams.js";
 import { registerMetaRoutes } from "./modules/meta.js";
@@ -354,6 +355,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   });
   await registerAuthRoutes(app, deps);
   await registerMeRoutes(app, deps);
+  await registerNotificationRoutes(app, deps);
   await registerMetaRoutes(app, deps);
   await registerMaterialRoutes(app, deps);
   await registerChatRoutes(app, deps);
