@@ -389,7 +389,7 @@ export type PaymentStatus =
   | "expired"
   | "refunded";
 
-export type Gateway = "zarinpal" | "zibal" | "idpay" | "nextpay";
+export type Gateway = "zarinpal" | "zibal" | "idpay" | "nextpay" | "wallet" | "bazaar" | "myket";
 
 export interface Payment {
   id: string;
@@ -400,8 +400,11 @@ export interface Payment {
   authority: string | null;
   refId: string | null;
   createdAt: string;
+  verifiedAt?: string | null;
+  cardPan?: string | null;
   userId?: string;
   phone?: string | null;
+  email?: string | null;
 }
 
 export interface PaymentInitResponse {
@@ -481,16 +484,28 @@ export interface AdminTeamMember {
   userId: string;
   name: string | null;
   phone: string | null;
+  email: string | null;
   role: AdminRole;
   totpEnabled: boolean;
   active: boolean;
   createdAt: string | null;
+  revokedAt: string | null;
 }
 
 export interface AdminOrder extends Order {
   kind: string;
   totalRial: number;
   phone: string | null;
+  paidAt?: string | null;
+  email?: string | null;
+  planCode?: string | null;
+  planInterval?: string | null;
+  payment?: {
+    id: string;
+    status: PaymentStatus;
+    gateway: Gateway;
+    refId: string | null;
+  } | null;
 }
 
 export interface Coupon {
@@ -767,10 +782,13 @@ export interface AdminRoleRequest {
   userId: string;
   userName: string | null;
   userPhone: string | null;
+  userEmail: string | null;
+  userRole: Role;
   role: string;
   note: string | null;
   status: string;
   reviewNote: string | null;
+  reviewerName: string | null;
   createdAt: string | null;
   reviewedAt: string | null;
 }
@@ -1056,4 +1074,5 @@ export interface AdminSupportRequest extends SupportRequest {
   userName: string | null;
   userPhone: string | null;
   userEmail: string | null;
+  handledByName: string | null;
 }

@@ -86,7 +86,11 @@ describe("پشتیبانی: درخواست کاربر و صندوق ادمین",
       usersHandler,
       (sql) => (sql.includes("FROM admin_members") ? { rows: [{ role: "support" }] } : undefined),
       (sql) =>
-        sql.includes("FROM support_requests s JOIN users u")
+        sql.includes("FROM support_requests s JOIN users u") && sql.includes("count(*)::int AS total")
+          ? { rows: [{ total: 1, open: 1, answered: 0, closed: 0 }] }
+          : undefined,
+      (sql) =>
+        sql.includes("FROM support_requests s") && sql.includes("ORDER BY s.created_at")
           ? {
               rows: [
                 {
@@ -94,6 +98,7 @@ describe("پشتیبانی: درخواست کاربر و صندوق ادمین",
                   user_name: "سارا",
                   user_phone: "09999000001",
                   user_email: "sara@example.com",
+                  handled_by_name: null,
                 },
               ],
             }
@@ -107,8 +112,8 @@ describe("پشتیبانی: درخواست کاربر و صندوق ادمین",
     });
     expect(response.statusCode).toBe(200);
     const item = (response.json() as { items: Array<{ userPhone: string; userEmail: string }> }).items[0];
-    expect(item?.userPhone).toBe("0999***0001");
-    expect(item?.userEmail).toBe("sa***@example.com");
+    expect(item?.userPhone).toBe("09999000001");
+    expect(item?.userEmail).toBe("sara@example.com");
     await app.close();
   });
 
@@ -135,6 +140,7 @@ describe("پشتیبانی: درخواست کاربر و صندوق ادمین",
         sql.includes("UPDATE support_requests")
           ? { rows: [supportRow({ status: "answered", admin_note: "راه‌حل ارسال شد." })] }
           : undefined,
+      (sql) => (sql.includes("INSERT INTO notifications") ? { rows: [{ id: "n1" }] } : undefined),
       (sql) => (sql.includes("INSERT INTO audit_logs") ? { rows: [], rowCount: 1 } : undefined),
     );
     const app = await makeTestApp({ db });
@@ -148,6 +154,35 @@ describe("پشتیبانی: درخواست کاربر و صندوق ادمین",
     const audit = db.queries.find((query) => query.sql.includes("INSERT INTO audit_logs"));
     expect(audit?.params[1]).toBe("support.request.update");
     expect(String(audit?.params[4])).toContain("پاسخ به درخواست کاربر");
+    const notified = db.queries.find((query) => query.sql.includes("INSERT INTO notifications"));
+    expect(notified?.params[0]).toBe(USER_ID);
+    expect(notified?.params[2]).toBe("راه‌حل ارسال شد.");
+    await app.close();
+  });
+
+  it("ادمین شمارش وضعیت‌ها، فیلترها و صفحه‌بندی را می‌گیرد", async () => {
+    const db = fakeDb(
+      usersHandler,
+      (sql) => (sql.includes("FROM admin_members") ? { rows: [{ role: "support" }] } : undefined),
+      (sql) =>
+        sql.includes("count(*)::int AS total")
+          ? { rows: [{ total: 5, open: 2, answered: 2, closed: 1 }] }
+          : undefined,
+      (sql) => (sql.includes("ORDER BY s.created_at") ? { rows: [] } : undefined),
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/admin/support-requests?status=open&category=technical&q=upload&limit=5&offset=5&sort=oldest",
+      headers: bearer(app, TARGET_USER_ID),
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as { total: number; counts: Record<string, number> };
+    expect(body.total).toBe(2);
+    expect(body.counts).toEqual({ open: 2, answered: 2, closed: 1 });
+    const list = db.queries.find((query) => query.sql.includes("ORDER BY s.created_at"));
+    expect(list?.params).toEqual(["open", "technical", "upload", 5, 5]);
+    expect(list?.sql).toContain("ORDER BY s.created_at ASC");
     await app.close();
   });
 

@@ -424,13 +424,43 @@ describe("فاز ۵: ادمین پرداخت", () => {
     await app.close();
   });
 
-  it("فهرست سفارش‌های ادمین موبایل را ماسک می‌کند", async () => {
-    const db = fakeDb(...authHandlers, (sql) => (sql.includes("FROM orders o") ? { rows: [{ ...orderRow(), phone: "09999000001" }] } : undefined));
+  it("فهرست سفارش‌های ادمین موبایل را کامل نشان می‌دهد", async () => {
+    const db = fakeDb(
+      ...authHandlers,
+      (sql) =>
+        sql.includes("count(*)::int AS total_count")
+          ? {
+              rows: [
+                {
+                  total_count: 1,
+                  total_amount: "500000",
+                  paid_count: 0,
+                  paid_amount: "0",
+                  pending_count: 1,
+                  failed_count: 0,
+                  refunded_count: 0,
+                  created_count: 0,
+                  pending_status_count: 1,
+                  paid_status_count: 0,
+                  fulfilled_count: 0,
+                  failed_status_count: 0,
+                  refunded_status_count: 0,
+                  expired_count: 0,
+                },
+              ],
+            }
+          : undefined,
+      (sql) =>
+        sql.includes("FROM orders o") && sql.includes("ORDER BY o.created_at")
+          ? { rows: [{ ...orderRow(), phone: "09999000001" }] }
+          : undefined,
+    );
     const app = await makeTestApp({ db });
     const response = await app.inject({ method: "GET", url: "/v1/admin/orders?limit=5", headers: bearer(app) });
     expect(response.statusCode).toBe(200);
-    const body = response.json() as { items: Array<{ phone: string }> };
-    expect(body.items[0]?.phone).not.toContain("09999000001");
+    const body = response.json() as { items: Array<{ phone: string }>; summary: { pendingCount: number } };
+    expect(body.items[0]?.phone).toBe("09999000001");
+    expect(body.summary.pendingCount).toBe(1);
     await app.close();
   });
 

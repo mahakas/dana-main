@@ -575,7 +575,7 @@ describe("پنل ادمین: فهرست و لغو لینک‌های خانواد
     child_email: "child@example.com",
   };
 
-  it("فهرست لینک‌ها با تلفن/ایمیل ماسک‌شده و فیلتر وضعیت برمی‌گردد", async () => {
+  it("فهرست لینک‌ها با تلفن/ایمیل کامل و فیلتر وضعیت برمی‌گردد", async () => {
     const db = fakeDb(
       usersHandler,
       adminHandler("support"),
@@ -600,15 +600,50 @@ describe("پنل ادمین: فهرست و لغو لینک‌های خانواد
         child: { phone: string; email: string };
       }>;
       nextCursor: string | null;
+      counts: { active: number; revoked: number };
     };
     expect(body.items).toHaveLength(1);
+    expect(body.counts).toEqual({ active: 0, revoked: 0 });
     expect(body.items[0]?.weeklyDigestEnabled).toBe(true);
-    expect(body.items[0]?.parent.phone).toBe("0912***4567");
-    expect(body.items[0]?.parent.email).toBe("pa***@example.com");
-    expect(body.items[0]?.child.phone).toBe("0935***2233");
-    expect(body.items[0]?.child.email).toBe("ch***@example.com");
+    expect(body.items[0]?.parent.phone).toBe("09121234567");
+    expect(body.items[0]?.parent.email).toBe("parent@example.com");
+    expect(body.items[0]?.child.phone).toBe("09351112233");
+    expect(body.items[0]?.child.email).toBe("child@example.com");
     const listQuery = db.queries.find((q) => q.sql.includes("FROM parent_links l") && q.sql.includes("JOIN users pu"));
-    expect(listQuery?.params).toEqual(["active", null, null, 20]);
+    expect(listQuery?.params).toEqual(["active", null, null, null, 20]);
+    await app.close();
+  });
+
+  it("ادمین خلاصه هفتگی لینک را با دلیل خاموش می‌کند", async () => {
+    const db = fakeDb(
+      usersHandler,
+      adminHandler("support"),
+      (sql) =>
+        sql.includes("UPDATE parent_links SET weekly_digest_enabled")
+          ? {
+              rows: [
+                {
+                  id: LINK_ID,
+                  parent_user_id: PARENT_ID,
+                  child_user_id: TARGET_USER_ID,
+                  weekly_digest_enabled: false,
+                },
+              ],
+            }
+          : undefined,
+      catchAllHandler,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "PATCH",
+      url: `/v1/admin/family/links/${LINK_ID}`,
+      headers: { ...bearer(app, ADMIN_ID), "x-admin-reason": "خاموش کردن خلاصه هفتگی" },
+      payload: { weeklyDigestEnabled: false, reason: "والد درخواست کرده است" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect((response.json() as { weeklyDigestEnabled: boolean }).weeklyDigestEnabled).toBe(false);
+    const audit = db.queries.find((query) => query.sql.includes("INSERT INTO audit_logs"));
+    expect(audit?.params[1]).toBe("admin.family.link_update");
     await app.close();
   });
 

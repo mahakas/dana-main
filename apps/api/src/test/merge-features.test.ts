@@ -246,7 +246,7 @@ describe("گیمیفیکیشن و حریم خصوصی", () => {
     expect(body.totals.users).toBe(120);
     expect(body.tasks.openSupport).toBe(2);
     expect(body.series[0]?.messages).toBe(40);
-    expect(body.recentAudit[0]?.actorPhone).toBe("0999***0000");
+    expect(body.recentAudit[0]?.actorPhone).toBe("09999000000");
     await app.close();
   });
 });

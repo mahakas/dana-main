@@ -2,13 +2,14 @@ import { AdminRoleSchema } from "@dana/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { RouteDeps } from "../app.js";
-import { ROLE_PERMISSIONS } from "../lib/admin-permissions.js";
+import { can, ROLE_PERMISSIONS } from "../lib/admin-permissions.js";
 import { clientIp, writeAudit } from "../lib/audit.js";
 import { currentUser } from "../lib/auth.js";
 import { decodeCursor, encodeCursor } from "../lib/pagination.js";
 import { conflict, forbidden, notFound, problem } from "../lib/problem.js";
 import type { OrderRow, PaymentRow, PlanRow, UserRow } from "../lib/serialize.js";
-import { maskEmail, maskPhone, toBigInt, toIso, toOrder, toPayment, toPlan, toUser } from "../lib/serialize.js";
+import { toBigInt, toIso, toOrder, toPayment, toPlan, toUser } from "../lib/serialize.js";
+import { isUnder13For } from "../lib/gamification.js";
 import { fulfillOrder } from "../lib/payments/fulfill.js";
 import { reconcilePendingPayments } from "../lib/payments/reconcile.js";
 import { backfillMaterialEmbeddings, rechunkMaterial } from "../lib/materialProcessing.js";
@@ -43,8 +44,61 @@ const PaymentsQuerySchema = ListQuerySchema.extend({
   status: z
     .enum(["created", "redirected", "callback_received", "verified", "failed", "expired", "refunded"])
     .optional(),
+  gateway: z.enum(["zarinpal", "zibal", "idpay", "nextpay", "bazaar", "myket", "wallet"]).optional(),
+  q: z.string().trim().max(200).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
   olderThanMinutes: z.coerce.number().int().min(0).optional(),
+  /** فقط پرداخت‌های معلق (created/redirected/callback_received) قدیمی‌تر از این دقیقه‌ها. */
+  staleMinutes: z.coerce.number().int().min(1).max(10080).optional(),
 });
+
+interface PaymentFilterInput {
+  status?: string;
+  gateway?: string;
+  q?: string;
+  from?: Date;
+  to?: Date;
+  olderThanMinutes?: number;
+  staleMinutes?: number;
+}
+
+/** شرط‌های مشترک فهرست و خلاصهٔ پرداخت‌ها تا دو کوئری از هم جدا نیفتند. */
+function buildPaymentFilters(query: PaymentFilterInput): { where: string; params: unknown[] } {
+  const params: unknown[] = [];
+  const clauses: string[] = [];
+  const push = (value: unknown, build: (index: number) => string) => {
+    params.push(value);
+    clauses.push(build(params.length));
+  };
+  if (query.status) push(query.status, (i) => `p.status::text = $${i}`);
+  if (query.olderThanMinutes !== undefined) {
+    push(query.olderThanMinutes, (i) => `p.created_at < now() - make_interval(mins => $${i})`);
+  }
+  if (query.gateway) push(query.gateway, (i) => `p.provider::text = $${i}`);
+  if (query.q) {
+    push(
+      query.q,
+      (i) => `(p.ref_id ILIKE '%' || $${i} || '%'
+               OR p.authority ILIKE '%' || $${i} || '%'
+               OR p.card_pan ILIKE '%' || $${i} || '%'
+               OR u.phone ILIKE '%' || $${i} || '%'
+               OR u.email ILIKE '%' || $${i} || '%'
+               OR o.id::text ILIKE '%' || $${i} || '%'
+               OR p.id::text ILIKE '%' || $${i} || '%')`,
+    );
+  }
+  if (query.from) push(query.from, (i) => `p.created_at >= $${i}`);
+  if (query.to) push(query.to, (i) => `p.created_at < $${i}`);
+  if (query.staleMinutes !== undefined) {
+    push(
+      query.staleMinutes,
+      (i) => `(p.status IN ('created', 'redirected', 'callback_received')
+               AND p.created_at < now() - make_interval(mins => $${i}))`,
+    );
+  }
+  return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", params };
+}
 
 const AuditQuerySchema = ListQuerySchema.extend({
   actorId: z.string().uuid().optional(),
@@ -68,16 +122,57 @@ const RoleChangeSchema = z.object({
   reason: z.string().trim().min(5, "دلیل حداقل ۵ نویسه است").max(500),
 });
 
+/** ویرایش کامل حساب کاربر از پنل ادمین؛ همه فیلدها اختیاری‌اند و null مقدار را پاک می‌کند. */
+const AdminUserPatchSchema = z
+  .object({
+    name: z.string().trim().min(1, "نام نباید خالی باشد").max(80).optional(),
+    phone: z.string().trim().min(3, "شماره معتبر نیست").max(30).optional(),
+    email: z.string().email("ایمیل معتبر نیست").max(200).nullable().optional(),
+    role: z.enum(["student", "parent", "teacher"]).optional(),
+    grade: z.string().trim().max(40).nullable().optional(),
+    birthDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "تاریخ تولد باید کامل باشد (سال-ماه-روز)")
+      .refine((value) => {
+        const parsed = new Date(`${value}T00:00:00Z`);
+        return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+      }, "تاریخ تولد معتبر نیست")
+      .nullable()
+      .optional(),
+    parentEmail: z.string().email("ایمیل والد معتبر نیست").max(200).nullable().optional(),
+    avatar: z.enum(["female", "male"], { message: "آواتار معتبر نیست" }).nullable().optional(),
+    reason: z.string().trim().min(5, "دلیل حداقل ۵ نویسه است").max(500),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      ["name", "phone", "email", "role", "grade", "birthDate", "parentEmail", "avatar"].some(
+        (key) => value[key as keyof typeof value] !== undefined,
+      ),
+    { message: "حداقل یکی از فیلدهای کاربر لازم است" },
+  );
+
+const AdminUserReasonSchema = z.object({
+  reason: z.string().trim().min(5, "دلیل حداقل ۵ نویسه است").max(500),
+});
+
 const RoleReviewSchema = z.object({
   reason: z.string().trim().min(5, "دلیل حداقل ۵ نویسه است").max(500),
 });
 
 const RoleRequestsQuerySchema = z.object({
-  status: z.enum(["pending", "approved", "rejected"]).default("pending"),
+  status: z.enum(["pending", "approved", "rejected"]).optional(),
+  q: z.string().trim().max(200).optional(),
 });
 
 const FamilyLinksQuerySchema = ListQuerySchema.extend({
   status: z.enum(["active", "revoked"]).optional(),
+  q: z.string().trim().max(200).optional(),
+});
+
+const FamilyLinkPatchSchema = z.object({
+  weeklyDigestEnabled: z.boolean(),
+  reason: z.string().trim().min(5, "دلیل حداقل ۵ نویسه است").max(500),
 });
 
 /** مبالغ ریالی ایران کمتر از ۲^۵۳ هستند؛ در DB به bigint تبدیل می‌شوند. */
@@ -118,7 +213,57 @@ const PlanPatchSchema = z
 
 const OrdersQuerySchema = ListQuerySchema.extend({
   status: z.enum(["created", "pending", "paid", "fulfilled", "failed", "refunded", "expired"]).optional(),
+  kind: z.enum(["subscription", "wallet_topup", "addon"]).optional(),
+  q: z.string().trim().max(200).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
 });
+
+/** سفارش + کاربر + پلن + آخرین پرداخت مرتبط؛ فهرست و خلاصه از همین استفاده می‌کنند. */
+const ADMIN_ORDER_FROM = `FROM orders o
+  JOIN users u ON u.id = o.user_id
+  LEFT JOIN plans pl ON pl.id = o.plan_id
+  LEFT JOIN LATERAL (
+    SELECT p.id, p.status, p.provider, p.ref_id, p.authority
+      FROM payments p
+     WHERE p.order_id = o.id
+     ORDER BY p.created_at DESC
+     LIMIT 1
+  ) pay ON true`;
+
+interface OrderFilterInput {
+  status?: string;
+  kind?: string;
+  q?: string;
+  from?: Date;
+  to?: Date;
+}
+
+function buildOrderFilters(query: OrderFilterInput): { where: string; params: unknown[] } {
+  const params: unknown[] = [];
+  const clauses: string[] = [];
+  const push = (value: unknown, build: (index: number) => string) => {
+    params.push(value);
+    clauses.push(build(params.length));
+  };
+  if (query.status) push(query.status, (i) => `o.status::text = $${i}`);
+  if (query.kind) push(query.kind, (i) => `o.kind = $${i}`);
+  if (query.q) {
+    push(
+      query.q,
+      (i) => `(u.phone ILIKE '%' || $${i} || '%'
+               OR u.email ILIKE '%' || $${i} || '%'
+               OR o.id::text ILIKE '%' || $${i} || '%'
+               OR pl.code::text ILIKE '%' || $${i} || '%'
+               OR o.kind ILIKE '%' || $${i} || '%'
+               OR pay.ref_id ILIKE '%' || $${i} || '%'
+               OR pay.authority ILIKE '%' || $${i} || '%')`,
+    );
+  }
+  if (query.from) push(query.from, (i) => `o.created_at >= $${i}`);
+  if (query.to) push(query.to, (i) => `o.created_at < $${i}`);
+  return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", params };
+}
 
 const CouponCreateSchema = z.object({
   code: z
@@ -294,17 +439,20 @@ interface TeamRow {
   revoked_at?: string | Date | null;
   name?: string | null;
   phone?: string | null;
+  email?: string | null;
 }
 
 function toTeamMember(row: TeamRow) {
   return {
     userId: row.user_id,
     name: row.name ?? null,
-    phone: maskPhone(row.phone),
+    phone: row.phone ?? null,
+    email: row.email ?? null,
     role: row.role,
     totpEnabled: row.totp_enabled ?? false,
     active: !row.revoked_at,
     createdAt: toIso(row.created_at),
+    revokedAt: toIso(row.revoked_at),
   };
 }
 
@@ -343,7 +491,7 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
     );
     const last = result.rows[result.rows.length - 1];
     return reply.send({
-      items: result.rows.map((row) => toUser(row, { maskPhone: true, maskEmail: true })),
+      items: result.rows.map((row) => toUser(row)),
       nextCursor: result.rows.length === query.limit && last ? encodeCursor(last.created_at, last.id) : null,
     });
   });
@@ -432,7 +580,215 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
         diff: { from: previousRole, to: body.role, reason: body.reason, adminReason: request.adminReason },
         ip: clientIp(request.headers, request.ip),
       });
-      return reply.send(toUser(row, { maskPhone: true, maskEmail: true }));
+      return reply.send(toUser(row));
+    },
+  );
+
+  app.get(
+    "/v1/admin/users/:id",
+    { preHandler: [app.authenticate, app.requireAdmin("users.read")] },
+    async (request, reply) => {
+      const { id } = parseInput(IdParamsSchema, request.params);
+      const result = await db.query<UserRow>(
+        `SELECT *, birth_date::text AS birth_date_text FROM users WHERE id = $1 LIMIT 1`,
+        [id],
+      );
+      const row = result.rows[0];
+      if (!row) throw notFound("کاربر پیدا نشد.");
+      return reply.send(toUser(row, { includePrivate: true }));
+    },
+  );
+
+  /** ویرایش حساب: فیلدهای پروفایل، تماس و نقش؛ نقش فقط با مجوز users.role. */
+  app.patch(
+    "/v1/admin/users/:id",
+    { preHandler: [app.authenticate, app.requireAdmin("users.act")] },
+    async (request, reply) => {
+      const { id } = parseInput(IdParamsSchema, request.params);
+      const body = parseInput(AdminUserPatchSchema, request.body);
+      const actor = currentUser(request);
+      const found = await db.query<UserRow>(
+        `SELECT *, birth_date::text AS birth_date_text FROM users
+          WHERE id = $1 AND deleted_at IS NULL LIMIT 1`,
+        [id],
+      );
+      const target = found.rows[0];
+      if (!target) throw notFound("کاربر پیدا نشد.");
+
+      if (body.role !== undefined && body.role !== target.role) {
+        if (actor.id === id) throw conflict("نقش خودتان را نمی‌توانید از این مسیر عوض کنید.");
+        if (!request.adminRole || !can(request.adminRole, "users.role")) {
+          throw forbidden("نقش ادمین شما برای تغییر نقش کاربر مجوز ندارد.");
+        }
+      }
+
+      const nextBirthDate = body.birthDate !== undefined ? body.birthDate : (target.birth_date_text ?? null);
+      const nextBirthYear =
+        body.birthDate !== undefined
+          ? body.birthDate
+            ? Number.parseInt(body.birthDate.slice(0, 4), 10)
+            : null
+          : (target.birth_year ?? null);
+      const nextParentEmail = body.parentEmail !== undefined ? body.parentEmail : (target.parent_email ?? null);
+      if (isUnder13For({ birthDate: nextBirthDate, birthYear: nextBirthYear }) && !nextParentEmail) {
+        throw problem({
+          status: 422,
+          title: "درخواست نامعتبر",
+          detail: "برای سن زیر ۱۳ سال، ایمیل والد لازم است.",
+        });
+      }
+
+      const next = {
+        name: body.name ?? target.name,
+        phone: body.phone ?? target.phone,
+        email: body.email !== undefined ? body.email : (target.email ?? null),
+        role: body.role ?? target.role,
+        grade: body.grade !== undefined ? body.grade : target.grade_level,
+        parentEmail: nextParentEmail,
+        avatar: body.avatar !== undefined ? body.avatar : (target.avatar ?? null),
+      };
+
+      let row: UserRow | undefined;
+      try {
+        const result = await db.query<UserRow>(
+          `UPDATE users SET
+             name = $2, phone = $3, email = $4, role = $5, grade_level = $6,
+             birth_year = $7, birth_date = $8::date, parent_email = $9, avatar = $10,
+             updated_at = now()
+           WHERE id = $1 AND deleted_at IS NULL
+           RETURNING *, birth_date::text AS birth_date_text`,
+          [
+            id,
+            next.name,
+            next.phone,
+            next.email,
+            next.role,
+            next.grade,
+            nextBirthYear,
+            nextBirthDate,
+            next.parentEmail,
+            next.avatar,
+          ],
+        );
+        row = result.rows[0];
+      } catch (error) {
+        if ((error as { code?: string }).code === "23505") {
+          throw conflict("این شماره موبایل یا ایمیل قبلاً برای کاربر دیگری ثبت شده است.");
+        }
+        throw error;
+      }
+      if (!row) throw notFound("کاربر پیدا نشد.");
+
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "admin.user.update",
+        entity: "user",
+        entityId: id,
+        diff: {
+          before: {
+            name: target.name,
+            phone: target.phone,
+            email: target.email ?? null,
+            role: target.role,
+            grade: target.grade_level,
+            birthDate: target.birth_date_text ?? null,
+            parentEmail: target.parent_email,
+            avatar: target.avatar,
+          },
+          after: {
+            name: row.name,
+            phone: row.phone,
+            email: row.email ?? null,
+            role: row.role,
+            grade: row.grade_level,
+            birthDate: row.birth_date_text ?? null,
+            parentEmail: row.parent_email,
+            avatar: row.avatar,
+          },
+          reason: body.reason,
+          adminReason: request.adminReason,
+        },
+        ip: clientIp(request.headers, request.ip),
+      });
+      return reply.send(toUser(row, { includePrivate: true }));
+    },
+  );
+
+  /** حذف نرم: حساب غیرفعال و نشست‌ها بسته می‌شوند و داده برای بازگردانی می‌ماند. */
+  app.delete(
+    "/v1/admin/users/:id",
+    { preHandler: [app.authenticate, app.requireAdmin("users.act")] },
+    async (request, reply) => {
+      const { id } = parseInput(IdParamsSchema, request.params);
+      const body = parseInput(AdminUserReasonSchema, request.body);
+      const actor = currentUser(request);
+      if (actor.id === id) throw conflict("حساب خودتان را نمی‌توانید از این مسیر حذف کنید.");
+      const result = await db.query<{ id: string }>(
+        `UPDATE users SET deleted_at = now(), is_suspended = true, updated_at = now()
+          WHERE id = $1 AND deleted_at IS NULL RETURNING id`,
+        [id],
+      );
+      if (!result.rows[0]) throw notFound("کاربر پیدا نشد یا قبلاً حذف شده است.");
+      await db.query(`UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, [id]);
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "admin.user.delete",
+        entity: "user",
+        entityId: id,
+        diff: { reason: body.reason, adminReason: request.adminReason },
+        ip: clientIp(request.headers, request.ip),
+      });
+      return reply.code(204).send();
+    },
+  );
+
+  app.post(
+    "/v1/admin/users/:id/restore",
+    { preHandler: [app.authenticate, app.requireAdmin("users.act")] },
+    async (request, reply) => {
+      const { id } = parseInput(IdParamsSchema, request.params);
+      const body = parseInput(AdminUserReasonSchema, request.body);
+      const actor = currentUser(request);
+      const result = await db.query<{ id: string }>(
+        `UPDATE users SET deleted_at = NULL, is_suspended = false, updated_at = now()
+          WHERE id = $1 AND deleted_at IS NOT NULL RETURNING id`,
+        [id],
+      );
+      if (!result.rows[0]) throw notFound("کاربر حذف‌شده‌ای پیدا نشد.");
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "admin.user.restore",
+        entity: "user",
+        entityId: id,
+        diff: { reason: body.reason, adminReason: request.adminReason },
+        ip: clientIp(request.headers, request.ip),
+      });
+      return reply.code(204).send();
+    },
+  );
+
+  app.post(
+    "/v1/admin/users/:id/revoke-sessions",
+    { preHandler: [app.authenticate, app.requireAdmin("users.act")] },
+    async (request, reply) => {
+      const { id } = parseInput(IdParamsSchema, request.params);
+      const body = parseInput(AdminUserReasonSchema, request.body);
+      const actor = currentUser(request);
+      const exists = await db.query<{ id: string }>(`SELECT id FROM users WHERE id = $1 LIMIT 1`, [id]);
+      if (!exists.rows[0]) throw notFound("کاربر پیدا نشد.");
+      const result = await db.query(
+        `UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`,
+        [id],
+      );
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "admin.user.revoke_sessions",
+        entity: "user",
+        entityId: id,
+        diff: { count: result.rowCount ?? 0, reason: body.reason, adminReason: request.adminReason },
+        ip: clientIp(request.headers, request.ip),
+      });
+      return reply.send({ revoked: result.rowCount ?? 0 });
     },
   );
 
@@ -452,27 +808,53 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
         reviewed_at: string | Date | null;
         user_name: string | null;
         user_phone: string | null;
+        user_email: string | null;
+        user_role: string;
+        reviewer_name: string | null;
       }>(
         `SELECT r.id, r.user_id, r.role, r.note, r.status, r.review_note, r.created_at, r.reviewed_at,
-                u.name AS user_name, u.phone AS user_phone
-           FROM role_requests r JOIN users u ON u.id = r.user_id
-          WHERE r.status = $1
-          ORDER BY r.created_at DESC LIMIT 100`,
-        [query.status],
+                u.name AS user_name, u.phone AS user_phone, u.email AS user_email, u.role AS user_role,
+                rv.name AS reviewer_name
+           FROM role_requests r
+           JOIN users u ON u.id = r.user_id
+           LEFT JOIN users rv ON rv.id = r.reviewed_by
+          WHERE ($1::text IS NULL OR r.status = $1)
+            AND ($2::text IS NULL OR (
+              u.name ILIKE '%' || $2 || '%' OR
+              u.phone ILIKE '%' || $2 || '%' OR
+              u.email::text ILIKE '%' || $2 || '%' OR
+              COALESCE(r.note, '') ILIKE '%' || $2 || '%'
+            ))
+          ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END, r.created_at DESC
+          LIMIT 200`,
+        [query.status ?? null, query.q ?? null],
       );
+      const countsResult = await db.query<{ status: string; total: number | string }>(
+        `SELECT status, count(*)::int AS total FROM role_requests GROUP BY status`,
+      );
+      const counts = { pending: 0, approved: 0, rejected: 0 };
+      for (const row of countsResult.rows) {
+        if (row.status === "pending" || row.status === "approved" || row.status === "rejected") {
+          counts[row.status] = Number(row.total) || 0;
+        }
+      }
       return reply.send({
         items: result.rows.map((row) => ({
           id: row.id,
           userId: row.user_id,
           userName: row.user_name,
-          userPhone: maskPhone(row.user_phone),
+          userPhone: row.user_phone,
+          userEmail: row.user_email,
+          userRole: row.user_role,
           role: row.role,
           note: row.note,
           status: row.status,
           reviewNote: row.review_note,
+          reviewerName: row.reviewer_name,
           createdAt: toIso(row.created_at),
           reviewedAt: toIso(row.reviewed_at),
         })),
+        counts,
       });
     },
   );
@@ -567,7 +949,7 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
     },
   );
 
-  /** فهرست لینک‌های خانواده برای کنترل ادمین (فاز ۷)؛ فقط اطلاعات ماسک‌شده والد/فرزند. */
+  /** فهرست لینک‌های خانواده برای کنترل ادمین (فاز ۷)؛ اطلاعات کامل والد/فرزند. */
   app.get(
     "/v1/admin/family/links",
     { preHandler: [app.authenticate, app.requireAdmin("users.read")] },
@@ -598,11 +980,22 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
            JOIN users pu ON pu.id = l.parent_user_id
            JOIN users cu ON cu.id = l.child_user_id
           WHERE ($1::text IS NULL OR l.status = $1)
-            AND ($2::timestamptz IS NULL OR (l.created_at, l.id) < ($2::timestamptz, $3::uuid))
+            AND ($2::text IS NULL OR (
+              pu.name ILIKE '%' || $2 || '%' OR pu.phone ILIKE '%' || $2 || '%' OR pu.email::text ILIKE '%' || $2 || '%' OR
+              cu.name ILIKE '%' || $2 || '%' OR cu.phone ILIKE '%' || $2 || '%' OR cu.email::text ILIKE '%' || $2 || '%'
+            ))
+            AND ($3::timestamptz IS NULL OR (l.created_at, l.id) < ($3::timestamptz, $4::uuid))
           ORDER BY l.created_at DESC, l.id DESC
-          LIMIT $4`,
-        [query.status ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, query.limit],
+          LIMIT $5`,
+        [query.status ?? null, query.q ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, query.limit],
       );
+      const countsResult = await db.query<{ status: string; total: number | string }>(
+        `SELECT status, count(*)::int AS total FROM parent_links GROUP BY status`,
+      );
+      const counts = { active: 0, revoked: 0 };
+      for (const row of countsResult.rows) {
+        if (row.status === "active" || row.status === "revoked") counts[row.status] = Number(row.total) || 0;
+      }
       const last = result.rows[result.rows.length - 1];
       return reply.send({
         items: result.rows.map((row) => ({
@@ -615,18 +1008,58 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
           parent: {
             id: row.parent_user_id,
             name: row.parent_name,
-            phone: maskPhone(row.parent_phone),
-            email: maskEmail(row.parent_email),
+            phone: row.parent_phone,
+            email: row.parent_email,
           },
           child: {
             id: row.child_user_id,
             name: row.child_name,
-            phone: maskPhone(row.child_phone),
-            email: maskEmail(row.child_email),
+            phone: row.child_phone,
+            email: row.child_email,
           },
         })),
+        counts,
         nextCursor: result.rows.length === query.limit && last ? encodeCursor(last.created_at, last.id) : null,
       });
+    },
+  );
+
+  /** روشن/خاموش کردن خلاصهٔ هفتگی یک لینک خانواده با دلیل و audit. */
+  app.patch(
+    "/v1/admin/family/links/:id",
+    { preHandler: [app.authenticate, app.requireAdmin("users.act")] },
+    async (request, reply) => {
+      const { id } = parseInput(IdParamsSchema, request.params);
+      const body = parseInput(FamilyLinkPatchSchema, request.body);
+      const actor = currentUser(request);
+      const result = await db.query<{
+        id: string;
+        parent_user_id: string;
+        child_user_id: string;
+        weekly_digest_enabled: boolean;
+      }>(
+        `UPDATE parent_links SET weekly_digest_enabled = $2
+          WHERE id = $1 AND status = 'active'
+          RETURNING id, parent_user_id, child_user_id, weekly_digest_enabled`,
+        [id, body.weeklyDigestEnabled],
+      );
+      const link = result.rows[0];
+      if (!link) throw notFound("لینک فعال خانواده پیدا نشد.");
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "admin.family.link_update",
+        entity: "parent_link",
+        entityId: id,
+        diff: {
+          parentId: link.parent_user_id,
+          childId: link.child_user_id,
+          weeklyDigestEnabled: link.weekly_digest_enabled,
+          reason: body.reason,
+          adminReason: request.adminReason,
+        },
+        ip: clientIp(request.headers, request.ip),
+      });
+      return reply.send({ id: link.id, weeklyDigestEnabled: Boolean(link.weekly_digest_enabled) });
     },
   );
 
@@ -685,31 +1118,77 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
     async (request, reply) => {
       const query = parseInput(PaymentsQuerySchema, request.query);
       const cursor = decodeCursor(query.cursor);
-      const result = await db.query<PaymentRow & { user_id: string; phone: string | null }>(
-        `SELECT p.*, o.user_id, u.phone FROM payments p
-         JOIN orders o ON o.id = p.order_id
-         JOIN users u ON u.id = o.user_id
-         WHERE ($1::text IS NULL OR p.status::text = $1)
-           AND ($2::int IS NULL OR p.created_at < now() - make_interval(mins => $2))
-           AND ($3::timestamptz IS NULL OR (p.created_at, p.id) < ($3::timestamptz, $4::uuid))
+      const filters = buildPaymentFilters(query);
+      const cursorIndex = filters.params.length + 1;
+
+      const result = await db.query<
+        PaymentRow & { user_id: string; phone: string | null; email: string | null }
+      >(
+        `SELECT p.*, o.user_id, u.phone, u.email
+           FROM payments p
+           JOIN orders o ON o.id = p.order_id
+           JOIN users u ON u.id = o.user_id
+           ${filters.where}
+           ${filters.where ? "AND" : "WHERE"} ($${cursorIndex}::timestamptz IS NULL
+                 OR (p.created_at, p.id) < ($${cursorIndex}::timestamptz, $${cursorIndex + 1}::uuid))
          ORDER BY p.created_at DESC, p.id DESC
-         LIMIT $5`,
-        [
-          query.status ?? null,
-          query.olderThanMinutes ?? null,
-          cursor?.createdAt ?? null,
-          cursor?.id ?? null,
-          query.limit,
-        ],
+         LIMIT $${cursorIndex + 2}`,
+        [...filters.params, cursor?.createdAt ?? null, cursor?.id ?? null, query.limit],
       );
+
+      const summaryResult = await db.query<Record<string, number | string>>(
+        `SELECT count(*)::int AS total_count,
+                coalesce(sum(p.amount_rial), 0)::bigint AS total_amount,
+                count(*) FILTER (WHERE p.status = 'verified')::int AS verified_count,
+                coalesce(sum(p.amount_rial) FILTER (WHERE p.status = 'verified'), 0)::bigint AS verified_amount,
+                count(*) FILTER (WHERE p.status IN ('created', 'redirected', 'callback_received'))::int AS pending_count,
+                coalesce(sum(p.amount_rial) FILTER (WHERE p.status IN ('created', 'redirected', 'callback_received')), 0)::bigint AS pending_amount,
+                count(*) FILTER (WHERE p.status IN ('failed', 'expired'))::int AS failed_count,
+                coalesce(sum(p.amount_rial) FILTER (WHERE p.status = 'refunded'), 0)::bigint AS refunded_amount,
+                count(*) FILTER (WHERE p.status = 'created')::int AS created_count,
+                count(*) FILTER (WHERE p.status = 'redirected')::int AS redirected_count,
+                count(*) FILTER (WHERE p.status = 'callback_received')::int AS callback_count,
+                count(*) FILTER (WHERE p.status = 'failed')::int AS failed_status_count,
+                count(*) FILTER (WHERE p.status = 'expired')::int AS expired_count,
+                count(*) FILTER (WHERE p.status = 'refunded')::int AS refunded_count
+           FROM payments p
+           JOIN orders o ON o.id = p.order_id
+           JOIN users u ON u.id = o.user_id
+           ${filters.where}`,
+        filters.params,
+      );
+      const summaryRow = summaryResult.rows[0] ?? {};
+      const num = (key: string): number => Number(summaryRow[key] ?? 0);
+
       const last = result.rows[result.rows.length - 1];
       return reply.send({
         items: result.rows.map((row) => ({
           ...toPayment(row),
           userId: row.user_id,
-          phone: maskPhone(row.phone),
+          phone: row.phone ?? null,
+          email: row.email ?? null,
+          cardPan: row.card_pan ?? null,
         })),
         nextCursor: result.rows.length === query.limit && last ? encodeCursor(last.created_at, last.id) : null,
+        summary: {
+          totalCount: num("total_count"),
+          totalAmountRial: num("total_amount"),
+          verifiedCount: num("verified_count"),
+          verifiedAmountRial: num("verified_amount"),
+          pendingCount: num("pending_count"),
+          pendingAmountRial: num("pending_amount"),
+          failedCount: num("failed_count"),
+          refundedAmountRial: num("refunded_amount"),
+          statusCounts: {
+            created: num("created_count"),
+            redirected: num("redirected_count"),
+            callback_received: num("callback_count"),
+            verified: num("verified_count"),
+            failed: num("failed_status_count"),
+            expired: num("expired_count"),
+            refunded: num("refunded_count"),
+          },
+        },
       });
     },
   );
@@ -823,19 +1302,92 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
     async (request, reply) => {
       const query = parseInput(OrdersQuerySchema, request.query);
       const cursor = decodeCursor(query.cursor);
-      const result = await db.query<OrderRow & { phone: string | null }>(
-        `SELECT o.*, u.phone FROM orders o
-         JOIN users u ON u.id = o.user_id
-         WHERE ($1::text IS NULL OR o.status::text = $1)
-           AND ($2::timestamptz IS NULL OR (o.created_at, o.id) < ($2::timestamptz, $3::uuid))
+      const filters = buildOrderFilters(query);
+      const cursorIndex = filters.params.length + 1;
+
+      const result = await db.query<
+        OrderRow & {
+          phone: string | null;
+          email: string | null;
+          plan_code: string | null;
+          plan_interval: string | null;
+          payment_id: string | null;
+          payment_status: string | null;
+          payment_provider: string | null;
+          payment_ref_id: string | null;
+        }
+      >(
+        `SELECT o.*, u.phone, u.email,
+                pl.code::text AS plan_code, pl.interval AS plan_interval,
+                pay.id AS payment_id, pay.status::text AS payment_status,
+                pay.provider::text AS payment_provider, pay.ref_id AS payment_ref_id
+         ${ADMIN_ORDER_FROM}
+         ${filters.where}
+         ${filters.where ? "AND" : "WHERE"} ($${cursorIndex}::timestamptz IS NULL
+               OR (o.created_at, o.id) < ($${cursorIndex}::timestamptz, $${cursorIndex + 1}::uuid))
          ORDER BY o.created_at DESC, o.id DESC
-         LIMIT $4`,
-        [query.status ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, query.limit],
+         LIMIT $${cursorIndex + 2}`,
+        [...filters.params, cursor?.createdAt ?? null, cursor?.id ?? null, query.limit],
       );
+
+      const summaryResult = await db.query<Record<string, number | string>>(
+        `SELECT count(*)::int AS total_count,
+                coalesce(sum(o.total_rial), 0)::bigint AS total_amount,
+                count(*) FILTER (WHERE o.status IN ('paid', 'fulfilled'))::int AS paid_count,
+                coalesce(sum(o.total_rial) FILTER (WHERE o.status IN ('paid', 'fulfilled')), 0)::bigint AS paid_amount,
+                count(*) FILTER (WHERE o.status IN ('created', 'pending'))::int AS pending_count,
+                count(*) FILTER (WHERE o.status IN ('failed', 'expired'))::int AS failed_count,
+                count(*) FILTER (WHERE o.status = 'refunded')::int AS refunded_count,
+                count(*) FILTER (WHERE o.status = 'created')::int AS created_count,
+                count(*) FILTER (WHERE o.status = 'pending')::int AS pending_status_count,
+                count(*) FILTER (WHERE o.status = 'paid')::int AS paid_status_count,
+                count(*) FILTER (WHERE o.status = 'fulfilled')::int AS fulfilled_count,
+                count(*) FILTER (WHERE o.status = 'failed')::int AS failed_status_count,
+                count(*) FILTER (WHERE o.status = 'refunded')::int AS refunded_status_count,
+                count(*) FILTER (WHERE o.status = 'expired')::int AS expired_count
+           ${ADMIN_ORDER_FROM}
+           ${filters.where}`,
+        filters.params,
+      );
+      const summaryRow = summaryResult.rows[0] ?? {};
+      const num = (key: string): number => Number(summaryRow[key] ?? 0);
+
       const last = result.rows[result.rows.length - 1];
       return reply.send({
-        items: result.rows.map((row) => ({ ...toOrder(row), phone: maskPhone(row.phone) })),
+        items: result.rows.map((row) => ({
+          ...toOrder(row),
+          phone: row.phone ?? null,
+          email: row.email ?? null,
+          planCode: row.plan_code ?? null,
+          planInterval: row.plan_interval ?? null,
+          payment: row.payment_id
+            ? {
+                id: row.payment_id,
+                status: row.payment_status,
+                gateway: row.payment_provider,
+                refId: row.payment_ref_id,
+              }
+            : null,
+        })),
         nextCursor: result.rows.length === query.limit && last ? encodeCursor(last.created_at, last.id) : null,
+        summary: {
+          totalCount: num("total_count"),
+          totalAmountRial: num("total_amount"),
+          paidCount: num("paid_count"),
+          paidAmountRial: num("paid_amount"),
+          pendingCount: num("pending_count"),
+          failedCount: num("failed_count"),
+          refundedCount: num("refunded_count"),
+          statusCounts: {
+            created: num("created_count"),
+            pending: num("pending_status_count"),
+            paid: num("paid_status_count"),
+            fulfilled: num("fulfilled_count"),
+            failed: num("failed_status_count"),
+            refunded: num("refunded_status_count"),
+            expired: num("expired_count"),
+          },
+        },
       });
     },
   );
@@ -1445,7 +1997,7 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
     { preHandler: [app.authenticate, app.requireAdmin("admins.read")] },
     async (_request, reply) => {
       const result = await db.query<TeamRow>(
-        `SELECT am.user_id, am.role, am.totp_enabled, am.created_at, am.revoked_at, u.name, u.phone
+        `SELECT am.user_id, am.role, am.totp_enabled, am.created_at, am.revoked_at, u.name, u.phone, u.email
          FROM admin_members am JOIN users u ON u.id = am.user_id
          ORDER BY am.created_at ASC, am.user_id ASC`,
       );
@@ -1462,8 +2014,8 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
       if (body.userId === actor.id) {
         throw conflict("برای امنیت، تغییر نقش یا عضویت خودتان را ادمین دیگری انجام می‌دهد؛ اینجا ممکن نیست.");
       }
-      const userResult = await db.query<{ id: string; name: string | null; phone: string | null }>(
-        `SELECT id, name, phone FROM users WHERE id = $1`,
+      const userResult = await db.query<{ id: string; name: string | null; phone: string | null; email: string | null }>(
+        `SELECT id, name, phone, email FROM users WHERE id = $1 AND deleted_at IS NULL`,
         [body.userId],
       );
       const user = userResult.rows[0];
@@ -1503,7 +2055,7 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
         diff: { role: body.role, adminReason: request.adminReason },
         ip: clientIp(request.headers, request.ip),
       });
-      return reply.code(201).send(toTeamMember({ ...row, name: user.name, phone: user.phone }));
+      return reply.code(201).send(toTeamMember({ ...row, name: user.name, phone: user.phone, email: user.email }));
     },
   );
 
@@ -1674,7 +2226,7 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
           entity: entry.entity,
           entityId: entry.entity_id,
           actorName: entry.actor_name,
-          actorPhone: maskPhone(entry.actor_phone),
+          actorPhone: entry.actor_phone,
           createdAt: toIso(entry.created_at),
         })),
       });

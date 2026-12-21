@@ -536,3 +536,193 @@ describe("تکه‌بندی دوباره مواد قدیمی از پنل ادم�
     await app.close();
   });
 });
+
+describe("مدیریت کامل کاربران از پنل ادمین", () => {
+  it("فهرست کاربران شماره و ایمیل را کامل برمی‌گرداند", async () => {
+    const db = fakeDb(
+      usersHandler,
+      adminHandler("owner"),
+      (sql) =>
+        sql.includes("SELECT * FROM users")
+          ? { rows: [userRow({ email: "sara@example.com" })] }
+          : undefined,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({ method: "GET", url: "/v1/admin/users?limit=20", headers: bearer(app) });
+    expect(response.statusCode, response.body).toBe(200);
+    const body = response.json() as { items: Array<{ phone: string; email: string }> };
+    expect(body.items[0]?.phone).toBe("09999000001");
+    expect(body.items[0]?.email).toBe("sara@example.com");
+    await app.close();
+  });
+
+  it("owner نام و شماره کاربر را ویرایش می‌کند و audit ثبت می‌شود", async () => {
+    const updated = userRow({ id: TARGET_USER_ID, name: "نام تازه", phone: "09120000000", birth_date_text: null });
+    const db = fakeDb(
+      (sql) =>
+        sql.includes("SELECT *, birth_date::text AS birth_date_text")
+          ? { rows: [userRow({ id: TARGET_USER_ID, birth_date_text: null })] }
+          : undefined,
+      usersHandler,
+      adminHandler("owner"),
+      (sql) => (sql.includes("UPDATE users SET") ? { rows: [updated] } : undefined),
+      auditHandler,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "PATCH",
+      url: `/v1/admin/users/${TARGET_USER_ID}`,
+      headers: { ...bearer(app), "x-admin-reason": "اصلاح مشخصات کاربر" },
+      payload: { name: "نام تازه", phone: "09120000000", reason: "کاربر شماره‌اش را عوض کرده بود" },
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as { name: string; phone: string };
+    expect(body.name).toBe("نام تازه");
+    expect(body.phone).toBe("09120000000");
+    const audit = db.queries.find((query) => query.sql.includes("INSERT INTO audit_logs"));
+    expect(audit?.params[1]).toBe("admin.user.update");
+    await app.close();
+  });
+
+  it("support بدون مجوز نقش، نقش کاربر را عوض نمی‌کند", async () => {
+    const db = fakeDb(
+      (sql) =>
+        sql.includes("SELECT *, birth_date::text AS birth_date_text")
+          ? { rows: [userRow({ id: TARGET_USER_ID, birth_date_text: null })] }
+          : undefined,
+      usersHandler,
+      adminHandler("support"),
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "PATCH",
+      url: `/v1/admin/users/${TARGET_USER_ID}`,
+      headers: { ...bearer(app), "x-admin-reason": "تلاش تغییر نقش" },
+      payload: { role: "teacher", reason: "درخواست کاربر بوده است" },
+    });
+    expect(response.statusCode).toBe(403);
+    await app.close();
+  });
+
+  it("حذف نرم، نشست‌ها را می‌بندد و audit ثبت می‌شود", async () => {
+    const db = fakeDb(
+      usersHandler,
+      adminHandler("owner"),
+      (sql) => (sql.includes("UPDATE users SET deleted_at") ? { rows: [{ id: TARGET_USER_ID }] } : undefined),
+      (sql) => (sql.includes("UPDATE sessions SET revoked_at") ? { rows: [], rowCount: 2 } : undefined),
+      auditHandler,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "DELETE",
+      url: `/v1/admin/users/${TARGET_USER_ID}`,
+      headers: { ...bearer(app), "x-admin-reason": "حذف به درخواست کاربر" },
+      payload: { reason: "کاربر می‌خواست حسابش حذف شود" },
+    });
+    expect(response.statusCode).toBe(204);
+    const audit = db.queries.find((query) => query.sql.includes("INSERT INTO audit_logs"));
+    expect(audit?.params[1]).toBe("admin.user.delete");
+    expect(db.queries.some((query) => query.sql.includes("UPDATE sessions SET revoked_at"))).toBe(true);
+    await app.close();
+  });
+
+  it("ادمین نمی‌تواند حساب خودش را حذف کند", async () => {
+    const db = fakeDb(usersHandler, adminHandler("owner"));
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "DELETE",
+      url: `/v1/admin/users/${USER_ID}`,
+      headers: { ...bearer(app), "x-admin-reason": "تلاش حذف خودم" },
+      payload: { reason: "اشتباه در انتخاب کاربر" },
+    });
+    expect(response.statusCode).toBe(409);
+    await app.close();
+  });
+
+  it("بازگردانی حساب حذف‌شده انجام می‌شود", async () => {
+    const db = fakeDb(
+      usersHandler,
+      adminHandler("owner"),
+      (sql) => (sql.includes("UPDATE users SET deleted_at = NULL") ? { rows: [{ id: TARGET_USER_ID }] } : undefined),
+      auditHandler,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "POST",
+      url: `/v1/admin/users/${TARGET_USER_ID}/restore`,
+      headers: { ...bearer(app), "x-admin-reason": "بازگردانی حساب کاربر" },
+      payload: { reason: "حذف اشتباهی بود" },
+    });
+    expect(response.statusCode).toBe(204);
+    const audit = db.queries.find((query) => query.sql.includes("INSERT INTO audit_logs"));
+    expect(audit?.params[1]).toBe("admin.user.restore");
+    await app.close();
+  });
+
+  it("ابطال نشست‌ها تعداد بسته‌شده را برمی‌گرداند", async () => {
+    const db = fakeDb(
+      usersHandler,
+      adminHandler("owner"),
+      (sql) => (sql.includes("SELECT id FROM users WHERE id = $1") ? { rows: [{ id: TARGET_USER_ID }] } : undefined),
+      (sql) => (sql.includes("UPDATE sessions SET revoked_at") ? { rows: [], rowCount: 3 } : undefined),
+      auditHandler,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "POST",
+      url: `/v1/admin/users/${TARGET_USER_ID}/revoke-sessions`,
+      headers: { ...bearer(app), "x-admin-reason": "کاربر دستگاه گم کرده" },
+      payload: { reason: "احتمال دسترسی غیرمجاز" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ revoked: 3 });
+    const audit = db.queries.find((query) => query.sql.includes("INSERT INTO audit_logs"));
+    expect(audit?.params[1]).toBe("admin.user.revoke_sessions");
+    await app.close();
+  });
+
+  it("فهرست درخواست‌های نقش با جست‌وجو و شمارش وضعیت‌ها برمی‌گردد", async () => {
+    const roleRequest = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      user_id: TARGET_USER_ID,
+      role: "teacher",
+      note: "معلم مدرسه هستم",
+      status: "pending",
+      review_note: null,
+      created_at: "2026-01-02T00:00:00.000Z",
+      reviewed_at: null,
+      user_name: "سارا",
+      user_phone: "09999000001",
+      user_email: "sara@example.com",
+      user_role: "student",
+      reviewer_name: null,
+    };
+    const db = fakeDb(
+      usersHandler,
+      adminHandler("owner"),
+      (sql) => (sql.includes("FROM role_requests r") ? { rows: [roleRequest] } : undefined),
+      (sql) =>
+        sql.includes("GROUP BY status")
+          ? { rows: [{ status: "pending", total: 2 }, { status: "approved", total: 1 }] }
+          : undefined,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/admin/role-requests?status=pending&q=سارا",
+      headers: bearer(app),
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as {
+      items: Array<{ userPhone: string; userEmail: string; userRole: string }>;
+      counts: { pending: number; approved: number; rejected: number };
+    };
+    expect(body.items[0]?.userPhone).toBe("09999000001");
+    expect(body.items[0]?.userEmail).toBe("sara@example.com");
+    expect(body.items[0]?.userRole).toBe("student");
+    expect(body.counts).toEqual({ pending: 2, approved: 1, rejected: 0 });
+    const listQuery = db.queries.find((query) => query.sql.includes("FROM role_requests r"));
+    expect(listQuery?.params).toEqual(["pending", "سارا"]);
+    await app.close();
+  });
+});
