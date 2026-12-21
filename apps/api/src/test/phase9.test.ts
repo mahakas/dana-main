@@ -516,9 +516,22 @@ describe("content admin routes, RBAC and four-eyes archive", () => {
     const contentDb = fakeDb(
       authHandler("content"),
       (sql) =>
-        sql.includes("FROM official_exams e")
-          ? { rows: [{ ...baseExam, archive_reason: null, deleted_at: null, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" }] }
-          : undefined,
+        sql.includes("count(*)::int AS all") && sql.includes("FROM official_exams")
+          ? { rows: [{ all: 1, active: 1, inactive: 0, archived: 0, questions: 2 }] }
+          : sql.includes("FROM official_exams e")
+            ? {
+                rows: [
+                  {
+                    ...baseExam,
+                    archive_reason: null,
+                    deleted_at: null,
+                    created_at: "2026-01-01T00:00:00Z",
+                    updated_at: "2026-01-01T00:00:00Z",
+                    filtered_total: 1,
+                  },
+                ],
+              }
+            : undefined,
     );
     const contentApp = await makeTestApp({ db: contentDb });
     try {
@@ -529,8 +542,37 @@ describe("content admin routes, RBAC and four-eyes archive", () => {
       });
       expect(ok.statusCode).toBe(200);
       expect(ok.json().items[0]).toMatchObject({ slug: "sample-exam", questionCount: 2 });
+      expect(ok.json().total).toBe(1);
+      expect(ok.json().counts).toMatchObject({ all: 1, active: 1, questions: 2 });
     } finally {
       await contentApp.close();
+    }
+  });
+
+  it("filters content exams on the server with search, status and paging", async () => {
+    const db = fakeDb(
+      authHandler("content"),
+      (sql) =>
+        sql.includes("count(*)::int AS all") && sql.includes("FROM official_exams")
+          ? { rows: [{ all: 3, active: 1, inactive: 1, archived: 1, questions: 7 }] }
+          : sql.includes("FROM official_exams e")
+            ? { rows: [{ ...baseExam, filtered_total: 1 }] }
+            : undefined,
+    );
+    const app = await makeTestApp({ db });
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/v1/admin/content/exams?q=%D9%86%D9%85%D9%88%D9%86%D9%87&status=archived&limit=10&offset=20",
+        headers: bearer(app),
+      });
+      expect(response.statusCode).toBe(200);
+      const listQuery = db.queries.find((query) => query.sql.includes("FROM official_exams e"));
+      expect(listQuery?.sql).toContain("deleted_at IS NOT NULL");
+      expect(listQuery?.sql).toContain("ILIKE");
+      expect(listQuery?.params).toEqual(["%نمونه%", 10, 20]);
+    } finally {
+      await app.close();
     }
   });
 

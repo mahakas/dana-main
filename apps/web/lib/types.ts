@@ -434,11 +434,13 @@ export interface FeatureFlag {
   enabled: boolean;
   rollout?: Record<string, unknown>;
   updatedBy: string | null;
+  updatedByName?: string | null;
   updatedAt: string;
 }
 
 export interface AdminSetting {
   key: string;
+  group: string;
   labelFa: string;
   descriptionFa: string;
   labelEn: string;
@@ -463,6 +465,9 @@ export interface AdminPlan {
   active: boolean;
   features: string[];
   limits: Record<string, unknown>;
+  activeSubscribers: number;
+  totalSubscribers: number;
+  mrrRial: number;
 }
 
 export type RefundStatus = "requested" | "approved" | "sent" | "done" | "failed" | "rejected";
@@ -478,6 +483,23 @@ export interface Refund {
   approvedBy: string | null;
   createdAt: string;
   updatedAt: string | null;
+}
+
+export interface AdminRefund extends Refund {
+  payment: {
+    id: string;
+    amountRial: number;
+    status: PaymentStatus;
+    gateway: Gateway;
+    refId: string | null;
+    authority: string | null;
+    cardPan: string | null;
+    orderId: string;
+  };
+  userPhone: string | null;
+  userEmail: string | null;
+  requestedByName: string | null;
+  approvedByName: string | null;
 }
 
 export interface AdminTeamMember {
@@ -508,6 +530,8 @@ export interface AdminOrder extends Order {
   } | null;
 }
 
+export type CouponStatus = "active" | "inactive" | "expired" | "exhausted";
+
 export interface Coupon {
   id: string;
   code: string;
@@ -516,6 +540,10 @@ export interface Coupon {
   used: number;
   expiresAt: string | null;
   active: boolean;
+  status: CouponStatus;
+  remainingUses: number | null;
+  discountRial: number;
+  paidOrders: number;
 }
 
 export interface Paged<T> {
@@ -977,7 +1005,14 @@ export interface ContentExamQuestion {
 export interface ContentExamDetail {
   exam: ContentExam;
   questions: ContentExamQuestion[];
-  versions: Array<{ version: number; reason: string | null; created_by: string | null; created_at: string; snapshot?: unknown }>;
+  versions: Array<{
+    version: number;
+    reason: string | null;
+    created_by: string | null;
+    created_by_name?: string | null;
+    created_at: string;
+    snapshot?: unknown;
+  }>;
 }
 
 export interface ContentImportPreview {
@@ -1018,6 +1053,21 @@ export interface ContentArchiveRequest {
   created_at: string;
   slug: string;
   name_fa: string;
+  requested_by_name?: string | null;
+  requested_by_phone?: string | null;
+  decided_by_name?: string | null;
+}
+
+export interface ContentExamListResponse {
+  items: ContentExam[];
+  total: number;
+  counts: { all: number; active: number; inactive: number; archived: number; questions: number };
+}
+
+export interface ContentArchiveRequestListResponse {
+  items: ContentArchiveRequest[];
+  total: number;
+  counts: { all: number; pending: number; executed: number; rejected: number };
 }
 
 export interface OpsHealth {

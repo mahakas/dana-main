@@ -190,10 +190,85 @@ const RefundCreateSchema = z.object({
 
 const RefundsQuerySchema = ListQuerySchema.extend({
   status: z.enum(["requested", "approved", "sent", "done", "failed", "rejected"]).optional(),
+  q: z.string().trim().max(200).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+});
+
+/** بازپرداخت + پرداخت و سفارش و کاربر + درخواست‌کننده/تأییدکننده؛ فهرست و خلاصه از همین می‌خوانند. */
+const ADMIN_REFUND_FROM = `FROM refunds r
+  JOIN payments p ON p.id = r.payment_id
+  JOIN orders o ON o.id = p.order_id
+  JOIN users u ON u.id = o.user_id
+  LEFT JOIN users req ON req.id = r.requested_by
+  LEFT JOIN users appr ON appr.id = r.approved_by`;
+
+interface RefundFilterInput {
+  status?: string;
+  q?: string;
+  from?: Date;
+  to?: Date;
+}
+
+function buildRefundFilters(query: RefundFilterInput): { where: string; params: unknown[] } {
+  const params: unknown[] = [];
+  const clauses: string[] = [];
+  const push = (value: unknown, build: (index: number) => string) => {
+    params.push(value);
+    clauses.push(build(params.length));
+  };
+  if (query.status) push(query.status, (i) => `r.status = $${i}`);
+  if (query.q) {
+    push(
+      query.q,
+      (i) => `(r.id::text ILIKE '%' || $${i} || '%'
+               OR r.payment_id::text ILIKE '%' || $${i} || '%'
+               OR r.reason ILIKE '%' || $${i} || '%'
+               OR r.gateway_ref ILIKE '%' || $${i} || '%'
+               OR u.phone ILIKE '%' || $${i} || '%'
+               OR u.email ILIKE '%' || $${i} || '%'
+               OR p.ref_id ILIKE '%' || $${i} || '%'
+               OR o.id::text ILIKE '%' || $${i} || '%')`,
+    );
+  }
+  if (query.from) push(query.from, (i) => `r.created_at >= $${i}`);
+  if (query.to) push(query.to, (i) => `r.created_at < $${i}`);
+  return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", params };
+}
+
+const PlanCodeSchema = z
+  .string()
+  .trim()
+  .min(2, "کد پلن حداقل ۲ نویسه است")
+  .max(40, "کد پلن حداکثر ۴۰ نویسه است")
+  .regex(/^[a-z0-9][a-z0-9_-]*$/, "کد پلن فقط حروف کوچک لاتین، عدد، خط تیره و زیرخط");
+
+const PlanIntervalSchema = z.enum(["month", "year"], { message: "دورهٔ پلن باید ماهانه یا سالانه باشد" });
+
+const PlanLimitsShape = {
+  titleFa: z.string().trim().min(1, "عنوان نباید خالی باشد").max(80).optional(),
+  features: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
+  chatPerDay: z.number().int().min(0).max(1_000_000).optional(),
+  quizzesPerDay: z.number().int().min(0).max(1_000_000).optional(),
+  mockExamsPerMonth: z.number().int().min(0).max(1_000_000).optional(),
+};
+
+const PlanCreateSchema = z.object({
+  code: PlanCodeSchema,
+  interval: PlanIntervalSchema,
+  priceRial: z
+    .number({ message: "قیمت باید عدد صحیح باشد" })
+    .int("قیمت باید عدد صحیح باشد")
+    .min(0, "قیمت نمی‌تواند منفی باشد")
+    .max(Number.MAX_SAFE_INTEGER, "قیمت بیش از حد بزرگ است"),
+  active: z.boolean().optional(),
+  ...PlanLimitsShape,
 });
 
 const PlanPatchSchema = z
   .object({
+    code: PlanCodeSchema.optional(),
+    interval: PlanIntervalSchema.optional(),
     priceRial: z
       .number({ message: "قیمت باید عدد صحیح باشد" })
       .int("قیمت باید عدد صحیح باشد")
@@ -201,11 +276,7 @@ const PlanPatchSchema = z
       .max(Number.MAX_SAFE_INTEGER, "قیمت بیش از حد بزرگ است")
       .optional(),
     active: z.boolean().optional(),
-    titleFa: z.string().trim().min(1, "عنوان نباید خالی باشد").max(80).optional(),
-    features: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
-    chatPerDay: z.number().int().min(0).max(1_000_000).optional(),
-    quizzesPerDay: z.number().int().min(0).max(1_000_000).optional(),
-    mockExamsPerMonth: z.number().int().min(0).max(1_000_000).optional(),
+    ...PlanLimitsShape,
   })
   .refine((value) => Object.values(value).some((item) => item !== undefined), {
     message: "حداقل یکی از فیلدهای پلن لازم است",
@@ -288,6 +359,14 @@ const CouponPatchSchema = z
     message: "حداقل یکی از فیلدهای کد تخفیف لازم است",
   });
 
+const CouponStatusSchema = z.enum(["active", "inactive", "expired", "exhausted"]);
+
+const CouponsQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  status: CouponStatusSchema.optional(),
+  sort: z.enum(["newest", "uses", "expires"]).default("newest"),
+});
+
 const TeamUpsertSchema = z.object({
   userId: z.string().uuid("شناسه کاربر معتبر نیست"),
   role: AdminRoleSchema,
@@ -302,11 +381,29 @@ const SettingPatchSchema = z.object({
 const FlagPatchSchema = z
   .object({
     enabled: z.boolean().optional(),
-    rollout: z.record(z.unknown()).optional(),
+    description: z.string().trim().max(200, "توضیح حداکثر ۲۰۰ نویسه است").optional(),
+    rollout: z
+      .record(z.unknown())
+      .refine(
+        (value) =>
+          value.percent === undefined ||
+          (typeof value.percent === "number" && value.percent >= 0 && value.percent <= 100),
+        "درصد rollout باید بین ۰ تا ۱۰۰ باشد",
+      )
+      .refine(
+        (value) =>
+          value.plans === undefined ||
+          (Array.isArray(value.plans) && value.plans.every((item) => typeof item === "string")),
+        "پلن‌های rollout باید فهرستی از کدها باشند",
+      )
+      .optional(),
   })
-  .refine((value) => value.enabled !== undefined || value.rollout !== undefined, {
-    message: "حداقل یکی از enabled یا rollout لازم است",
-  });
+  .refine(
+    (value) => value.enabled !== undefined || value.rollout !== undefined || value.description !== undefined,
+    {
+      message: "حداقل یکی از enabled، rollout یا description لازم است",
+    },
+  );
 
 interface FlagRow {
   key: string;
@@ -314,6 +411,7 @@ interface FlagRow {
   enabled: boolean;
   rollout: unknown;
   updated_by: string | null;
+  updated_by_name?: string | null;
   updated_at: string | Date;
 }
 
@@ -336,6 +434,7 @@ function toFlag(row: FlagRow): {
   enabled: boolean;
   rollout: unknown;
   updatedBy: string | null;
+  updatedByName: string | null;
   updatedAt: string | null;
 } {
   return {
@@ -344,6 +443,7 @@ function toFlag(row: FlagRow): {
     enabled: row.enabled,
     rollout: row.rollout,
     updatedBy: row.updated_by,
+    updatedByName: row.updated_by_name ?? null,
     updatedAt: toIso(row.updated_at),
   };
 }
@@ -376,6 +476,40 @@ function toRefund(row: RefundRow) {
   };
 }
 
+interface AdminRefundRow extends RefundRow {
+  payment_amount_rial: string | number;
+  payment_status: string;
+  payment_provider: string;
+  payment_ref_id: string | null;
+  payment_authority: string | null;
+  payment_card_pan: string | null;
+  order_id: string;
+  user_phone: string | null;
+  user_email: string | null;
+  requested_by_name: string | null;
+  approved_by_name: string | null;
+}
+
+function toAdminRefund(row: AdminRefundRow) {
+  return {
+    ...toRefund(row),
+    payment: {
+      id: row.payment_id,
+      amountRial: Number(toBigInt(row.payment_amount_rial)),
+      status: row.payment_status,
+      gateway: row.payment_provider,
+      refId: row.payment_ref_id ?? null,
+      authority: row.payment_authority ?? null,
+      cardPan: row.payment_card_pan ?? null,
+      orderId: row.order_id,
+    },
+    userPhone: row.user_phone ?? null,
+    userEmail: row.user_email ?? null,
+    requestedByName: row.requested_by_name ?? null,
+    approvedByName: row.approved_by_name ?? null,
+  };
+}
+
 interface CouponRow {
   id: string;
   code: string;
@@ -384,6 +518,19 @@ interface CouponRow {
   used: number;
   expires_at: string | Date | null;
   active: boolean;
+  status?: string | null;
+  discount_rial?: string | number | null;
+  paid_orders?: number | string | null;
+}
+
+type CouponStatus = "active" | "inactive" | "expired" | "exhausted";
+
+/** وضعیت مؤثر کد: تمام‌شده و منقضی مهم‌ترند، بعد غیرفعال‌شدن دستی. */
+function couponStatus(row: CouponRow): CouponStatus {
+  if (row.max_uses !== null && row.used >= row.max_uses) return "exhausted";
+  if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) return "expired";
+  if (!row.active) return "inactive";
+  return "active";
 }
 
 function toCoupon(row: CouponRow) {
@@ -395,8 +542,30 @@ function toCoupon(row: CouponRow) {
     used: row.used,
     expiresAt: toIso(row.expires_at),
     active: row.active,
+    status: row.status === "active" || row.status === "inactive" || row.status === "expired" || row.status === "exhausted"
+      ? row.status
+      : couponStatus(row),
+    remainingUses: row.max_uses === null ? null : Math.max(row.max_uses - row.used, 0),
+    discountRial: Number(toBigInt(row.discount_rial)),
+    paidOrders: Number(row.paid_orders ?? 0),
   };
 }
+
+/** پایهٔ فهرست کوپن‌ها: وضعیت مؤثر + مجموع تخفیف داده‌شده روی سفارش‌های پرداخت‌شده. */
+const COUPON_BASE_SQL = `WITH base AS (
+  SELECT c.*,
+         coalesce(sum(o.discount_rial) FILTER (WHERE o.status IN ('paid', 'fulfilled')), 0)::bigint AS discount_rial,
+         count(o.id) FILTER (WHERE o.status IN ('paid', 'fulfilled'))::int AS paid_orders,
+         CASE
+           WHEN c.max_uses IS NOT NULL AND c.used >= c.max_uses THEN 'exhausted'
+           WHEN c.expires_at IS NOT NULL AND c.expires_at <= now() THEN 'expired'
+           WHEN NOT c.active THEN 'inactive'
+           ELSE 'active'
+         END AS status
+    FROM coupons c
+    LEFT JOIN orders o ON o.coupon_id = c.id
+   GROUP BY c.id
+)`;
 
 function asRecord(value: unknown): Record<string, unknown> {
   if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -415,8 +584,15 @@ function asRecord(value: unknown): Record<string, unknown> {
   return {};
 }
 
+/** پلن به‌همراه شمارش مشترکین و درآمد ماهانهٔ تکرارشونده که در فهرست ادمین محاسبه می‌شود. */
+interface AdminPlanRow extends PlanRow {
+  active_subscribers?: number | string | null;
+  total_subscribers?: number | string | null;
+  mrr_rial?: string | number | null;
+}
+
 /** شکل پلن در پنل ادمین؛ شامل limits و وضعیت فعال که در پاسخ عمومی نیست. */
-function toAdminPlan(row: PlanRow) {
+function toAdminPlan(row: AdminPlanRow) {
   const plan = toPlan(row);
   return {
     id: plan.id,
@@ -428,7 +604,30 @@ function toAdminPlan(row: PlanRow) {
     active: row.active ?? true,
     features: plan.features,
     limits: asRecord(row.limits),
+    activeSubscribers: Number(row.active_subscribers ?? 0),
+    totalSubscribers: Number(row.total_subscribers ?? 0),
+    mrrRial: Number(toBigInt(row.mrr_rial)),
   };
+}
+
+/** فیلدهای قابل ویرایش پلن را در limits نگه می‌داریم؛ پایه برای create خالی و برای patch کپی مقدار قبلی است. */
+function planLimitsInput(
+  body: {
+    titleFa?: string;
+    features?: string[];
+    chatPerDay?: number;
+    quizzesPerDay?: number;
+    mockExamsPerMonth?: number;
+  },
+  base: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const limits = { ...base };
+  if (body.titleFa !== undefined) limits.titleFa = body.titleFa;
+  if (body.features !== undefined) limits.features = body.features;
+  if (body.chatPerDay !== undefined) limits.chatPerDay = body.chatPerDay;
+  if (body.quizzesPerDay !== undefined) limits.quizzesPerDay = body.quizzesPerDay;
+  if (body.mockExamsPerMonth !== undefined) limits.mockExamsPerMonth = body.mockExamsPerMonth;
+  return limits;
 }
 
 interface TeamRow {
@@ -1395,9 +1594,48 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
   app.get(
     "/v1/admin/coupons",
     { preHandler: [app.authenticate, app.requireAdmin("coupons.read")] },
-    async (_request, reply) => {
-      const result = await db.query<CouponRow>(`SELECT * FROM coupons ORDER BY created_at DESC LIMIT 100`);
-      return reply.send(result.rows.map(toCoupon));
+    async (request, reply) => {
+      const query = parseInput(CouponsQuerySchema, request.query);
+      const listResult = await db.query<CouponRow>(
+        `${COUPON_BASE_SQL}
+         SELECT * FROM base
+          WHERE ($1::text IS NULL OR code ILIKE '%' || $1 || '%')
+            AND ($2::text IS NULL OR status = $2)
+          ORDER BY CASE WHEN $3 = 'uses' THEN used END DESC NULLS LAST,
+                   CASE WHEN $3 = 'expires' THEN expires_at END ASC NULLS LAST,
+                   created_at DESC
+          LIMIT 200`,
+        [query.q ?? null, query.status ?? null, query.sort],
+      );
+      const summaryResult = await db.query<Record<string, number | string>>(
+        `${COUPON_BASE_SQL}
+         SELECT count(*)::int AS total_count,
+                count(*) FILTER (WHERE status = 'active')::int AS active_count,
+                count(*) FILTER (WHERE status = 'inactive')::int AS inactive_count,
+                count(*) FILTER (WHERE status = 'expired')::int AS expired_count,
+                count(*) FILTER (WHERE status = 'exhausted')::int AS exhausted_count,
+                coalesce(sum(used), 0)::int AS total_uses,
+                coalesce(sum(discount_rial), 0)::bigint AS discount_total_rial
+           FROM base
+          WHERE ($1::text IS NULL OR code ILIKE '%' || $1 || '%')`,
+        [query.q ?? null],
+      );
+      const summaryRow = summaryResult.rows[0] ?? {};
+      const num = (key: string): number => Number(summaryRow[key] ?? 0);
+      return reply.send({
+        items: listResult.rows.map(toCoupon),
+        summary: {
+          totalCount: num("total_count"),
+          totalUses: num("total_uses"),
+          discountTotalRial: num("discount_total_rial"),
+          statusCounts: {
+            active: num("active_count"),
+            inactive: num("inactive_count"),
+            expired: num("expired_count"),
+            exhausted: num("exhausted_count"),
+          },
+        },
+      });
     },
   );
 
@@ -1423,7 +1661,13 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
         action: "admin.coupon.create",
         entity: "coupon",
         entityId: row.id,
-        diff: { code: row.code, percent: row.percent, adminReason: request.adminReason },
+        diff: {
+          code: row.code,
+          percent: row.percent,
+          maxUses: row.max_uses,
+          expiresAt: toIso(row.expires_at),
+          adminReason: request.adminReason,
+        },
         ip: clientIp(request.headers, request.ip),
       });
       return reply.code(201).send(toCoupon(row));
@@ -1440,6 +1684,9 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
       const beforeResult = await db.query<CouponRow>(`SELECT * FROM coupons WHERE id = $1`, [id]);
       const before = beforeResult.rows[0];
       if (!before) throw notFound("کد تخفیف پیدا نشد.");
+      if (body.maxUses !== undefined && body.maxUses !== null && body.maxUses < before.used) {
+        throw conflict("سقف استفاده نمی‌تواند کمتر از تعداد مصرف‌شده باشد.");
+      }
       const updated = await db.query<CouponRow>(
         `UPDATE coupons SET
            percent = COALESCE($2, percent),
@@ -1465,9 +1712,18 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
         entity: "coupon",
         entityId: id,
         diff: {
-          before: { percent: before.percent, active: before.active },
-          percent: body.percent ?? null,
-          active: body.active ?? null,
+          before: {
+            percent: before.percent,
+            maxUses: before.max_uses,
+            expiresAt: toIso(before.expires_at),
+            active: before.active,
+          },
+          after: {
+            percent: body.percent ?? null,
+            maxUses: body.maxUses !== undefined ? body.maxUses : undefined,
+            expiresAt: body.expiresAt !== undefined ? body.expiresAt : undefined,
+            active: body.active ?? null,
+          },
           adminReason: request.adminReason,
         },
         ip: clientIp(request.headers, request.ip),
@@ -1477,7 +1733,12 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
   );
 
   app.get("/v1/admin/flags", { preHandler: [app.authenticate, app.requireAdmin("flags.read")] }, async (_request, reply) => {
-    const result = await db.query<FlagRow>(`SELECT * FROM feature_flags ORDER BY key ASC`);
+    const result = await db.query<FlagRow>(
+      `SELECT f.*, u.name AS updated_by_name
+         FROM feature_flags f
+         LEFT JOIN users u ON u.id = f.updated_by
+        ORDER BY f.key ASC`,
+    );
     return reply.send(result.rows.map(toFlag));
   });
 
@@ -1486,7 +1747,13 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
     { preHandler: [app.authenticate, app.requireAdmin("flags.read")] },
     async (request, reply) => {
       const { key } = parseInput(KeyParamsSchema, request.params);
-      const result = await db.query<FlagRow>(`SELECT * FROM feature_flags WHERE key = $1`, [key]);
+      const result = await db.query<FlagRow>(
+        `SELECT f.*, u.name AS updated_by_name
+           FROM feature_flags f
+           LEFT JOIN users u ON u.id = f.updated_by
+          WHERE f.key = $1`,
+        [key],
+      );
       const row = result.rows[0];
       if (!row) throw notFound("flag پیدا نشد.");
       return reply.send(toFlag(row));
@@ -1500,16 +1767,25 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
       const { key } = parseInput(KeyParamsSchema, request.params);
       const body = parseInput(FlagPatchSchema, request.body);
       const actor = currentUser(request);
+      const beforeResult = await db.query<FlagRow>(`SELECT * FROM feature_flags WHERE key = $1`, [key]);
+      const before = beforeResult.rows[0] ?? null;
       const result = await db.query<FlagRow>(
         `INSERT INTO feature_flags (key, description, enabled, rollout, updated_by, updated_at)
-         VALUES ($1, '', COALESCE($2, false), COALESCE($3::jsonb, '{}'::jsonb), $4, now())
+         VALUES ($1, COALESCE($2, ''), COALESCE($3, false), COALESCE($4::jsonb, '{}'::jsonb), $5, now())
          ON CONFLICT (key) DO UPDATE SET
-           enabled = COALESCE($2, feature_flags.enabled),
-           rollout = COALESCE($3::jsonb, feature_flags.rollout),
-           updated_by = $4,
+           description = COALESCE($2, feature_flags.description),
+           enabled = COALESCE($3, feature_flags.enabled),
+           rollout = COALESCE($4::jsonb, feature_flags.rollout),
+           updated_by = $5,
            updated_at = now()
          RETURNING *`,
-        [key, body.enabled ?? null, body.rollout !== undefined ? JSON.stringify(body.rollout) : null, actor.id],
+        [
+          key,
+          body.description ?? null,
+          body.enabled ?? null,
+          body.rollout !== undefined ? JSON.stringify(body.rollout) : null,
+          actor.id,
+        ],
       );
       const row = result.rows[0];
       if (!row) throw problem({ status: 500, title: "خطای سرور", detail: "به‌روزرسانی flag ناموفق بود." });
@@ -1518,7 +1794,21 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
         action: "admin.flag.update",
         entity: "feature_flag",
         entityId: key,
-        diff: { enabled: body.enabled, rollout: body.rollout, adminReason: request.adminReason },
+        diff: {
+          before: before
+            ? {
+                description: before.description,
+                enabled: before.enabled,
+                rollout: before.rollout,
+              }
+            : null,
+          after: {
+            description: body.description ?? null,
+            enabled: body.enabled ?? null,
+            rollout: body.rollout ?? null,
+          },
+          adminReason: request.adminReason,
+        },
         ip: clientIp(request.headers, request.ip),
       });
       return reply.send(toFlag(row));
@@ -1533,6 +1823,7 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
       return reply.send(
         items.map((item) => ({
           key: item.key,
+          group: item.group,
           labelFa: item.labelFa,
           descriptionFa: item.descriptionFa,
           labelEn: item.labelEn,
@@ -1567,6 +1858,19 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
         });
       }
       const actor = currentUser(request);
+      // مقدار قبلی برای diff در audit؛ اگر خواندن ممکن نباشد پیش‌فرض رجیستری ثبت می‌شود.
+      let beforeValue: boolean | number | string = definition.defaultValue;
+      try {
+        const beforeRow = await db.query<{ value: unknown }>(
+          `SELECT value FROM app_settings WHERE key = $1`,
+          [key],
+        );
+        if (isValidSettingValue(definition, beforeRow.rows[0]?.value)) {
+          beforeValue = beforeRow.rows[0]?.value as boolean | number | string;
+        }
+      } catch {
+        beforeValue = definition.defaultValue;
+      }
       const result = await db.query<{
         key: string;
         value: unknown;
@@ -1589,11 +1893,12 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
         action: "admin.settings.update",
         entity: "app_setting",
         entityId: key,
-        diff: { value: body.value, adminReason: request.adminReason },
+        diff: { before: beforeValue, after: body.value, adminReason: request.adminReason },
         ip: clientIp(request.headers, request.ip),
       });
       return reply.send({
         key: row.key,
+        group: definition.group,
         labelFa: definition.labelFa,
         descriptionFa: definition.descriptionFa,
         labelEn: definition.labelEn,
@@ -1775,18 +2080,63 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
     async (request, reply) => {
       const query = parseInput(RefundsQuerySchema, request.query);
       const cursor = decodeCursor(query.cursor);
-      const result = await db.query<RefundRow>(
-        `SELECT * FROM refunds
-         WHERE ($1::text IS NULL OR status = $1)
-           AND ($2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $3::uuid))
-         ORDER BY created_at DESC, id DESC
-         LIMIT $4`,
-        [query.status ?? null, cursor?.createdAt ?? null, cursor?.id ?? null, query.limit],
+      const filters = buildRefundFilters(query);
+      const cursorIndex = filters.params.length + 1;
+
+      const result = await db.query<AdminRefundRow>(
+        `SELECT r.*,
+                p.amount_rial AS payment_amount_rial, p.status::text AS payment_status,
+                p.provider::text AS payment_provider, p.ref_id AS payment_ref_id,
+                p.authority AS payment_authority, p.card_pan AS payment_card_pan,
+                o.id AS order_id, u.phone AS user_phone, u.email AS user_email,
+                req.name AS requested_by_name, appr.name AS approved_by_name
+         ${ADMIN_REFUND_FROM}
+         ${filters.where}
+         ${filters.where ? "AND" : "WHERE"} ($${cursorIndex}::timestamptz IS NULL
+               OR (r.created_at, r.id) < ($${cursorIndex}::timestamptz, $${cursorIndex + 1}::uuid))
+         ORDER BY r.created_at DESC, r.id DESC
+         LIMIT $${cursorIndex + 2}`,
+        [...filters.params, cursor?.createdAt ?? null, cursor?.id ?? null, query.limit],
       );
+
+      const summaryResult = await db.query<Record<string, number | string>>(
+        `SELECT count(*)::int AS total_count,
+                count(*) FILTER (WHERE r.status = 'requested')::int AS requested_count,
+                coalesce(sum(r.amount_rial) FILTER (WHERE r.status = 'requested'), 0)::bigint AS requested_amount,
+                count(*) FILTER (WHERE r.status = 'done')::int AS done_count,
+                coalesce(sum(r.amount_rial) FILTER (WHERE r.status = 'done'), 0)::bigint AS done_amount,
+                count(*) FILTER (WHERE r.status = 'failed')::int AS failed_count,
+                count(*) FILTER (WHERE r.status = 'rejected')::int AS rejected_count,
+                count(*) FILTER (WHERE r.status = 'approved')::int AS approved_count,
+                count(*) FILTER (WHERE r.status = 'sent')::int AS sent_count
+           ${ADMIN_REFUND_FROM}
+           ${filters.where}`,
+        filters.params,
+      );
+      const summaryRow = summaryResult.rows[0] ?? {};
+      const num = (key: string): number => Number(summaryRow[key] ?? 0);
+
       const last = result.rows[result.rows.length - 1];
       return reply.send({
-        items: result.rows.map(toRefund),
+        items: result.rows.map(toAdminRefund),
         nextCursor: result.rows.length === query.limit && last ? encodeCursor(last.created_at, last.id) : null,
+        summary: {
+          totalCount: num("total_count"),
+          requestedCount: num("requested_count"),
+          requestedAmountRial: num("requested_amount"),
+          doneCount: num("done_count"),
+          doneAmountRial: num("done_amount"),
+          failedCount: num("failed_count"),
+          rejectedCount: num("rejected_count"),
+          statusCounts: {
+            requested: num("requested_count"),
+            approved: num("approved_count"),
+            sent: num("sent_count"),
+            done: num("done_count"),
+            failed: num("failed_count"),
+            rejected: num("rejected_count"),
+          },
+        },
       });
     },
   );
@@ -1933,15 +2283,105 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
     },
   );
 
+  // رد درخواست بازپرداخت: پولی جابه‌جا نمی‌شود، پس قانون چهار چشم لازم نیست؛ فقط audit ثبت می‌شود.
+  app.post(
+    "/v1/admin/refunds/:id/reject",
+    { preHandler: [app.authenticate, app.requireAdmin("payments.refund.approve")] },
+    async (request, reply) => {
+      const { id } = parseInput(IdParamsSchema, request.params);
+      const actor = currentUser(request);
+      const refundResult = await db.query<RefundRow>(`SELECT * FROM refunds WHERE id = $1`, [id]);
+      const refund = refundResult.rows[0];
+      if (!refund) throw notFound("درخواست بازپرداخت پیدا نشد.");
+      if (refund.status !== "requested") {
+        throw conflict("این بازپرداخت قبلاً پردازش شده است.");
+      }
+      const updated = await db.query<RefundRow>(
+        `UPDATE refunds SET status = 'rejected', updated_at = now()
+         WHERE id = $1 AND status = 'requested' RETURNING *`,
+        [refund.id],
+      );
+      const row = updated.rows[0];
+      if (!row) throw conflict("این بازپرداخت قبلاً پردازش شده است.");
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "admin.refund.reject",
+        entity: "payment",
+        entityId: refund.payment_id,
+        diff: {
+          refundId: refund.id,
+          amountRial: String(refund.amount_rial),
+          adminReason: request.adminReason,
+        },
+        ip: clientIp(request.headers, request.ip),
+      });
+      return reply.send(toRefund(row));
+    },
+  );
+
   // ===== مدیریت پلن‌ها =====
   app.get(
     "/v1/admin/plans",
     { preHandler: [app.authenticate, app.requireAdmin("plans.read")] },
     async (_request, reply) => {
-      const result = await db.query<PlanRow>(
-        `SELECT * FROM plans ORDER BY price_rial ASC, code ASC, interval ASC`,
+      // شمارش مشترکین فعال و MRR هر پلن: پلن سالانه به معادل ماهانه تقسیم می‌شود.
+      const result = await db.query<AdminPlanRow>(
+        `SELECT p.*,
+                count(s.id) FILTER (WHERE s.status = 'active' AND s.ends_at > now())::int AS active_subscribers,
+                count(s.id)::int AS total_subscribers,
+                coalesce(
+                  sum(CASE WHEN p.interval = 'year' THEN p.price_rial / 12 ELSE p.price_rial END)
+                    FILTER (WHERE s.status = 'active' AND s.ends_at > now()),
+                  0
+                )::bigint AS mrr_rial
+           FROM plans p
+           LEFT JOIN subscriptions s ON s.plan_id = p.id
+          GROUP BY p.id
+          ORDER BY p.price_rial ASC, p.code ASC, p.interval ASC`,
       );
       return reply.send(result.rows.map(toAdminPlan));
+    },
+  );
+
+  app.post(
+    "/v1/admin/plans",
+    { preHandler: [app.authenticate, app.requireAdmin("plans.write")] },
+    async (request, reply) => {
+      const body = parseInput(PlanCreateSchema, request.body);
+      const actor = currentUser(request);
+      const limits = planLimitsInput(body);
+      let inserted;
+      try {
+        inserted = await db.query<PlanRow>(
+          `INSERT INTO plans (code, interval, price_rial, limits, active)
+           VALUES ($1, $2, $3::bigint, $4::jsonb, $5)
+           RETURNING *`,
+          [body.code, body.interval, String(body.priceRial), JSON.stringify(limits), body.active ?? true],
+        );
+      } catch (createError) {
+        if ((createError as { code?: string }).code === "23505") {
+          throw conflict("پلنی با این کد و دوره از قبل وجود دارد؛ کد یا دوره را عوض کنید.");
+        }
+        throw createError;
+      }
+      const row = inserted.rows[0];
+      if (!row) throw problem({ status: 500, title: "خطای سرور", detail: "ساخت پلن ناموفق بود." });
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "admin.plan.create",
+        entity: "plan",
+        entityId: row.id,
+        diff: {
+          code: row.code,
+          interval: row.interval,
+          priceRial: String(row.price_rial),
+          active: row.active ?? true,
+          limits,
+          adminReason: request.adminReason,
+        },
+        ip: clientIp(request.headers, request.ip),
+      });
+      return reply.code(201).send(toAdminPlan(row));
     },
   );
 
@@ -1957,21 +2397,34 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
       if (!before) throw notFound("پلن پیدا نشد.");
 
       // تغییر قیمت فقط روی سفارش‌های جدید اثر دارد؛ سفارش‌های قبلی مبلغ ثبت‌شده خودشان را نگه می‌دارند.
-      const limits = asRecord(before.limits);
-      if (body.titleFa !== undefined) limits.titleFa = body.titleFa;
-      if (body.features !== undefined) limits.features = body.features;
-      if (body.chatPerDay !== undefined) limits.chatPerDay = body.chatPerDay;
-      if (body.quizzesPerDay !== undefined) limits.quizzesPerDay = body.quizzesPerDay;
-      if (body.mockExamsPerMonth !== undefined) limits.mockExamsPerMonth = body.mockExamsPerMonth;
+      // کپی می‌کنیم تا تغییرات روی شیء before اثر نگذارد و diff واقعی در audit بماند.
+      const limits = planLimitsInput(body, asRecord(before.limits));
 
-      const updated = await db.query<PlanRow>(
-        `UPDATE plans SET
-           price_rial = COALESCE($2::bigint, price_rial),
-           active = COALESCE($3, active),
-           limits = $4::jsonb
-         WHERE id = $1 RETURNING *`,
-        [id, body.priceRial !== undefined ? String(body.priceRial) : null, body.active ?? null, JSON.stringify(limits)],
-      );
+      let updated;
+      try {
+        updated = await db.query<PlanRow>(
+          `UPDATE plans SET
+             code = COALESCE($2, code),
+             interval = COALESCE($3, interval),
+             price_rial = COALESCE($4::bigint, price_rial),
+             active = COALESCE($5, active),
+             limits = $6::jsonb
+           WHERE id = $1 RETURNING *`,
+          [
+            id,
+            body.code ?? null,
+            body.interval ?? null,
+            body.priceRial !== undefined ? String(body.priceRial) : null,
+            body.active ?? null,
+            JSON.stringify(limits),
+          ],
+        );
+      } catch (updateError) {
+        if ((updateError as { code?: string }).code === "23505") {
+          throw conflict("پلنی با این کد و دوره از قبل وجود دارد؛ کد یا دوره را عوض کنید.");
+        }
+        throw updateError;
+      }
       const row = updated.rows[0];
       if (!row) throw problem({ status: 500, title: "خطای سرور", detail: "به‌روزرسانی پلن ناموفق بود." });
       await writeAudit(db, {
@@ -1980,9 +2433,20 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
         entity: "plan",
         entityId: id,
         diff: {
-          before: { priceRial: String(before.price_rial), active: before.active ?? true },
-          priceRial: body.priceRial ?? null,
-          active: body.active ?? null,
+          before: {
+            code: before.code,
+            interval: before.interval,
+            priceRial: String(before.price_rial),
+            active: before.active ?? true,
+            limits: asRecord(before.limits),
+          },
+          after: {
+            code: row.code,
+            interval: row.interval,
+            priceRial: String(row.price_rial),
+            active: row.active ?? true,
+            limits,
+          },
           adminReason: request.adminReason,
         },
         ip: clientIp(request.headers, request.ip),

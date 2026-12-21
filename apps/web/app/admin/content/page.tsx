@@ -23,13 +23,39 @@ import { readToken } from "@/lib/session";
 import type {
   AdminMember,
   ContentArchiveRequest,
+  ContentArchiveRequestListResponse,
   ContentExam,
   ContentExamDetail,
+  ContentExamListResponse,
   ContentExamQuestion,
   ContentImportJob,
   ContentImportPreview,
   OpsHealth,
 } from "@/lib/types";
+
+const EXAM_PAGE_SIZE = 30;
+const REQUEST_PAGE_SIZE = 30;
+
+type ExamStatusFilter = "all" | "active" | "inactive" | "archived";
+type RequestStatusFilter = "all" | "pending" | "executed" | "rejected";
+
+function editorSignature(
+  form: {
+    nameFa: string;
+    nameEn: string;
+    country: string;
+    grade: string;
+    examType: string;
+    durationMinutes: number;
+    description: string;
+    instructions: string;
+    topicsText: string;
+    isActive: boolean;
+  },
+  questions: QuestionDraft[],
+): string {
+  return JSON.stringify({ form, questions });
+}
 
 type AuthStage = "checking" | "member" | "denied" | "guest";
 type ContentTab = "exams" | "import" | "requests" | "ops";
@@ -100,6 +126,15 @@ export default function AdminContentPage() {
   const [exams, setExams] = useState<ContentExam[]>([]);
   const [examsLoading, setExamsLoading] = useState(false);
   const [examSearch, setExamSearch] = useState("");
+  const [examStatus, setExamStatus] = useState<ExamStatusFilter>("all");
+  const [examTotal, setExamTotal] = useState(0);
+  const [examCounts, setExamCounts] = useState<ContentExamListResponse["counts"]>({
+    all: 0,
+    active: 0,
+    inactive: 0,
+    archived: 0,
+    questions: 0,
+  });
   const [editing, setEditing] = useState<ContentExamDetail | null>(null);
   const [editQuestions, setEditQuestions] = useState<QuestionDraft[]>([]);
   const [editForm, setEditForm] = useState({
@@ -116,12 +151,30 @@ export default function AdminContentPage() {
   });
   const [savingExam, setSavingExam] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [armed, setArmed] = useState<string | null>(null);
+  const [cancelArmed, setCancelArmed] = useState(false);
+  const [saveArmed, setSaveArmed] = useState(false);
+  const baselineRef = useRef("");
 
   const [jobs, setJobs] = useState<ContentImportJob[]>([]);
+  const [jobDetails, setJobDetails] = useState<string | null>(null);
   const [requests, setRequests] = useState<ContentArchiveRequest[]>([]);
+  const [requestsLoading, setRequestsLoading] = useState(false);
+  const [requestStatus, setRequestStatus] = useState<RequestStatusFilter>("all");
+  const [requestSearch, setRequestSearch] = useState("");
+  const [requestCounts, setRequestCounts] = useState<ContentArchiveRequestListResponse["counts"]>({
+    all: 0,
+    pending: 0,
+    executed: 0,
+    rejected: 0,
+  });
+  const [requestTotal, setRequestTotal] = useState(0);
+  const [requestNote, setRequestNote] = useState("");
   const [ops, setOps] = useState<OpsHealth | null>(null);
   const [opsDenied, setOpsDenied] = useState(false);
+  const [opsUpdatedAt, setOpsUpdatedAt] = useState<Date | null>(null);
   const [meta, setMeta] = useState<{ importProgressEnabled: boolean; importMaxMb: number } | null>(null);
+  const [dropActive, setDropActive] = useState(false);
 
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -152,17 +205,29 @@ export default function AdminContentPage() {
     void check();
   }, []);
 
-  const loadExams = useCallback(async () => {
-    setExamsLoading(true);
-    try {
-      const result = await apiFetch<{ items: ContentExam[] }>("/admin/content/exams");
-      setExams(result.items);
-    } catch (loadError) {
-      setError(errorMessage(loadError, m.contentAdmin.loadError));
-    } finally {
-      setExamsLoading(false);
-    }
-  }, [m.contentAdmin.loadError]);
+  const fetchExams = useCallback(
+    async (offset = 0, append = false) => {
+      setExamsLoading(true);
+      try {
+        const params = new URLSearchParams();
+        if (examSearch.trim()) params.set("q", examSearch.trim());
+        if (examStatus !== "all") params.set("status", examStatus);
+        params.set("limit", String(EXAM_PAGE_SIZE));
+        params.set("offset", String(offset));
+        const result = await apiFetch<ContentExamListResponse>(`/admin/content/exams?${params.toString()}`);
+        setExams((current) =>
+          append ? [...current, ...result.items.filter((item) => !current.some((entry) => entry.id === item.id))] : result.items,
+        );
+        setExamTotal(result.total);
+        setExamCounts(result.counts);
+      } catch (loadError) {
+        setError(errorMessage(loadError, m.contentAdmin.loadError));
+      } finally {
+        setExamsLoading(false);
+      }
+    },
+    [examSearch, examStatus, m.contentAdmin.loadError],
+  );
 
   const loadJobs = useCallback(async () => {
     try {
@@ -173,20 +238,38 @@ export default function AdminContentPage() {
     }
   }, []);
 
-  const loadRequests = useCallback(async () => {
-    try {
-      const result = await apiFetch<{ items: ContentArchiveRequest[] }>("/admin/content/exams/archive-requests");
-      setRequests(result.items);
-    } catch {
-      // ممکن است نقش فعلی فقط content.read نداشته باشد؛ در تب مربوطه خطا نشان داده می‌شود.
-    }
-  }, []);
+  const fetchRequests = useCallback(
+    async (offset = 0, append = false) => {
+      setRequestsLoading(true);
+      try {
+        const params = new URLSearchParams();
+        if (requestSearch.trim()) params.set("q", requestSearch.trim());
+        if (requestStatus !== "all") params.set("status", requestStatus);
+        params.set("limit", String(REQUEST_PAGE_SIZE));
+        params.set("offset", String(offset));
+        const result = await apiFetch<ContentArchiveRequestListResponse>(
+          `/admin/content/exams/archive-requests?${params.toString()}`,
+        );
+        setRequests((current) =>
+          append ? [...current, ...result.items.filter((item) => !current.some((entry) => entry.id === item.id))] : result.items,
+        );
+        setRequestCounts(result.counts);
+        setRequestTotal(result.total);
+      } catch {
+        // ممکن است نقش فعلی مجوز content.read نداشته باشد؛ در تب مربوطه بنر دسترسی نشان داده می‌شود.
+      } finally {
+        setRequestsLoading(false);
+      }
+    },
+    [requestSearch, requestStatus],
+  );
 
   const loadOps = useCallback(async () => {
     setOpsDenied(false);
     try {
       const result = await apiFetch<OpsHealth>("/admin/ops/health");
       setOps(result);
+      setOpsUpdatedAt(new Date());
     } catch (opsError) {
       if (opsError instanceof ApiError && opsError.status === 403) {
         setOpsDenied(true);
@@ -197,9 +280,7 @@ export default function AdminContentPage() {
 
   useEffect(() => {
     if (authStage !== "member") return;
-    void loadExams();
     void loadJobs();
-    void loadRequests();
     void loadOps();
     void (async () => {
       try {
@@ -212,7 +293,31 @@ export default function AdminContentPage() {
         setMeta({ importProgressEnabled: true, importMaxMb: 2 });
       }
     })();
-  }, [authStage, loadExams, loadJobs, loadRequests, loadOps]);
+  }, [authStage, loadJobs, loadOps]);
+
+  // جست‌وجو و فیلتر سمت سرور با کمی تأخیر تا هر کلید یک درخواست نسازد.
+  useEffect(() => {
+    if (authStage !== "member") return;
+    const timer = setTimeout(() => void fetchExams(0, false), 300);
+    return () => clearTimeout(timer);
+  }, [authStage, fetchExams]);
+
+  useEffect(() => {
+    if (authStage !== "member") return;
+    const timer = setTimeout(() => void fetchRequests(0, false), 300);
+    return () => clearTimeout(timer);
+  }, [authStage, fetchRequests]);
+
+  // کارهای در صف/پردازش هر چند ثانیه خودکار تازه می‌شوند تا وضعیت کهنه نماند.
+  useEffect(() => {
+    const active = jobs.filter((job) => job.status === "queued" || job.status === "processing");
+    if (active.length === 0) return;
+    const timer = setInterval(() => {
+      for (const job of active) void refreshJob(job, true);
+    }, 5000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobs]);
 
   function requireReason(): string | null {
     if (reason.trim().length < 5) {
@@ -230,25 +335,34 @@ export default function AdminContentPage() {
 
   const editOpen = editing !== null;
 
+  function applyDetail(detail: ContentExamDetail) {
+    const drafts = detail.questions.map(questionToDraft);
+    const form = {
+      nameFa: detail.exam.nameFa,
+      nameEn: detail.exam.nameEn ?? "",
+      country: detail.exam.country ?? "",
+      grade: detail.exam.grade ?? "",
+      examType: detail.exam.examType ?? "",
+      durationMinutes: detail.exam.durationMinutes,
+      description: detail.exam.description ?? "",
+      instructions: detail.exam.instructions ?? "",
+      topicsText: detail.exam.topics.join("، "),
+      isActive: detail.exam.isActive,
+    };
+    setEditing(detail);
+    setEditQuestions(drafts);
+    setEditForm(form);
+    baselineRef.current = editorSignature(form, drafts);
+    setSaveArmed(false);
+    setCancelArmed(false);
+  }
+
   async function openEditor(exam: ContentExam) {
     setBusyId(exam.id);
     setError(null);
     try {
       const detail = await apiFetch<ContentExamDetail>(`/admin/content/exams/${exam.id}`);
-      setEditing(detail);
-      setEditQuestions(detail.questions.map(questionToDraft));
-      setEditForm({
-        nameFa: detail.exam.nameFa,
-        nameEn: detail.exam.nameEn ?? "",
-        country: detail.exam.country ?? "",
-        grade: detail.exam.grade ?? "",
-        examType: detail.exam.examType ?? "",
-        durationMinutes: detail.exam.durationMinutes,
-        description: detail.exam.description ?? "",
-        instructions: detail.exam.instructions ?? "",
-        topicsText: detail.exam.topics.join("، "),
-        isActive: detail.exam.isActive,
-      });
+      applyDetail(detail);
     } catch (loadError) {
       setError(errorMessage(loadError, m.contentAdmin.loadError));
     } finally {
@@ -258,18 +372,112 @@ export default function AdminContentPage() {
 
   async function refreshEditing(id: string) {
     const detail = await apiFetch<ContentExamDetail>(`/admin/content/exams/${id}`);
-    setEditing(detail);
-    setEditQuestions(detail.questions.map(questionToDraft));
+    applyDetail(detail);
+  }
+
+  const editorDirty = editing !== null && editorSignature(editForm, editQuestions) !== baselineRef.current;
+
+  useEffect(() => {
+    if (!editorDirty) return;
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [editorDirty]);
+
+  function closeEditor() {
+    if (editorDirty && !cancelArmed) {
+      setCancelArmed(true);
+      return;
+    }
+    setEditing(null);
+    setEditQuestions([]);
+    setCancelArmed(false);
+    setSaveArmed(false);
+  }
+
+  function updateQuestion(index: number, patch: Partial<QuestionDraft>) {
+    setEditQuestions((current) => current.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)));
+  }
+
+  function addQuestion() {
+    setEditQuestions((current) => [
+      ...current,
+      { prompt: "", optionsText: "", answer: 0, explanation: "", difficulty: 2, year: "" },
+    ]);
+  }
+
+  function removeQuestion(index: number) {
+    setEditQuestions((current) => current.filter((_, i) => i !== index));
+  }
+
+  function moveQuestion(index: number, direction: -1 | 1) {
+    setEditQuestions((current) => {
+      const target = index + direction;
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      const [item] = next.splice(index, 1);
+      if (item) next.splice(target, 0, item);
+      return next;
+    });
+  }
+
+  function questionIssues(question: QuestionDraft): string[] {
+    const options = question.optionsText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    const issues: string[] = [];
+    if (!question.prompt.trim()) issues.push(m.contentAdmin.questionNeedsPrompt);
+    if (options.length < 2) issues.push(m.contentAdmin.questionNeedsOptions);
+    if (question.answer < 0 || question.answer >= options.length) issues.push(m.contentAdmin.questionAnswerOutOfRange);
+    return issues;
+  }
+
+  const editIssues = editQuestions.map((question) => questionIssues(question));
+  const hasEditIssues = editIssues.some((issues) => issues.length > 0);
+  const firstIssueIndex = editIssues.findIndex((issues) => issues.length > 0);
+  const changedFieldCount = editing
+    ? [
+        editForm.nameFa !== editing.exam.nameFa,
+        editForm.nameEn !== (editing.exam.nameEn ?? ""),
+        editForm.country !== (editing.exam.country ?? ""),
+        editForm.grade !== (editing.exam.grade ?? ""),
+        editForm.examType !== (editing.exam.examType ?? ""),
+        editForm.durationMinutes !== editing.exam.durationMinutes,
+        editForm.description !== (editing.exam.description ?? ""),
+        editForm.instructions !== (editing.exam.instructions ?? ""),
+        editForm.topicsText !== editing.exam.topics.join("، "),
+        editForm.isActive !== editing.exam.isActive,
+      ].filter(Boolean).length
+    : 0;
+  const questionDelta = editing ? editQuestions.length - editing.questions.length : 0;
+
+  function requestSave() {
+    if (!editing) return;
+    if (!requireReason()) return;
+    if (hasEditIssues) {
+      setError(
+        editIssues
+          .map((issues, index) =>
+            issues.length > 0 ? fill(m.contentAdmin.questionInvalid, { n: index + 1, message: issues[0] ?? "" }) : null,
+          )
+          .filter(Boolean)
+          .join(" · "),
+      );
+      return;
+    }
+    if (!editorDirty) {
+      setNotice(m.contentAdmin.noChanges);
+      return;
+    }
+    setSaveArmed(true);
   }
 
   async function saveExam() {
     if (!editing) return;
     const cleanReason = requireReason();
     if (!cleanReason) return;
-    if (editQuestions.some((question) => question.optionsText.split(/\r?\n/).filter((line) => line.trim()).length < 2)) {
-      setError("هر سؤال باید حداقل دو گزینه داشته باشد.");
-      return;
-    }
+    if (hasEditIssues) return;
     setSavingExam(true);
     try {
       const topics = editForm.topicsText
@@ -295,7 +503,7 @@ export default function AdminContentPage() {
       });
       toast(m.contentAdmin.saved, "success");
       await refreshEditing(editing.exam.id);
-      await loadExams();
+      await fetchExams(0, false);
     } catch (saveError) {
       setError(errorMessage(saveError, m.common.error));
     } finally {
@@ -314,8 +522,9 @@ export default function AdminContentPage() {
         headers: reasonHeader(cleanReason),
       });
       toast(m.contentAdmin.saved, "success");
+      setArmed(null);
       await refreshEditing(editing.exam.id);
-      await loadExams();
+      await fetchExams(0, false);
     } catch (restoreError) {
       setError(errorMessage(restoreError, m.common.error));
     } finally {
@@ -335,7 +544,8 @@ export default function AdminContentPage() {
       });
       setNotice(m.contentAdmin.archiveRequested);
       toast(m.contentAdmin.archiveRequested, "success");
-      await Promise.all([loadExams(), loadRequests()]);
+      setArmed(null);
+      await Promise.all([fetchExams(0, false), fetchRequests(0, false)]);
     } catch (archiveError) {
       setError(errorMessage(archiveError, m.common.error));
     } finally {
@@ -354,7 +564,8 @@ export default function AdminContentPage() {
         body: { reason: cleanReason },
       });
       toast(m.contentAdmin.saved, "success");
-      await loadExams();
+      setArmed(null);
+      await fetchExams(0, false);
     } catch (restoreError) {
       setError(errorMessage(restoreError, m.common.error));
     } finally {
@@ -370,10 +581,12 @@ export default function AdminContentPage() {
       await apiFetch(`/admin/content/exams/archive-requests/${request.id}/decide`, {
         method: "POST",
         headers: reasonHeader(cleanReason),
-        body: { decision },
+        body: { decision, note: requestNote.trim() || undefined },
       });
       toast(m.contentAdmin.saved, "success");
-      await Promise.all([loadRequests(), loadExams()]);
+      setArmed(null);
+      setRequestNote("");
+      await Promise.all([fetchRequests(0, false), fetchExams(0, false)]);
     } catch (decideError) {
       setError(errorMessage(decideError, m.common.error));
     } finally {
@@ -457,15 +670,43 @@ export default function AdminContentPage() {
     }
   }
 
-  async function refreshJob(job: ContentImportJob) {
+  async function refreshJob(job: ContentImportJob, silent = false) {
     try {
       const fresh = await apiFetch<ContentImportJob>(`/admin/content/exams/import/${job.id}`);
       setJobs((current) =>
         current.map((entry) => (entry.id === job.id ? { ...entry, ...fresh, createdAt: fresh.createdAt ?? entry.createdAt } : entry)),
       );
     } catch (refreshError) {
-      setError(errorMessage(refreshError, m.common.error));
+      if (!silent) setError(errorMessage(refreshError, m.common.error));
     }
+  }
+
+  // اجرای فوری کار گیرکرده در صف؛ همان مسیر سرور با audit.
+  async function processJob(job: ContentImportJob) {
+    const cleanReason = requireReason();
+    if (!cleanReason) return;
+    setBusyId(job.id);
+    try {
+      const result = await apiFetch<{ jobId: string; report: ContentImportJob["report"] }>(
+        `/admin/content/exams/import/${job.id}/process`,
+        { method: "POST", headers: reasonHeader(cleanReason) },
+      );
+      toast(m.contentAdmin.saved, "success");
+      if (result.report) setJobDetails(job.id);
+      await loadJobs();
+    } catch (processError) {
+      setError(errorMessage(processError, m.common.error));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function pickFile(file: File | null) {
+    setImportFile(file);
+    if (!file) return;
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith(".json")) setImportFormat("json");
+    else if (lower.endsWith(".md") || lower.endsWith(".markdown")) setImportFormat("markdown");
   }
 
   async function downloadReport(job: ContentImportJob) {
@@ -495,15 +736,6 @@ export default function AdminContentPage() {
       ] satisfies Array<{ value: ContentTab; label: string }>,
     [m.contentAdmin.tabExams, m.contentAdmin.tabImport, m.contentAdmin.tabRequests, m.contentAdmin.tabOps],
   );
-
-  const normalizedExamSearch = examSearch.trim().toLowerCase();
-  const filteredExams = normalizedExamSearch
-    ? exams.filter((exam) =>
-        [exam.nameFa, exam.slug, exam.country, exam.grade, exam.examType]
-          .filter(Boolean)
-          .some((text) => String(text).toLowerCase().includes(normalizedExamSearch)),
-      )
-    : exams;
 
   if (authStage === "checking") {
     return (
@@ -634,6 +866,40 @@ export default function AdminContentPage() {
 
         {tab === "exams" ? (
           <section className="mt-5 grid gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
+              <span>
+                {fill(m.contentAdmin.examListSummary, {
+                  exams: formatNumber(examCounts.all, locale),
+                  questions: formatNumber(examCounts.questions, locale),
+                })}
+              </span>
+              {examsLoading ? <span role="status">{m.common.loading}</span> : null}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { value: "all", label: m.common.all, count: examCounts.all },
+                  { value: "active", label: m.contentAdmin.active, count: examCounts.active },
+                  { value: "inactive", label: m.contentAdmin.inactive, count: examCounts.inactive },
+                  { value: "archived", label: m.contentAdmin.archived, count: examCounts.archived },
+                ] satisfies Array<{ value: ExamStatusFilter; label: string; count: number }>
+              ).map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  aria-pressed={examStatus === item.value}
+                  onClick={() => setExamStatus(item.value)}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-xs transition-colors",
+                    examStatus === item.value
+                      ? "border-primary/40 bg-primary-soft font-bold text-text"
+                      : "border-border text-text-muted hover:text-text",
+                  )}
+                >
+                  {item.label} <span className="tabular-nums opacity-70">({formatNumber(item.count, locale)})</span>
+                </button>
+              ))}
+            </div>
             <Input
               type="search"
               value={examSearch}
@@ -642,17 +908,19 @@ export default function AdminContentPage() {
               aria-label={m.contentAdmin.searchExams}
               className="h-10 text-xs"
             />
-            {examsLoading ? (
-              <p className="text-sm text-text-muted" role="status">
-                {m.common.loading}
-              </p>
-            ) : filteredExams.length === 0 ? (
-              <EmptyState
-                icon="book"
-                title={normalizedExamSearch ? m.contentAdmin.examsFilteredEmpty : m.contentAdmin.examsEmpty}
-              />
+            {exams.length === 0 ? (
+              examsLoading ? (
+                <p className="text-sm text-text-muted" role="status">
+                  {m.common.loading}
+                </p>
+              ) : (
+                <EmptyState
+                  icon="book"
+                  title={examSearch.trim() ? m.contentAdmin.examsFilteredEmpty : m.contentAdmin.examsEmpty}
+                />
+              )
             ) : (
-              filteredExams.map((exam) => (
+              exams.map((exam) => (
                 <Card key={exam.id} className="surface-card-hover relative overflow-hidden">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -676,8 +944,12 @@ export default function AdminContentPage() {
                         {exam.slug} · {exam.country ?? "—"} · {exam.grade ?? "—"} · {exam.examType ?? "—"} ·{" "}
                         {exam.durationMinutes} min
                       </p>
-                      {exam.archiveReason ? (
-                        <p className="mt-1 text-xs text-text-muted">{exam.archiveReason}</p>
+                      <p className="mt-1 text-[11px] text-text-muted">
+                        {m.contentAdmin.examUpdatedAt}: {formatDate(exam.updatedAt, locale)}
+                      </p>
+                      {exam.archiveReason ? <p className="mt-1 text-xs text-text-muted">{exam.archiveReason}</p> : null}
+                      {exam.deletedAt ? (
+                        <p className="mt-1 text-[11px] text-text-muted">{m.contentAdmin.examArchivedHint}</p>
                       ) : null}
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -691,21 +963,51 @@ export default function AdminContentPage() {
                           >
                             {m.contentAdmin.edit}
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={busyId === exam.id}
-                            onClick={() => void requestArchive(exam)}
-                          >
-                            {m.contentAdmin.requestArchive}
-                          </Button>
+                          {armed === `archive-${exam.id}` ? (
+                            <div className="flex w-full flex-wrap items-center gap-2 rounded-md border border-warning/40 bg-warning/5 p-2">
+                              <p className="w-full text-[11px] text-text-muted">
+                                {fill(m.contentAdmin.archiveConfirm, { name: exam.nameFa })}
+                              </p>
+                              <Button
+                                size="sm"
+                                disabled={busyId === exam.id}
+                                onClick={() => void requestArchive(exam)}
+                              >
+                                {m.contentAdmin.archiveConfirmAction}
+                              </Button>
+                              <Button variant="ghost" size="sm" onClick={() => setArmed(null)}>
+                                {m.common.cancel}
+                              </Button>
+                            </div>
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={busyId === exam.id}
+                              onClick={() => setArmed(`archive-${exam.id}`)}
+                            >
+                              {m.contentAdmin.requestArchive}
+                            </Button>
+                          )}
                         </>
+                      ) : armed === `restore-${exam.id}` ? (
+                        <div className="flex w-full flex-wrap items-center gap-2 rounded-md border border-primary/30 bg-primary-soft/40 p-2">
+                          <p className="w-full text-[11px] text-text-muted">
+                            {fill(m.contentAdmin.restoreExamConfirm, { name: exam.nameFa })}
+                          </p>
+                          <Button size="sm" disabled={busyId === exam.id} onClick={() => void restoreExam(exam)}>
+                            {m.contentAdmin.restoreExamConfirmAction}
+                          </Button>
+                          <Button variant="ghost" size="sm" onClick={() => setArmed(null)}>
+                            {m.common.cancel}
+                          </Button>
+                        </div>
                       ) : (
                         <Button
                           variant="secondary"
                           size="sm"
                           disabled={busyId === exam.id}
-                          onClick={() => void restoreExam(exam)}
+                          onClick={() => setArmed(`restore-${exam.id}`)}
                         >
                           {m.contentAdmin.restore}
                         </Button>
@@ -715,26 +1017,62 @@ export default function AdminContentPage() {
                 </Card>
               ))
             )}
+            {exams.length > 0 && exams.length < examTotal ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={examsLoading}
+                onClick={() => void fetchExams(exams.length, true)}
+              >
+                {m.contentAdmin.loadMore} ·{" "}
+                {fill(m.contentAdmin.shownOf, {
+                  shown: formatNumber(exams.length, locale),
+                  total: formatNumber(examTotal, locale),
+                })}
+              </Button>
+            ) : null}
           </section>
         ) : null}
 
         {tab === "exams" && editing ? (
           <Card className="mt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle className="text-base">
-                {m.contentAdmin.edit}: {editing.exam.nameFa}
-              </CardTitle>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setEditing(null);
-                  setEditQuestions([]);
-                }}
-              >
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle className="text-base">
+                  {m.contentAdmin.edit}: {editing.exam.nameFa}
+                </CardTitle>
+                {editorDirty ? <Badge tone="warning">{m.contentAdmin.unsavedChanges}</Badge> : null}
+              </div>
+              <Button variant="ghost" size="sm" onClick={closeEditor}>
                 {m.contentAdmin.cancel}
               </Button>
             </div>
+            {cancelArmed ? (
+              <Alert
+                tone="warning"
+                className="mt-3"
+                action={
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="ghost" size="sm" onClick={() => setCancelArmed(false)}>
+                      {m.contentAdmin.keepEditing}
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setCancelArmed(false);
+                        setSaveArmed(false);
+                        setEditing(null);
+                        setEditQuestions([]);
+                      }}
+                    >
+                      {m.contentAdmin.discardConfirm}
+                    </Button>
+                  </div>
+                }
+              >
+                <strong>{m.contentAdmin.discardTitle}.</strong> {m.contentAdmin.discardBody}
+              </Alert>
+            ) : null}
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               <Input
                 label={m.contentAdmin.nameFa}
@@ -820,91 +1158,194 @@ export default function AdminContentPage() {
 
             <h3 className="mt-5 text-sm font-extrabold text-text">{m.contentAdmin.questionsEditor}</h3>
             <div className="mt-2 grid gap-3">
-              {editQuestions.map((question, questionIndex) => (
-                <div key={questionIndex} className="rounded-md border border-border p-3">
-                  <p className="mb-2 text-xs font-bold text-text-muted">
-                    {formatNumber(questionIndex + 1, locale)}
-                  </p>
-                  <label className="mb-1 block text-xs text-text-muted" htmlFor={`q-prompt-${questionIndex}`}>
-                    {m.contentAdmin.questionPrompt}
-                  </label>
-                  <textarea
-                    id={`q-prompt-${questionIndex}`}
-                    rows={2}
-                    value={question.prompt}
-                    onChange={(event) =>
-                      setEditQuestions((current) =>
-                        current.map((entry, i) =>
-                          i === questionIndex ? { ...entry, prompt: event.target.value } : entry,
-                        ),
-                      )
-                    }
-                    className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-text focus:border-primary focus:outline-none"
-                  />
-                  <div className="mt-2 grid gap-3 md:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs text-text-muted" htmlFor={`q-options-${questionIndex}`}>
-                        {m.contentAdmin.questionOptions}
-                      </label>
-                      <textarea
-                        id={`q-options-${questionIndex}`}
-                        rows={4}
-                        value={question.optionsText}
-                        onChange={(event) =>
-                          setEditQuestions((current) =>
-                            current.map((entry, i) =>
-                              i === questionIndex ? { ...entry, optionsText: event.target.value } : entry,
-                            ),
-                          )
-                        }
-                        className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-text focus:border-primary focus:outline-none"
-                      />
+              {editQuestions.map((question, questionIndex) => {
+                const options = question.optionsText
+                  .split(/\r?\n/)
+                  .map((line) => line.trim())
+                  .filter(Boolean);
+                const issues = editIssues[questionIndex] ?? [];
+                return (
+                  <div
+                    key={questionIndex}
+                    className={cn(
+                      "rounded-md border p-3",
+                      issues.length > 0 ? "border-danger/50 bg-danger/5" : "border-border",
+                    )}
+                  >
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-text-muted">
+                        {formatNumber(questionIndex + 1, locale)}
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={questionIndex === 0}
+                          onClick={() => moveQuestion(questionIndex, -1)}
+                        >
+                          {m.contentAdmin.moveUp}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={questionIndex === editQuestions.length - 1}
+                          onClick={() => moveQuestion(questionIndex, 1)}
+                        >
+                          {m.contentAdmin.moveDown}
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => removeQuestion(questionIndex)}>
+                          {m.contentAdmin.removeQuestion}
+                        </Button>
+                      </div>
                     </div>
-                    <div className="grid gap-2">
-                      <Input
-                        label={m.contentAdmin.questionAnswer}
-                        type="number"
-                        min={0}
-                        max={5}
-                        value={String(question.answer)}
-                        onChange={(event) =>
-                          setEditQuestions((current) =>
-                            current.map((entry, i) =>
-                              i === questionIndex
-                                ? { ...entry, answer: Math.max(0, Number.parseInt(event.target.value, 10) || 0) }
-                                : entry,
-                            ),
-                          )
-                        }
-                      />
+                    <label className="mb-1 block text-xs text-text-muted" htmlFor={`q-prompt-${questionIndex}`}>
+                      {m.contentAdmin.questionPrompt}
+                    </label>
+                    <textarea
+                      id={`q-prompt-${questionIndex}`}
+                      rows={2}
+                      value={question.prompt}
+                      onChange={(event) => updateQuestion(questionIndex, { prompt: event.target.value })}
+                      className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-text focus:border-primary focus:outline-none"
+                    />
+                    <div className="mt-2 grid gap-3 md:grid-cols-2">
                       <div>
-                        <label className="mb-1 block text-xs text-text-muted" htmlFor={`q-explanation-${questionIndex}`}>
-                          {m.contentAdmin.questionExplanation}
+                        <label className="mb-1 block text-xs text-text-muted" htmlFor={`q-options-${questionIndex}`}>
+                          {m.contentAdmin.questionOptions}
                         </label>
                         <textarea
-                          id={`q-explanation-${questionIndex}`}
-                          rows={2}
-                          value={question.explanation}
-                          onChange={(event) =>
-                            setEditQuestions((current) =>
-                              current.map((entry, i) =>
-                                i === questionIndex ? { ...entry, explanation: event.target.value } : entry,
-                              ),
-                            )
-                          }
+                          id={`q-options-${questionIndex}`}
+                          rows={5}
+                          value={question.optionsText}
+                          onChange={(event) => {
+                            const nextOptions = event.target.value;
+                            const count = nextOptions
+                              .split(/\r?\n/)
+                              .map((line) => line.trim())
+                              .filter(Boolean).length;
+                            updateQuestion(questionIndex, {
+                              optionsText: nextOptions,
+                              answer: Math.min(question.answer, Math.max(0, count - 1)),
+                            });
+                          }}
                           className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-text focus:border-primary focus:outline-none"
                         />
                       </div>
+                      <div className="grid gap-2">
+                        <div>
+                          <label className="mb-1 block text-xs text-text-muted" htmlFor={`q-answer-${questionIndex}`}>
+                            {m.contentAdmin.answerOption}
+                          </label>
+                          <select
+                            id={`q-answer-${questionIndex}`}
+                            value={String(question.answer)}
+                            onChange={(event) =>
+                              updateQuestion(questionIndex, { answer: Number(event.target.value) || 0 })
+                            }
+                            className="h-10 w-full rounded-md border border-border bg-bg px-3 text-sm text-text focus:border-primary focus:outline-none"
+                          >
+                            {options.length === 0 ? <option value="0">—</option> : null}
+                            {options.map((option, optionIndex) => (
+                              <option key={optionIndex} value={optionIndex}>
+                                {formatNumber(optionIndex + 1, locale)}. {option}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Input
+                            label={m.contentAdmin.questionDifficulty}
+                            type="number"
+                            min={1}
+                            max={5}
+                            value={String(question.difficulty)}
+                            onChange={(event) =>
+                              updateQuestion(questionIndex, {
+                                difficulty: Math.min(5, Math.max(1, Number.parseInt(event.target.value, 10) || 1)),
+                              })
+                            }
+                          />
+                          <Input
+                            label={m.contentAdmin.questionYear}
+                            type="number"
+                            min={1300}
+                            max={2200}
+                            value={question.year}
+                            onChange={(event) => updateQuestion(questionIndex, { year: event.target.value })}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs text-text-muted" htmlFor={`q-explanation-${questionIndex}`}>
+                            {m.contentAdmin.questionExplanation}
+                          </label>
+                          <textarea
+                            id={`q-explanation-${questionIndex}`}
+                            rows={2}
+                            value={question.explanation}
+                            onChange={(event) => updateQuestion(questionIndex, { explanation: event.target.value })}
+                            className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-text focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                      </div>
                     </div>
+                    {issues.length > 0 ? (
+                      <ul className="mt-2 grid gap-1 text-[11px] text-danger">
+                        {issues.map((issue, index) => (
+                          <li key={index}>{issue}</li>
+                        ))}
+                      </ul>
+                    ) : null}
                   </div>
-                </div>
-              ))}
+                );
+              })}
+            </div>
+            <div className="mt-3">
+              <Button variant="secondary" size="sm" onClick={addQuestion}>
+                + {m.contentAdmin.addQuestion}
+              </Button>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <Button onClick={() => void saveExam()} loading={savingExam} disabled={savingExam}>
-                {savingExam ? m.contentAdmin.saving : m.contentAdmin.save}
-              </Button>
+            <div className="mt-4 grid gap-3">
+              {saveArmed ? (
+                <div className="rounded-md border border-primary/30 bg-primary-soft/30 p-3">
+                  <p className="text-sm font-bold text-text">{m.contentAdmin.confirmSaveTitle}</p>
+                  <p className="mt-1 text-xs text-text-muted">{m.contentAdmin.confirmSaveBody}</p>
+                  <ul className="mt-2 grid gap-1 text-xs text-text-muted">
+                    <li>{fill(m.contentAdmin.changedFields, { count: formatNumber(changedFieldCount, locale) })}</li>
+                    <li>
+                      {fill(m.contentAdmin.questionDelta, {
+                        from: formatNumber(editing.questions.length, locale),
+                        to: formatNumber(editQuestions.length, locale),
+                      })}
+                    </li>
+                  </ul>
+                  <p className="mt-2 text-[11px] text-text-muted">
+                    {m.contentAdmin.reason}: {reason.trim() || "—"}
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button onClick={() => void saveExam()} loading={savingExam} disabled={savingExam}>
+                      {savingExam ? m.contentAdmin.saving : m.contentAdmin.confirmSave}
+                    </Button>
+                    <Button variant="ghost" disabled={savingExam} onClick={() => setSaveArmed(false)}>
+                      {m.common.cancel}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button onClick={requestSave} disabled={savingExam || hasEditIssues || !editorDirty}>
+                    {m.contentAdmin.save}
+                  </Button>
+                  {hasEditIssues && firstIssueIndex >= 0 ? (
+                    <span className="text-xs text-danger">
+                      {fill(m.contentAdmin.questionInvalid, {
+                        n: formatNumber(firstIssueIndex + 1, locale),
+                        message: editIssues[firstIssueIndex]?.[0] ?? "",
+                      })}
+                    </span>
+                  ) : null}
+                </div>
+              )}
             </div>
 
             <div className="mt-5 border-t border-border pt-4">
@@ -921,15 +1362,40 @@ export default function AdminContentPage() {
                       <span className="text-text-muted">
                         v{formatNumber(version.version, locale)} · {version.reason ?? "—"} ·{" "}
                         {formatDate(version.created_at, locale)}
+                        {version.created_by_name
+                          ? ` · ${m.contentAdmin.versionsAuthor} ${version.created_by_name}`
+                          : ""}
                       </span>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={busyId === `version-${version.version}`}
-                        onClick={() => void restoreVersion(version.version)}
-                      >
-                        {m.contentAdmin.restoreVersion}
-                      </Button>
+                      {armed === `version-${version.version}` ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] text-text-muted">
+                            {fill(m.contentAdmin.restoreVersionConfirm, {
+                              version: formatNumber(version.version, locale),
+                            })}
+                          </span>
+                          <Button
+                            size="sm"
+                            disabled={busyId === `version-${version.version}`}
+                            onClick={() => void restoreVersion(version.version)}
+                          >
+                            {fill(m.contentAdmin.restoreVersionArmed, {
+                              version: formatNumber(version.version, locale),
+                            })}
+                          </Button>
+                          <Button variant="ghost" size="sm" onClick={() => setArmed(null)}>
+                            {m.common.cancel}
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busyId === `version-${version.version}`}
+                          onClick={() => setArmed(`version-${version.version}`)}
+                        >
+                          {m.contentAdmin.restoreVersion}
+                        </Button>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -948,51 +1414,66 @@ export default function AdminContentPage() {
                   {m.contentAdmin.importFormat}: JSON / Markdown · max {meta.importMaxMb} MB
                 </p>
               ) : null}
-              <div className="mt-4 grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
-                <div className="flex flex-wrap items-center gap-3">
-                  <input
-                    ref={fileRef}
-                    id="content-import-file"
-                    type="file"
-                    accept=".json,.md,.markdown,application/json,text/markdown,text/plain"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0] ?? null;
-                      setImportFile(file);
-                      if (file) {
-                        const lower = file.name.toLowerCase();
-                        if (lower.endsWith(".json")) setImportFormat("json");
-                        else if (lower.endsWith(".md") || lower.endsWith(".markdown")) setImportFormat("markdown");
-                      }
-                    }}
-                    disabled={uploadPhase !== "idle"}
-                    className="sr-only"
-                  />
-                  <label
-                    htmlFor="content-import-file"
-                    className={buttonClasses({ variant: "secondary", size: "sm", className: "cursor-pointer" })}
-                  >
-                    <Icon name="upload" size={15} />
-                    {m.contentAdmin.importFile}
-                  </label>
-                  <span className="min-w-0 truncate text-xs text-text-muted">
-                    {importFile ? `${importFile.name} · ${formatBytes(importFile.size, locale)}` : "—"}
-                  </span>
+              <div
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  if (uploadPhase === "idle") setDropActive(true);
+                }}
+                onDragLeave={() => setDropActive(false)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDropActive(false);
+                  if (uploadPhase !== "idle") return;
+                  pickFile(event.dataTransfer.files?.[0] ?? null);
+                }}
+                className={cn(
+                  "mt-4 rounded-lg border border-dashed p-3 transition-colors",
+                  dropActive ? "border-primary bg-primary-soft/40" : "border-border",
+                )}
+              >
+                <div className="grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <input
+                      ref={fileRef}
+                      id="content-import-file"
+                      type="file"
+                      accept=".json,.md,.markdown,application/json,text/markdown,text/plain"
+                      onChange={(event) => pickFile(event.target.files?.[0] ?? null)}
+                      disabled={uploadPhase !== "idle"}
+                      className="sr-only"
+                    />
+                    <label
+                      htmlFor="content-import-file"
+                      className={buttonClasses({ variant: "secondary", size: "sm", className: "cursor-pointer" })}
+                    >
+                      <Icon name="upload" size={15} />
+                      {m.contentAdmin.importFile}
+                    </label>
+                    <span className="min-w-0 truncate text-xs text-text-muted">
+                      {importFile
+                        ? `${importFile.name} · ${formatBytes(importFile.size, locale)}`
+                        : m.contentAdmin.importDrop}
+                    </span>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-text-muted" htmlFor="content-import-format">
+                      {m.contentAdmin.importFormat}
+                    </label>
+                    <select
+                      id="content-import-format"
+                      value={importFormat}
+                      onChange={(event) => setImportFormat(event.target.value === "markdown" ? "markdown" : "json")}
+                      disabled={uploadPhase !== "idle"}
+                      className="h-10 w-full rounded-md border border-border bg-bg px-3 text-sm text-text focus:border-primary focus:outline-none"
+                    >
+                      <option value="json">JSON</option>
+                      <option value="markdown">Markdown</option>
+                    </select>
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs text-text-muted" htmlFor="content-import-format">
-                    {m.contentAdmin.importFormat}
-                  </label>
-                  <select
-                    id="content-import-format"
-                    value={importFormat}
-                    onChange={(event) => setImportFormat(event.target.value === "markdown" ? "markdown" : "json")}
-                    disabled={uploadPhase !== "idle"}
-                    className="h-10 w-full rounded-md border border-border bg-bg px-3 text-sm text-text focus:border-primary focus:outline-none"
-                  >
-                    <option value="json">JSON</option>
-                    <option value="markdown">Markdown</option>
-                  </select>
-                </div>
+                {dropActive ? (
+                  <p className="mt-2 text-center text-xs font-bold text-text">{m.contentAdmin.importDropActive}</p>
+                ) : null}
               </div>
 
               {uploadPhase !== "idle" ? (
@@ -1156,10 +1637,21 @@ export default function AdminContentPage() {
                         </p>
                       ) : null}
                       {job.error ? <p className="mt-1 text-[11px] text-danger">{job.error}</p> : null}
-                      <div className="mt-2 flex flex-wrap gap-2">
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
                         {["preview", "queued", "processing", "failed"].includes(job.status) ? (
                           <Button variant="ghost" size="sm" onClick={() => void refreshJob(job)}>
                             {m.contentAdmin.refreshJob}
+                          </Button>
+                        ) : null}
+                        {job.status === "queued" || job.status === "processing" ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            loading={busyId === job.id}
+                            disabled={busyId === job.id}
+                            onClick={() => void processJob(job)}
+                          >
+                            {m.contentAdmin.processNow}
                           </Button>
                         ) : null}
                         {job.status === "completed" || job.status === "failed" ? (
@@ -1167,7 +1659,56 @@ export default function AdminContentPage() {
                             {m.contentAdmin.downloadReport}
                           </Button>
                         ) : null}
+                        {job.report?.rows?.length || job.report?.errors?.length ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setJobDetails(jobDetails === job.id ? null : job.id)}
+                          >
+                            {jobDetails === job.id ? m.contentAdmin.jobHideDetails : m.contentAdmin.jobDetails}
+                          </Button>
+                        ) : null}
                       </div>
+                      {job.status === "queued" || job.status === "processing" ? (
+                        <p className="mt-1 text-[11px] text-text-muted">{m.contentAdmin.processHint}</p>
+                      ) : null}
+                      {jobDetails === job.id ? (
+                        <div className="mt-2 grid gap-2 rounded-md bg-surface-2/40 p-2 text-[11px] text-text-muted">
+                          {job.report?.rows?.length ? (
+                            <div>
+                              <p className="font-bold text-text">{m.contentAdmin.jobRows}</p>
+                              <ul className="mt-1 grid gap-1">
+                                {job.report.rows.map((row, index) => (
+                                  <li key={`${row.slug}-${index}`} className="flex flex-wrap gap-2">
+                                    <span dir="ltr" className="font-semibold text-text">
+                                      {row.slug}
+                                    </span>
+                                    <span>{row.status}</span>
+                                    {row.questionCount !== undefined ? (
+                                      <span>
+                                        {formatNumber(row.questionCount, locale)} {m.contentAdmin.questions}
+                                      </span>
+                                    ) : null}
+                                    {row.message ? <span className="text-danger">{row.message}</span> : null}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ) : null}
+                          {job.report?.errors?.length ? (
+                            <div>
+                              <p className="font-bold text-danger">{m.contentAdmin.jobErrors}</p>
+                              <ul className="mt-1 grid gap-1">
+                                {job.report.errors.map((issue, index) => (
+                                  <li key={`${issue.path}-${index}`}>
+                                    <span dir="ltr">{issue.path}</span>: {issue.message}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -1177,67 +1718,182 @@ export default function AdminContentPage() {
         ) : null}
 
         {tab === "requests" ? (
-          <section className="mt-4">
+          <section className="mt-4 grid gap-4">
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { value: "all", label: m.common.all, count: requestCounts.all },
+                  { value: "pending", label: m.contentAdmin.requestStatus.pending, count: requestCounts.pending },
+                  { value: "executed", label: m.contentAdmin.requestStatus.executed, count: requestCounts.executed },
+                  { value: "rejected", label: m.contentAdmin.requestStatus.rejected, count: requestCounts.rejected },
+                ] satisfies Array<{ value: RequestStatusFilter; label: string; count: number }>
+              ).map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  aria-pressed={requestStatus === item.value}
+                  onClick={() => setRequestStatus(item.value)}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-xs transition-colors",
+                    requestStatus === item.value
+                      ? "border-primary/40 bg-primary-soft font-bold text-text"
+                      : "border-border text-text-muted hover:text-text",
+                  )}
+                >
+                  {item.label} <span className="tabular-nums opacity-70">({formatNumber(item.count, locale)})</span>
+                </button>
+              ))}
+            </div>
+            <Input
+              type="search"
+              value={requestSearch}
+              onChange={(event) => setRequestSearch(event.target.value)}
+              placeholder={m.contentAdmin.requestSearch}
+              aria-label={m.contentAdmin.requestSearch}
+              className="h-10 text-xs"
+            />
             <Card>
-              {requests.length === 0 ? (
-                <p className="text-sm text-text-muted">{m.contentAdmin.requestsEmpty}</p>
+              {requestsLoading && requests.length === 0 ? (
+                <p className="text-sm text-text-muted" role="status">
+                  {m.common.loading}
+                </p>
+              ) : requests.length === 0 ? (
+                <p className="text-sm text-text-muted">
+                  {requestSearch.trim() ? m.contentAdmin.examsFilteredEmpty : m.contentAdmin.requestsEmpty}
+                </p>
               ) : (
                 <ul className="grid gap-2">
-                  {requests.map((request) => (
-                    <li
-                      key={request.id}
-                      className="flex flex-wrap items-start justify-between gap-3 rounded-md border border-border p-3"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-text">{request.name_fa}</p>
-                        <p className="mt-1 text-xs text-text-muted" dir="ltr">
-                          {request.slug}
-                        </p>
-                        <p className="mt-1 text-xs leading-6 text-text-muted">{request.reason}</p>
-                        <p className="mt-1 text-[11px] text-text-muted">
-                          {formatDate(request.created_at, locale)} ·{" "}
-                          <span dir="ltr">{request.requested_by.slice(0, 8)}</span>
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge
-                          tone={
-                            request.status === "executed"
-                              ? "success"
-                              : request.status === "pending"
-                                ? "warning"
-                                : request.status === "rejected"
-                                  ? "danger"
-                                  : "neutral"
-                          }
-                        >
-                          {m.contentAdmin.requestStatus[request.status]}
-                        </Badge>
+                  {requests.map((request) => {
+                    const approveKey = `request-${request.id}-approve`;
+                    const rejectKey = `request-${request.id}-reject`;
+                    return (
+                      <li key={request.id} className="rounded-md border border-border p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-text">{request.name_fa}</p>
+                            <p className="mt-1 text-xs text-text-muted" dir="ltr">
+                              {request.slug}
+                            </p>
+                            <p className="mt-1 text-xs leading-6 text-text-muted">{request.reason}</p>
+                            <p className="mt-1 text-[11px] text-text-muted">
+                              {m.contentAdmin.requestedBy}:{" "}
+                              {request.requested_by_name ?? (
+                                <span dir="ltr">{request.requested_by.slice(0, 8)}</span>
+                              )}
+                              {request.requested_by_phone ? ` · ${request.requested_by_phone}` : ""} ·{" "}
+                              {formatDate(request.created_at, locale)}
+                            </p>
+                            {request.decided_at ? (
+                              <p className="mt-1 text-[11px] text-text-muted">
+                                {m.contentAdmin.decisionBy}:{" "}
+                                {request.decided_by_name ?? (
+                                  <span dir="ltr">{request.decided_by?.slice(0, 8) ?? "—"}</span>
+                                )}{" "}
+                                · {m.contentAdmin.decisionAt}: {formatDate(request.decided_at, locale)}
+                              </p>
+                            ) : null}
+                          </div>
+                          <Badge
+                            tone={
+                              request.status === "executed"
+                                ? "success"
+                                : request.status === "pending"
+                                  ? "warning"
+                                  : request.status === "rejected"
+                                    ? "danger"
+                                    : "neutral"
+                            }
+                          >
+                            {m.contentAdmin.requestStatus[request.status]}
+                          </Badge>
+                        </div>
                         {request.status === "pending" ? (
-                          <>
-                            <Button
-                              size="sm"
-                              disabled={busyId === request.id}
-                              onClick={() => void decideRequest(request, "approve")}
-                            >
-                              {m.contentAdmin.approve}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={busyId === request.id}
-                              onClick={() => void decideRequest(request, "reject")}
-                            >
-                              {m.contentAdmin.reject}
-                            </Button>
-                          </>
+                          armed === approveKey || armed === rejectKey ? (
+                            <div className="mt-3 grid gap-2 rounded-md border border-primary/30 bg-primary-soft/30 p-3">
+                              <p className="text-xs text-text-muted">
+                                {fill(
+                                  armed === approveKey
+                                    ? m.contentAdmin.requestApproveConfirm
+                                    : m.contentAdmin.requestRejectConfirm,
+                                  { name: request.name_fa },
+                                )}
+                              </p>
+                              <Input
+                                label={m.contentAdmin.requestDecisionNote}
+                                value={requestNote}
+                                onChange={(event) => setRequestNote(event.target.value)}
+                                maxLength={1000}
+                              />
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  size="sm"
+                                  disabled={busyId === request.id}
+                                  onClick={() =>
+                                    void decideRequest(request, armed === approveKey ? "approve" : "reject")
+                                  }
+                                >
+                                  {armed === approveKey
+                                    ? m.contentAdmin.requestApproveAction
+                                    : m.contentAdmin.requestRejectAction}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => {
+                                    setArmed(null);
+                                    setRequestNote("");
+                                  }}
+                                >
+                                  {m.common.cancel}
+                                </Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              <Button
+                                size="sm"
+                                disabled={busyId === request.id}
+                                onClick={() => {
+                                  setArmed(approveKey);
+                                  setRequestNote("");
+                                }}
+                              >
+                                {m.contentAdmin.approve}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={busyId === request.id}
+                                onClick={() => {
+                                  setArmed(rejectKey);
+                                  setRequestNote("");
+                                }}
+                              >
+                                {m.contentAdmin.reject}
+                              </Button>
+                            </div>
+                          )
                         ) : null}
-                      </div>
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </Card>
+            {requests.length > 0 && requests.length < requestTotal ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={requestsLoading}
+                onClick={() => void fetchRequests(requests.length, true)}
+              >
+                {m.contentAdmin.loadMore} ·{" "}
+                {fill(m.contentAdmin.shownOf, {
+                  shown: formatNumber(requests.length, locale),
+                  total: formatNumber(requestTotal, locale),
+                })}
+              </Button>
+            ) : null}
           </section>
         ) : null}
 
@@ -1287,10 +1943,19 @@ export default function AdminContentPage() {
                       <span dir="ltr">{ops.queues.names.join(", ")}</span>
                     </div>
                   </div>
-                  <div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button variant="ghost" size="sm" onClick={() => void loadOps()}>
-                      {m.contentAdmin.refreshJob}
+                      {m.contentAdmin.refresh}
                     </Button>
+                    {opsUpdatedAt ? (
+                      <span className="text-[11px] text-text-muted">
+                        {m.contentAdmin.opsUpdatedAt}:{" "}
+                        {new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : "en-US", {
+                          dateStyle: "short",
+                          timeStyle: "medium",
+                        }).format(opsUpdatedAt)}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               )}

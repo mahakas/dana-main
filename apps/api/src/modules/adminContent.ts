@@ -26,6 +26,20 @@ const ImportQuerySchema = z.object({
   format: z.enum(["json", "markdown"]).optional(),
 });
 
+const ExamListQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  status: z.enum(["all", "active", "inactive", "archived"]).default("all"),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+const ArchiveRequestListQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  status: z.enum(["all", "pending", "executed", "rejected"]).default("all"),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
 const ExamPatchSchema = z
   .object({
     nameFa: z.string().trim().min(2).max(200).optional(),
@@ -199,15 +213,53 @@ export async function registerAdminContentRoutes(app: FastifyInstance, deps: Rou
   app.get(
     "/v1/admin/content/exams",
     { preHandler: [app.authenticate, app.requireAdmin("content.read")] },
-    async (_request, reply) => {
-      const result = await db.query<ExamAdminRow>(
+    async (request, reply) => {
+      const query = parseInput(ExamListQuerySchema, request.query ?? {});
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (query.q) {
+        params.push(`%${query.q}%`);
+        const like = `$${params.length}`;
+        where.push(
+          `(e.name_fa ILIKE ${like} OR e.name_en ILIKE ${like} OR e.slug ILIKE ${like}
+            OR e.country ILIKE ${like} OR e.grade ILIKE ${like} OR e.exam_type ILIKE ${like})`,
+        );
+      }
+      if (query.status === "archived") where.push("e.deleted_at IS NOT NULL");
+      else if (query.status === "active") where.push("e.deleted_at IS NULL AND e.is_active");
+      else if (query.status === "inactive") where.push("e.deleted_at IS NULL AND NOT e.is_active");
+      const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+      const limitParam = params.length + 1;
+      const offsetParam = params.length + 2;
+      const result = await db.query<ExamAdminRow & { filtered_total?: number }>(
         `SELECT e.*,
-                (SELECT count(*)::int FROM official_exam_questions q WHERE q.exam_id = e.id) AS question_count
+                (SELECT count(*)::int FROM official_exam_questions q WHERE q.exam_id = e.id) AS question_count,
+                count(*) OVER()::int AS filtered_total
            FROM official_exams e
+           ${whereSql}
           ORDER BY e.deleted_at NULLS FIRST, e.updated_at DESC
-          LIMIT 200`,
+          LIMIT $${limitParam} OFFSET $${offsetParam}`,
+        [...params, query.limit, query.offset],
       );
-      return reply.send({ items: result.rows.map(toExamAdmin) });
+      const counts = await db.query<{
+        all: number;
+        active: number;
+        inactive: number;
+        archived: number;
+        questions: number;
+      }>(
+        `SELECT count(*)::int AS all,
+                count(*) FILTER (WHERE deleted_at IS NULL AND is_active)::int AS active,
+                count(*) FILTER (WHERE deleted_at IS NULL AND NOT is_active)::int AS inactive,
+                count(*) FILTER (WHERE deleted_at IS NOT NULL)::int AS archived,
+                (SELECT count(*)::int FROM official_exam_questions) AS questions
+           FROM official_exams`,
+      );
+      return reply.send({
+        items: result.rows.map(toExamAdmin),
+        total: result.rows[0]?.filtered_total ?? 0,
+        counts: counts.rows[0] ?? { all: 0, active: 0, inactive: 0, archived: 0, questions: 0 },
+      });
     },
   );
 
@@ -229,16 +281,52 @@ export async function registerAdminContentRoutes(app: FastifyInstance, deps: Rou
   app.get(
     "/v1/admin/content/exams/archive-requests",
     { preHandler: [app.authenticate, app.requireAdmin("content.read")] },
-    async (_request, reply) => {
+    async (request, reply) => {
+      const query = parseInput(ArchiveRequestListQuerySchema, request.query ?? {});
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (query.status !== "all") {
+        params.push(query.status);
+        where.push(`r.status = $${params.length}`);
+      }
+      if (query.q) {
+        params.push(`%${query.q}%`);
+        const like = `$${params.length}`;
+        where.push(
+          `(e.name_fa ILIKE ${like} OR e.slug ILIKE ${like} OR r.reason ILIKE ${like}
+            OR u.name ILIKE ${like} OR u.phone ILIKE ${like})`,
+        );
+      }
+      const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+      const limitParam = params.length + 1;
+      const offsetParam = params.length + 2;
       const result = await db.query(
         `SELECT r.id, r.exam_id, r.reason, r.requested_by, r.status, r.decided_by, r.decided_at, r.created_at,
-                e.slug, e.name_fa
+                e.slug, e.name_fa,
+                u.name AS requested_by_name, u.phone AS requested_by_phone,
+                d.name AS decided_by_name,
+                count(*) OVER()::int AS filtered_total
            FROM content_exam_archive_requests r
            JOIN official_exams e ON e.id = r.exam_id
+           LEFT JOIN users u ON u.id = r.requested_by
+           LEFT JOIN users d ON d.id = r.decided_by
+           ${whereSql}
           ORDER BY r.created_at DESC
-          LIMIT 100`,
+          LIMIT $${limitParam} OFFSET $${offsetParam}`,
+        [...params, query.limit, query.offset],
       );
-      return reply.send({ items: result.rows });
+      const counts = await db.query<{ all: number; pending: number; executed: number; rejected: number }>(
+        `SELECT count(*)::int AS all,
+                count(*) FILTER (WHERE status = 'pending')::int AS pending,
+                count(*) FILTER (WHERE status = 'executed')::int AS executed,
+                count(*) FILTER (WHERE status = 'rejected')::int AS rejected
+           FROM content_exam_archive_requests`,
+      );
+      return reply.send({
+        items: result.rows,
+        total: (result.rows[0] as { filtered_total?: number } | undefined)?.filtered_total ?? 0,
+        counts: counts.rows[0] ?? { all: 0, pending: 0, executed: 0, rejected: 0 },
+      });
     },
   );
 
@@ -261,8 +349,10 @@ export async function registerAdminContentRoutes(app: FastifyInstance, deps: Rou
         [id],
       );
       const versions = await db.query(
-        `SELECT version, reason, created_by, created_at
-           FROM official_exam_versions WHERE exam_id = $1 ORDER BY version DESC`,
+        `SELECT v.version, v.reason, v.created_by, v.created_at, u.name AS created_by_name
+           FROM official_exam_versions v
+           LEFT JOIN users u ON u.id = v.created_by
+          WHERE v.exam_id = $1 ORDER BY v.version DESC`,
         [id],
       );
       return reply.send({ exam: toExamAdmin(exam), questions: questions.rows, versions: versions.rows });
@@ -275,8 +365,10 @@ export async function registerAdminContentRoutes(app: FastifyInstance, deps: Rou
     async (request, reply) => {
       const { id } = parseInput(IdParamsSchema, request.params);
       const versions = await db.query(
-        `SELECT version, snapshot, reason, created_by, created_at
-           FROM official_exam_versions WHERE exam_id = $1 ORDER BY version DESC`,
+        `SELECT v.version, v.snapshot, v.reason, v.created_by, v.created_at, u.name AS created_by_name
+           FROM official_exam_versions v
+           LEFT JOIN users u ON u.id = v.created_by
+          WHERE v.exam_id = $1 ORDER BY v.version DESC`,
         [id],
       );
       return reply.send({ items: versions.rows });
@@ -291,6 +383,7 @@ export async function registerAdminContentRoutes(app: FastifyInstance, deps: Rou
       const { id } = parseInput(IdParamsSchema, request.params);
       const body = parseInput(ExamPatchSchema, request.body);
       const actor = currentUser(request);
+      let beforeExam: Record<string, unknown> | null = null;
       const updated = await (db.transaction ?? (<T>(work: (tx: typeof db) => Promise<T>) => work(db)))(async (tx) => {
         const currentResult = await tx.query<ExamAdminRow>(
           `SELECT e.*,
@@ -320,6 +413,7 @@ export async function registerAdminContentRoutes(app: FastifyInstance, deps: Rou
             await tx.query(`SELECT prompt, options, answer, explanation, difficulty, year, order_idx FROM official_exam_questions WHERE exam_id = $1 ORDER BY order_idx, id`, [id])
           ).rows,
         };
+        beforeExam = oldSnapshot.exam;
         await tx.query(
           `INSERT INTO official_exam_versions (exam_id, version, snapshot, reason, created_by)
            VALUES ($1, $2, $3::jsonb, $4, $5) ON CONFLICT (exam_id, version) DO NOTHING`,
@@ -399,7 +493,12 @@ export async function registerAdminContentRoutes(app: FastifyInstance, deps: Rou
         action: "admin.content.exam.update",
         entity: "official_exam",
         entityId: id,
-        diff: { fields: Object.keys(body), version: updated.version, adminReason: request.adminReason },
+        diff: {
+          fields: Object.keys(body),
+          before: beforeExam,
+          after: toExamAdmin(updated),
+          adminReason: request.adminReason,
+        },
         ip: request.ip,
       });
       return reply.send({ exam: toExamAdmin(updated) });

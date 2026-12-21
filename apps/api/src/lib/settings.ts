@@ -8,6 +8,7 @@ import type { Db } from "../db.js";
  * جدول ذخیره نمی‌شود؛ راز فقط در env/گاوصندوق می‌ماند.
  */
 export interface BooleanSettingDefinition {
+  group: string;
   type: "boolean";
   defaultValue: boolean;
   labelFa: string;
@@ -17,6 +18,7 @@ export interface BooleanSettingDefinition {
 }
 
 export interface NumberSettingDefinition {
+  group: string;
   type: "number";
   defaultValue: number;
   min: number;
@@ -28,6 +30,7 @@ export interface NumberSettingDefinition {
 }
 
 export interface TextSettingDefinition {
+  group: string;
   type: "text";
   defaultValue: string;
   maxLength: number;
@@ -57,6 +60,7 @@ export function isValidSettingValue(definition: RuntimeSettingDefinition, value:
 
 export const RUNTIME_SETTINGS = {
   maintenance_mode: {
+    group: "platform",
     type: "boolean",
     defaultValue: false,
     labelFa: "حالت تعمیر",
@@ -65,6 +69,7 @@ export const RUNTIME_SETTINGS = {
     descriptionEn: "When on, new sign-in code requests are blocked; active sessions keep working.",
   },
   ai_chat_enabled: {
+    group: "chat",
     type: "boolean",
     defaultValue: true,
     labelFa: "چت معلم",
@@ -74,6 +79,7 @@ export const RUNTIME_SETTINGS = {
       "AI answers in teacher chat; when off, user messages are saved but no answer is generated.",
   },
   ai_quiz_enabled: {
+    group: "chat",
     type: "boolean",
     defaultValue: true,
     labelFa: "ساخت کوییز",
@@ -82,6 +88,7 @@ export const RUNTIME_SETTINGS = {
     descriptionEn: "Generating quizzes from study materials with AI.",
   },
   english_enabled: {
+    group: "platform",
     type: "boolean",
     defaultValue: true,
     labelFa: "رابط انگلیسی (English)",
@@ -92,6 +99,7 @@ export const RUNTIME_SETTINGS = {
       "When off, the language switcher is hidden and the UI stays in Persian for everyone; when on, users can switch to English.",
   },
   chat_max_tokens: {
+    group: "chat",
     type: "number",
     defaultValue: 1500,
     min: 256,
@@ -104,6 +112,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum completion tokens for each teacher chat reply (default 1500, per doc 08); later chat requests use the new cap.",
   },
   quiz_max_tokens: {
+    group: "chat",
     type: "number",
     defaultValue: 2000,
     min: 256,
@@ -116,6 +125,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum output tokens for quiz generation from study materials (default 2000, per doc 08); every model call must be capped.",
   },
   otp_ttl_seconds: {
+    group: "security",
     type: "number",
     defaultValue: 300,
     min: 60,
@@ -128,6 +138,7 @@ export const RUNTIME_SETTINGS = {
       "How many seconds a sign-in code stays valid (default 300 seconds = 5 minutes, per doc 01). Short-lived codes shrink the attack window (OWASP).",
   },
   otp_max_attempts: {
+    group: "security",
     type: "number",
     defaultValue: 5,
     min: 3,
@@ -140,6 +151,7 @@ export const RUNTIME_SETTINGS = {
       "After this many wrong tries the code is invalidated (default 5, per doc 01); guessing a 6-digit code stays impractical.",
   },
   otp_phone_codes_per_10min: {
+    group: "security",
     type: "number",
     defaultValue: 3,
     min: 1,
@@ -152,6 +164,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum new-code requests for one phone number per 10 minutes (default 3); blocks SMS flooding and code bombing.",
   },
   otp_ip_limit_per_hour: {
+    group: "security",
     type: "number",
     defaultValue: 10,
     min: 5,
@@ -164,6 +177,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum code requests from one network address per hour (default 10); blocks spreading an attack across numbers.",
   },
   session_ttl_days: {
+    group: "security",
     type: "number",
     defaultValue: 30,
     min: 1,
@@ -176,6 +190,7 @@ export const RUNTIME_SETTINGS = {
       "A sign-in session on each device stays valid for this many days and restarts whenever it refreshes automatically, so returning to the site or opening a new tab does not ask for a code again. Defaults to 30 days, maximum 90.",
   },
   chat_pinning_enabled: {
+    group: "chat",
     type: "boolean",
     defaultValue: true,
     labelFa: "پین‌کردن گفتگو",
@@ -186,6 +201,7 @@ export const RUNTIME_SETTINGS = {
       "Users can pin a conversation to the top of chat history; when off, pinning and unpinning are blocked but existing pins stay listed.",
   },
   materials_upload_enabled: {
+    group: "materials",
     type: "boolean",
     defaultValue: true,
     labelFa: "آپلود فایل درسی",
@@ -196,6 +212,7 @@ export const RUNTIME_SETTINGS = {
       "Uploading new study files (text, PDF, Word, and images); when off, uploads are blocked but existing files stay available in chat and quizzes.",
   },
   materials_upload_progress_enabled: {
+    group: "materials",
     type: "boolean",
     defaultValue: true,
     labelFa: "نمایش پیشرفت آپلود فایل",
@@ -206,6 +223,7 @@ export const RUNTIME_SETTINGS = {
       "While a study file uploads, a progress bar shows uploaded amount (KB/MB) and percent; when off, only the general uploading message stays and the upload itself works as before.",
   },
   rag_embeddings_enabled: {
+    group: "chat",
     type: "boolean",
     defaultValue: true,
     labelFa: "جستجوی معنایی مواد درسی (بردار)",
@@ -216,6 +234,7 @@ export const RUNTIME_SETTINGS = {
       "When a material is uploaded or edited, semantic vectors are built for its chunks, stored in pgvector, and chat searches with keyword plus semantic similarity; topic-based generation (topic quizzes, flashcards, and oral questions) also puts semantically close chunks first in the context. When off, no vectors are built and search and topic generation fall back to the previous behavior. Vectors are stored only when a 1024-dimension embedding model is available; a missing embedding service never breaks upload or chat.",
   },
   materials_presigned_upload_enabled: {
+    group: "materials",
     type: "boolean",
     defaultValue: true,
     labelFa: "آپلود مستقیم فایل به فضای ذخیره‌سازی",
@@ -226,6 +245,7 @@ export const RUNTIME_SETTINGS = {
       "When on and a public storage endpoint is configured on the server, the browser uploads the file directly with a short-lived signed link (five minutes) and the Dana server only starts and finishes the upload; when off, uploads go through the server as before and existing files are untouched.",
   },
   materials_processing_queue_enabled: {
+    group: "materials",
     type: "boolean",
     defaultValue: true,
     labelFa: "پردازش فایل در صف پس‌زمینه",
@@ -236,6 +256,7 @@ export const RUNTIME_SETTINGS = {
       "When on, reading the file text (PDF, images, Word) runs after upload in a background queue by a separate worker and the material shows a processing status meanwhile; when off, processing happens inside the upload request as before.",
   },
   rag_chunk_max_tokens: {
+    group: "chat",
     type: "number",
     defaultValue: 800,
     min: 200,
@@ -248,6 +269,7 @@ export const RUNTIME_SETTINGS = {
       "Extracted text is split into chunks of at most this many tokens for search (default 800 per doc 08); changes only affect later uploads and edits.",
   },
   rag_chunk_overlap_tokens: {
+    group: "chat",
     type: "number",
     defaultValue: 150,
     min: 0,
@@ -260,6 +282,7 @@ export const RUNTIME_SETTINGS = {
       "This many tokens carry over from the end of each chunk into the next so boundary sentences are not lost (default 150 per doc 08); must stay below the per-chunk token cap.",
   },
   chat_sources_enabled: {
+    group: "chat",
     type: "boolean",
     defaultValue: true,
     labelFa: "نمایش منابع پاسخ چت",
@@ -270,6 +293,7 @@ export const RUNTIME_SETTINGS = {
       "Under each chat answer, the list of used sources (file title and page number) is shown; when off, no source list is shown or stored, but the answer itself is generated as before.",
   },
   materials_text_edit_enabled: {
+    group: "materials",
     type: "boolean",
     defaultValue: true,
     labelFa: "ویرایش متن استخراجی مواد درسی",
@@ -280,6 +304,7 @@ export const RUNTIME_SETTINGS = {
       "Users can view and correct the text read from their file on the materials page; on save, old chunks are replaced and the new text is re-chunked. When off, saving edits is blocked while viewing text and existing files remain.",
   },
   materials_scanned_pdf_ocr_enabled: {
+    group: "materials",
     type: "boolean",
     defaultValue: true,
     labelFa: "خواندن متن PDF اسکن‌شده (OCR صفحه‌ها)",
@@ -290,6 +315,7 @@ export const RUNTIME_SETTINGS = {
       "If a PDF has no text layer (a scanned image), its pages are rendered and read as text; when off, scanned PDFs are rejected with a clear message and pages must be uploaded as images instead.",
   },
   materials_scanned_pdf_max_pages: {
+    group: "materials",
     type: "number",
     defaultValue: 10,
     min: 1,
@@ -302,6 +328,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum number of pages OCRed for a scanned PDF in one upload (default 10); larger scanned files are rejected with a Persian message so an upload never runs long without an answer and the file must be split into smaller parts.",
   },
   rag_query_rewrite_enabled: {
+    group: "chat",
     type: "boolean",
     defaultValue: false,
     labelFa: "بازنویسی پرسش برای جستوجوی جزوه",
@@ -312,6 +339,7 @@ export const RUNTIME_SETTINGS = {
       "When on, before semantic search over study materials, a short model call rewrites the question into a complete search-ready form (for example resolving 'give an example' from earlier turns), and the rewrite is added next to the original question for the search embedding. The original question is never dropped: keyword search and the not-found gate still use it, and on any model failure search continues with the original question. This call's usage is recorded separately. Off by default because it adds one model call and some latency.",
   },
   rag_rerank_enabled: {
+    group: "chat",
     type: "boolean",
     defaultValue: false,
     labelFa: "رتبه‌بندی دوباره نتایج جستوجوی جزوه",
@@ -322,6 +350,7 @@ export const RUNTIME_SETTINGS = {
       "When on, up to 20 relevant candidates from hybrid search are re-ordered by a cross-encoder re-ranker service (separate server service at the RERANK_BASE_URL env address) and the top 8 become chat context. Candidates scoring near zero with the cross-encoder are dropped so false semantic similarity (an unrelated question can reach 0.46 cosine) cannot pass the not-found gate. A missing or failing re-ranker silently falls back to the current hybrid order. Off by default until its server cost is measured.",
   },
   exam_prep_enabled: {
+    group: "learning",
     type: "boolean",
     defaultValue: true,
     labelFa: "برنامه آمادگی امتحان (Exam Prep)",
@@ -332,6 +361,7 @@ export const RUNTIME_SETTINGS = {
       "Building exam plans from ready study materials: AI extracts topics and spreads them over the days up to the exam date. When off, creating new plans is blocked, while existing plans and topics stay viewable and editable.",
   },
   exam_prep_max_tokens: {
+    group: "learning",
     type: "number",
     defaultValue: 2500,
     min: 256,
@@ -344,6 +374,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum output tokens when generating an exam plan from materials (default 2500 per doc 08); changes apply to later plan requests immediately.",
   },
   flashcards_enabled: {
+    group: "learning",
     type: "boolean",
     defaultValue: true,
     labelFa: "فلش‌کارت و مرور فاصله‌دار",
@@ -354,6 +385,7 @@ export const RUNTIME_SETTINGS = {
       "Creating flashcards (manual or AI-generated from materials/topics) and SM-2 spaced review; when off, creating new cards is blocked while existing cards remain and can still be reviewed.",
   },
   quiz_essay_grading_enabled: {
+    group: "chat",
     type: "boolean",
     defaultValue: true,
     labelFa: "تصحیح خودکار پاسخ تشریحی",
@@ -364,6 +396,7 @@ export const RUNTIME_SETTINGS = {
       "Essay quiz answers are scored by a model call against the question rubric (doc 08 §3.5); when off, essay questions stay pending review and are excluded from the quiz score.",
   },
   quiz_essay_grading_max_tokens: {
+    group: "chat",
     type: "number",
     defaultValue: 1000,
     min: 256,
@@ -376,6 +409,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum output tokens per essay-grading call; changes apply to later gradings immediately.",
   },
   flashcard_first_interval_days: {
+    group: "learning",
     type: "number",
     defaultValue: 1,
     min: 1,
@@ -388,6 +422,7 @@ export const RUNTIME_SETTINGS = {
       "In SM-2 the first successful review interval is 1 day (review tomorrow); this setting is that first interval and only affects later reviews, not already-scheduled cards.",
   },
   flashcard_second_interval_days: {
+    group: "learning",
     type: "number",
     defaultValue: 6,
     min: 2,
@@ -400,6 +435,7 @@ export const RUNTIME_SETTINGS = {
       "In SM-2 the second successful review interval is 6 days, after which each interval is multiplied by the card's ease factor; this setting is that second interval.",
   },
   mastery_learning_threshold: {
+    group: "learning",
     type: "number",
     defaultValue: 40,
     min: 0,
@@ -412,6 +448,7 @@ export const RUNTIME_SETTINGS = {
       "When a topic mastery score (0-100) reaches this threshold the topic becomes learning; mastered comes from the higher threshold setting. Changes only affect later quiz results.",
   },
   mastery_mastered_threshold: {
+    group: "learning",
     type: "number",
     defaultValue: 80,
     min: 1,
@@ -424,6 +461,7 @@ export const RUNTIME_SETTINGS = {
       "When a topic mastery score (0-100) reaches this threshold the topic becomes mastered; it must stay above the learning threshold or the server corrects it.",
   },
   exam_prep_sharing_enabled: {
+    group: "learning",
     type: "boolean",
     defaultValue: true,
     labelFa: "اشتراک‌گذاری برنامه امتحان با لینک",
@@ -434,6 +472,7 @@ export const RUNTIME_SETTINGS = {
       "A plan owner can create a read-only link to a plan and share it with classmates; when off, creating new links is blocked and existing links stop opening until it is turned back on. Creating a new link invalidates the previous one.",
   },
   mock_exam_enabled: {
+    group: "learning",
     type: "boolean",
     defaultValue: true,
     labelFa: "امتحان آزمایشی زمان‌دار",
@@ -444,6 +483,7 @@ export const RUNTIME_SETTINGS = {
       "Building a timed mock exam from an exam plan or ready materials, with a 0-100 score and per-topic weakness report; when off, creating new mock exams is blocked while past attempt results remain.",
   },
   mock_exam_max_tokens: {
+    group: "learning",
     type: "number",
     defaultValue: 4000,
     min: 256,
@@ -456,6 +496,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum output tokens when generating mock exam questions; changes apply to later mock exams immediately.",
   },
   mock_exam_default_duration_min: {
+    group: "learning",
     type: "number",
     defaultValue: 30,
     min: 5,
@@ -468,6 +509,7 @@ export const RUNTIME_SETTINGS = {
       "When a mock exam is created without a duration, this many minutes is the answer window; the server deadline uses the same value and late submissions (beyond a two-minute network grace) are rejected.",
   },
   oral_exam_enabled: {
+    group: "learning",
     type: "boolean",
     defaultValue: true,
     labelFa: "امتحان شفاهی",
@@ -478,6 +520,7 @@ export const RUNTIME_SETTINGS = {
       "Issuing spoken questions from plan topics and grading the student's spoken answer against a rubric (doc 08 §3.6); when off, no new questions are issued and no new answers are graded, while past scores remain.",
   },
   oral_exam_max_tokens: {
+    group: "learning",
     type: "number",
     defaultValue: 1000,
     min: 256,
@@ -490,6 +533,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum output tokens per oral question-generation and grading call; changes apply to later requests immediately.",
   },
   podcasts_enabled: {
+    group: "materials",
     type: "boolean",
     defaultValue: true,
     labelFa: "پادکست درسی",
@@ -500,6 +544,7 @@ export const RUNTIME_SETTINGS = {
       "Building lesson podcasts from ready materials or a plan topic: AI writes a two-voice script and the server turns it into MP3 with text-to-speech; when off, no new podcasts are created, while existing ones stay playable.",
   },
   podcast_max_tokens: {
+    group: "materials",
     type: "number",
     defaultValue: 1500,
     min: 256,
@@ -512,6 +557,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum output tokens when generating a podcast script; changes apply to later podcasts.",
   },
   media_stt_enabled: {
+    group: "materials",
     type: "boolean",
     defaultValue: true,
     labelFa: "تبدیل گفتار به متن روی سرور (رونویسی صدا)",
@@ -522,6 +568,7 @@ export const RUNTIME_SETTINGS = {
       "Spoken oral-exam answers are transcribed on the server (Whisper, Persian, doc 08 §7) and that transcript is graded; when off, audio uploads are blocked and only typed or browser-transcribed answers are graded. The transcription engine itself comes from server env (STT_BASE_URL or WHISPER_MODEL) and is never stored in this panel.",
   },
   media_processing_queue_enabled: {
+    group: "materials",
     type: "boolean",
     defaultValue: true,
     labelFa: "پردازش رسانه در صف پس‌زمینه",
@@ -532,6 +579,7 @@ export const RUNTIME_SETTINGS = {
       "Transcribing and grading spoken oral answers and building podcasts run in a background queue by a separate worker, with processing status shown to the user; when off, the same work happens inside the request itself.",
   },
   media_upload_progress_enabled: {
+    group: "materials",
     type: "boolean",
     defaultValue: true,
     labelFa: "نمایش پیشرفت آپلود فایل رسانه‌ای",
@@ -542,6 +590,7 @@ export const RUNTIME_SETTINGS = {
       "While a spoken-answer audio file or a chat image/PDF attachment uploads, the upload progress bar shows amount and percent; when off, only the general message stays and the upload itself works as before. This panel setting reaches the client through the public meta route.",
   },
   media_audio_max_mb: {
+    group: "materials",
     type: "number",
     defaultValue: 20,
     min: 1,
@@ -554,6 +603,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum size of a spoken-answer audio upload; the effective limit is the smaller of this cap and the server environment upload cap (MAX_UPLOAD_MB), enforced on the server.",
   },
   media_audio_max_seconds: {
+    group: "materials",
     type: "number",
     defaultValue: 600,
     min: 60,
@@ -566,6 +616,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum length of a spoken-answer audio file (default 600 seconds = 10 minutes per doc 08); the real duration is probed on the server and longer files are rejected.",
   },
   media_audio_retention_days: {
+    group: "materials",
     type: "number",
     defaultValue: 30,
     min: 1,
@@ -578,6 +629,7 @@ export const RUNTIME_SETTINGS = {
       "The original spoken-answer audio file is deleted from storage this many days after grading (30 days per the doc 04 retention table); the transcript and score remain. The background worker performs this cleanup.",
   },
   podcast_retention_days: {
+    group: "materials",
     type: "number",
     defaultValue: 90,
     min: 7,
@@ -590,6 +642,7 @@ export const RUNTIME_SETTINGS = {
       "A podcast MP3 is deleted from storage this many days after it was built (90 days per the doc 04 retention table); its script remains and downloading an expired file gives a Persian message. The background worker performs this cleanup.",
   },
   whiteboard_enabled: {
+    group: "learning",
     type: "boolean",
     defaultValue: true,
     labelFa: "تخته سفید تعاملی",
@@ -600,6 +653,7 @@ export const RUNTIME_SETTINGS = {
       "Drawing on a canvas, saving the scene (JSON) and image, and replaying the drawing; when off, creating, editing, and deleting boards is blocked, while existing boards stay viewable and replayable.",
   },
   payments_enabled: {
+    group: "payments",
     type: "boolean",
     defaultValue: true,
     labelFa: "پرداخت و خرید اشتراک",
@@ -610,6 +664,7 @@ export const RUNTIME_SETTINGS = {
       "Creating new orders and starting gateway payments; when off, existing payments and invoices stay untouched and only new purchases are blocked.",
   },
   wallet_topup_enabled: {
+    group: "payments",
     type: "boolean",
     defaultValue: true,
     labelFa: "شارژ کیف پول",
@@ -619,6 +674,7 @@ export const RUNTIME_SETTINGS = {
       "Topping up the wallet through the gateway; when off, new top-ups are blocked while balance and history stay viewable.",
   },
   payment_pending_expiry_minutes: {
+    group: "payments",
     type: "number",
     defaultValue: 15,
     min: 5,
@@ -631,6 +687,7 @@ export const RUNTIME_SETTINGS = {
       "A payment with no gateway return expires after this many minutes and is inquired in the reconciliation cycle (doc 09: 15 minutes).",
   },
   reconciliation_enabled: {
+    group: "payments",
     type: "boolean",
     defaultValue: true,
     labelFa: "تطبیق خودکار پرداخت‌های باز",
@@ -641,6 +698,7 @@ export const RUNTIME_SETTINGS = {
       "The background worker inquires stale pending payments every 10 minutes; paid ones are verified and fulfilled, failed ones are closed. Manual reconciliation from the admin panel always works.",
   },
   invoice_vat_percent: {
+    group: "payments",
     type: "number",
     defaultValue: 10,
     min: 0,
@@ -653,6 +711,7 @@ export const RUNTIME_SETTINGS = {
       "The VAT rate shown separately on the PDF invoice; the amount the customer paid does not change, only the invoice breakdown.",
   },
   parent_enabled: {
+    group: "family",
     type: "boolean",
     defaultValue: true,
     labelFa: "داشبورد والد و لینک فرزند",
@@ -663,6 +722,7 @@ export const RUNTIME_SETTINGS = {
       "Creating child link codes, redeeming them by a parent, and transferring a subscription to a linked child; when off, creating and redeeming codes and subscription transfer are blocked, while viewing linked children and revoking a link (by parent, student, or admin) always stay available so unwanted access can be cut immediately.",
   },
   teacher_enabled: {
+    group: "family",
     type: "boolean",
     defaultValue: true,
     labelFa: "فضای معلم و کلاس‌ها",
@@ -673,6 +733,7 @@ export const RUNTIME_SETTINGS = {
       "Teacher role requests, class creation, student joining with a class code, and class reports; when off, role requests and all class writes are blocked, while viewing existing classes remains.",
   },
   gamification_enabled: {
+    group: "engagement",
     type: "boolean",
     defaultValue: true,
     labelFa: "گیمیفیکیشن (زنجیره روزانه، XP و نشان‌ها)",
@@ -683,6 +744,7 @@ export const RUNTIME_SETTINGS = {
       "Daily streak computed in the Asia/Tehran time zone, XP points, and profile badges; when off, the streak response is zero and empty and the profile gamification card is hidden, while activity data stays untouched.",
   },
   family_subscription_transfer_enabled: {
+    group: "family",
     type: "boolean",
     defaultValue: true,
     labelFa: "انتقال اشتراک والد به فرزند",
@@ -693,6 +755,7 @@ export const RUNTIME_SETTINGS = {
       "A parent can transfer their active subscription to a linked child (doc 01 §3.10); when off, only this transfer is blocked while the parent's purchases and wallet stay as before. Transfers always require an active link and happen on the server.",
   },
   family_link_code_ttl_minutes: {
+    group: "family",
     type: "number",
     defaultValue: 30,
     min: 5,
@@ -705,6 +768,7 @@ export const RUNTIME_SETTINGS = {
       "How many minutes a one-time parent-child link code stays valid (default 30); a short lifetime shrinks the guessing window (OWASP: short TTL and single use for OTPs).",
   },
   family_link_code_max_attempts: {
+    group: "family",
     type: "number",
     defaultValue: 5,
     min: 3,
@@ -717,6 +781,7 @@ export const RUNTIME_SETTINGS = {
       "After this many wrong codes the link code is invalidated (default 5, like the sign-in OTP limit); guessing a 6-digit code stays impractical.",
   },
   daily_challenge_enabled: {
+    group: "engagement",
     type: "boolean",
     defaultValue: true,
     labelFa: "چالش روزانه",
@@ -727,6 +792,7 @@ export const RUNTIME_SETTINGS = {
       "One challenge question per user per day is generated from their own materials (or matched to their grade); the first answer awards XP. When off, no new challenges are generated and no new answers are recorded, while past challenges and XP remain.",
   },
   daily_challenge_xp: {
+    group: "engagement",
     type: "number",
     defaultValue: 30,
     min: 0,
@@ -739,6 +805,7 @@ export const RUNTIME_SETTINGS = {
       "XP awarded for the first daily-challenge answer (default 30); the amount is stored on the challenge row at completion, so later changes never rewrite past XP.",
   },
   daily_challenge_max_tokens: {
+    group: "engagement",
     type: "number",
     defaultValue: 800,
     min: 256,
@@ -751,6 +818,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum output tokens when generating the daily challenge question; applies to later challenges immediately.",
   },
   study_time_enabled: {
+    group: "learning",
     type: "boolean",
     defaultValue: true,
     labelFa: "ثبت زمان مطالعه",
@@ -761,6 +829,7 @@ export const RUNTIME_SETTINGS = {
       "While the page is visible the client sends a heartbeat each minute and the server adds it, capped by the setting below, to the daily study time (Tehran day) so the parent dashboard shows real minutes. When off, heartbeats are rejected and no new time is recorded, while past totals remain.",
   },
   study_heartbeat_max_seconds: {
+    group: "learning",
     type: "number",
     defaultValue: 60,
     min: 5,
@@ -773,6 +842,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum seconds one study heartbeat may add to the daily total (default 60); larger values are clamped on the server so a forgotten open tab cannot mint unlimited time.",
   },
   teacher_lessons_enabled: {
+    group: "family",
     type: "boolean",
     defaultValue: true,
     labelFa: "طرح درس و برگه تمرین معلم",
@@ -783,6 +853,7 @@ export const RUNTIME_SETTINGS = {
       "Approved teachers build lesson plans and practice worksheets from their own text or materials and export PDF/DOCX. When off, creating new ones is blocked while existing plans stay readable and exportable.",
   },
   teacher_lesson_max_tokens: {
+    group: "family",
     type: "number",
     defaultValue: 4096,
     min: 256,
@@ -795,6 +866,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum output tokens when generating a teacher lesson plan, worksheet, and multiple-choice quiz; applies to later creations immediately.",
   },
   teacher_lesson_quiz_questions: {
+    group: "family",
     type: "number",
     defaultValue: 5,
     min: 3,
@@ -807,6 +879,7 @@ export const RUNTIME_SETTINGS = {
       "Number of multiple-choice questions generated alongside the lesson plan and worksheet (default 5, between 3 and 10); changes apply to later lessons immediately and existing lessons stay unchanged.",
   },
   parent_weekly_digest_enabled: {
+    group: "family",
     type: "boolean",
     defaultValue: true,
     labelFa: "اعلان هفتگی والد",
@@ -817,6 +890,7 @@ export const RUNTIME_SETTINGS = {
       "Parents can receive a weekly digest per linked child (streak, study minutes, mastered topics) as an in-app notification and email. When off, future digests stop while existing parent preferences and sent digests remain.",
   },
   parent_weekly_digest_email_enabled: {
+    group: "family",
     type: "boolean",
     defaultValue: true,
     labelFa: "ایمیل خلاصه هفتگی والد",
@@ -827,6 +901,7 @@ export const RUNTIME_SETTINGS = {
       "In addition to the in-app notification, send the weekly digest to the parent's email (only if SMTP is configured in server env). When off, only the email send is blocked and the in-app notification is still stored. SMTP address and secrets live only in server env.",
   },
   parent_weekly_digest_interval_days: {
+    group: "family",
     type: "number",
     defaultValue: 7,
     min: 1,
@@ -839,6 +914,7 @@ export const RUNTIME_SETTINGS = {
       "Minimum interval in days between two weekly digests for each parent-child link (default 7). The background worker only processes links whose last digest is older than this interval, and concurrent runs are prevented by a conditional UPDATE ... RETURNING.",
   },
   parent_consent_email_enabled: {
+    group: "family",
     type: "boolean",
     defaultValue: true,
     labelFa: "ایمیل ثبت رضایت والد",
@@ -849,6 +925,7 @@ export const RUNTIME_SETTINGS = {
       "When a linked parent records under-13 consent, a notification email is sent to the parent email (only if SMTP is configured in the server environment). When off, only the email send is blocked and consent is still recorded as before. SMTP address and secrets live only in server env, never in this panel.",
   },
   android_assetlinks_fingerprints: {
+    group: "platform",
     type: "text",
     defaultValue: "",
     maxLength: 4000,
@@ -860,6 +937,7 @@ export const RUNTIME_SETTINGS = {
       "SHA-256 fingerprints of the TWA signing certificate, one per line or comma-separated (for example AA:BB:...). This value is public and served at /.well-known/assetlinks.json; the keystore private key is never stored here or in the repository. After the first Bubblewrap build, paste the keytool output here so the TWA URL bar is hidden.",
   },
   iap_enabled: {
+    group: "payments",
     type: "boolean",
     defaultValue: false,
     labelFa: "خرید درون‌برنامه‌ای (بازار/مایکت)",
@@ -870,6 +948,7 @@ export const RUNTIME_SETTINGS = {
       "Accept Bazaar and Myket purchase verification at POST /v1/iap/verify. Store RSA keys and access tokens live only in server env; this switch only enables the server path, and requests still get 503 until the store key/token is configured in env.",
   },
   iap_require_developer_payload: {
+    group: "payments",
     type: "boolean",
     defaultValue: true,
     labelFa: "الزام developerPayload برابر شناسه کاربر",
@@ -880,6 +959,7 @@ export const RUNTIME_SETTINGS = {
       "When on, the purchase developerPayload must exactly equal the signed-in user id so the purchase is bound to that account and a stolen purchase token cannot activate another account. The client must pass the user id as developerPayload during purchaseProduct. Turning this off is only for temporary compatibility with an old client; purchaseToken uniqueness still applies.",
   },
   iap_product_map: {
+    group: "payments",
     type: "text",
     defaultValue:
       '{"bazaar":{"dana_plus_monthly":"plus","dana_pro_monthly":"pro"},"myket":{"dana_plus_monthly":"plus","dana_pro_monthly":"pro"}}',
@@ -892,6 +972,7 @@ export const RUNTIME_SETTINGS = {
       "JSON map of store SKUs to plan codes; for example {\"bazaar\":{\"dana_plus_monthly\":\"plus\"},\"myket\":{\"dana_plus_monthly\":\"plus\"}}. Use \"code:year\" for a yearly plan (for example plus:year). Unknown SKUs are rejected and the amount comes from the plan price in the DB, never from the client.",
   },
   exam_archive_enabled: {
+    group: "content",
     type: "boolean",
     defaultValue: true,
     labelFa: "آرشیو امتحانات رسمی",
@@ -902,6 +983,7 @@ export const RUNTIME_SETTINGS = {
       "Catalog and timed tests of the official exam archive (spec §3.5). When off, the catalog and starting tests are closed to users while existing data, prior attempts, and content-admin routes remain.",
   },
   exam_archive_max_attempts_per_day: {
+    group: "content",
     type: "number",
     defaultValue: 20,
     min: 1,
@@ -914,6 +996,7 @@ export const RUNTIME_SETTINGS = {
       "Maximum number of timed archive attempts a user can start in the last 24 hours; prevents abuse and extra database load.",
   },
   content_import_progress_enabled: {
+    group: "materials",
     type: "boolean",
     defaultValue: true,
     labelFa: "نمایش پیشرفت آپلود ایمپورت محتوا",
@@ -924,6 +1007,7 @@ export const RUNTIME_SETTINGS = {
       "Show the upload progress bar (KB/MB and percent) for content-import files. Turning it off only hides the display; upload, server-side size/type validation, and queueing still work as before.",
   },
   content_import_max_mb: {
+    group: "materials",
     type: "number",
     defaultValue: 2,
     min: 1,
@@ -953,6 +1037,7 @@ export type TextSettingKey = {
 
 export interface RuntimeSettingView {
   key: RuntimeSettingKey;
+  group: string;
   labelFa: string;
   descriptionFa: string;
   labelEn: string;
@@ -1016,6 +1101,7 @@ export async function listSettings(db: Db): Promise<RuntimeSettingView[]> {
     const row = byKey.get(key);
     return {
       key,
+      group: definition.group,
       labelFa: definition.labelFa,
       descriptionFa: definition.descriptionFa,
       labelEn: definition.labelEn,

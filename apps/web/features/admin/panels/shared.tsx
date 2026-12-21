@@ -114,6 +114,8 @@ export function LoadMore({
 }
 
 export interface PlanDraft {
+  code: string;
+  interval: "monthly" | "yearly";
   priceToman: string;
   active: boolean;
   titleFa: string;
@@ -130,6 +132,8 @@ export function limitNumber(limits: Record<string, unknown>, key: string): strin
 
 export function draftFromPlan(plan: AdminPlan): PlanDraft {
   return {
+    code: plan.code,
+    interval: plan.interval,
     priceToman: String(Math.trunc(plan.priceRial / 10)),
     active: plan.active,
     titleFa: plan.titleFa ?? "",

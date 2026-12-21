@@ -374,7 +374,7 @@ function AdminConsole() {
                   {tab === "overview" ? <AdminOverviewPanel tabHref={tabHref} /> : null}
                   {tab === "broadcast" ? <AdminBroadcastPanel /> : null}
                   {tab === "audit" ? <AuditPanel /> : null}
-                  <BillingPanels tab={tab} />
+                  <BillingPanels tab={tab} currentUserId={member?.userId ?? null} />
                   <UsersPanels tab={tab} />
                   {tab === "support" ? <SupportRequestsPanel /> : null}
                   <SystemPanels
