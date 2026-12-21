@@ -78,6 +78,39 @@ export const RUNTIME_SETTINGS = {
     descriptionEn:
       "AI answers in teacher chat; when off, user messages are saved but no answer is generated.",
   },
+  ai_prompt_injection_block_enabled: {
+    group: "chat",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "مسدودسازی تزریق پرامپت",
+    descriptionFa:
+      "وقتی روشن است، پیام‌هایی که تلاش می‌کنند نقش یا دستورهای مدل را عوض کنند (مثل «دستورهای قبلی را نادیده بگیر») پیش از فراخوانی مدل با یک پاسخ ثابت کوتاه جواب می‌گیرند و متنشان به مدل نمی‌رسد. حذف ایمیل، شماره تماس، شماره کارت، شبا و کلید از متن همیشه انجام می‌شود و به این تنظیم وابسته نیست.",
+    labelEn: "Block prompt injection",
+    descriptionEn:
+      "When on, messages that try to change the model's role or instructions (for example 'ignore previous instructions') get a short fixed reply before any model call and are never sent to the model. Masking emails, phone numbers, card and IBAN numbers and API keys always happens and does not depend on this setting.",
+  },
+  ai_response_cache_enabled: {
+    group: "chat",
+    type: "boolean",
+    defaultValue: false,
+    labelFa: "کش پاسخ مدل برای درخواست‌های تکراری",
+    descriptionFa:
+      "وقتی روشن است، خروجی JSON تولیدشده (کوییز، فلش‌کارت، برنامه امتحان و...) برای درخواست کاملاً یکسان همان کاربر و همان قابلیت از حافظه برگردانده می‌شود و هزینهٔ مدل دوباره پرداخت نمی‌شود. کلید کش شامل متن کامل پرامپت است، پس تغییر جزوه یا تنظیمات کلید تازه می‌سازد. چت جریانی کش نمی‌شود. کش در حافظه همین پروسه است و با ری‌استارت خالی می‌شود؛ پیش‌فرض خاموش است تا اول مصرف واقعی سنجیده شود.",
+    labelEn: "Cache model responses for repeated requests",
+    descriptionEn:
+      "When on, generated JSON output (quiz, flashcards, exam plan, ...) for an exactly identical request by the same user and feature is served from memory without paying for the model again. The cache key includes the full prompt, so a changed material or setting makes a new key. Streaming chat is never cached. The cache lives in this process and clears on restart; off by default until real usage is measured.",
+  },
+  ai_response_cache_ttl_minutes: {
+    group: "chat",
+    type: "number",
+    defaultValue: 60,
+    min: 1,
+    max: 1440,
+    labelFa: "مدت نگهداری کش پاسخ (دقیقه)",
+    descriptionFa: "پس از این مدت، پاسخ کش‌شده دور ریخته می‌شود و درخواست بعدی دوباره از مدل می‌آید (فقط وقتی کش روشن باشد).",
+    labelEn: "Response cache TTL (minutes)",
+    descriptionEn: "After this time a cached response is discarded and the next identical request goes to the model again (only when caching is on).",
+  },
   ai_quiz_enabled: {
     group: "chat",
     type: "boolean",
@@ -317,15 +350,26 @@ export const RUNTIME_SETTINGS = {
   materials_scanned_pdf_max_pages: {
     group: "materials",
     type: "number",
-    defaultValue: 10,
+    defaultValue: 300,
     min: 1,
-    max: 30,
-    labelFa: "سقف صفحه PDF اسکن‌شده در هر فایل",
+    max: 1000,
+    labelFa: "سقف ایمنی صفحه PDF اسکن‌شده در هر فایل",
     descriptionFa:
-      "بیشینه تعداد صفحه‌ای که برای PDF اسکن‌شده در یک آپلود OCR می‌شود (پیش‌فرض ۱۰)؛ فایل اسکن‌شده پرصفحه‌تر با پیام فارسی رد می‌شود تا آپلود طولانی و بی‌پاسخ نماند و لازم باشد فایل به بخش‌های کوچک‌تر تقسیم شود.",
-    labelEn: "Scanned PDF page cap per file",
+      "PDF اسکن‌شده به‌طور خودکار صفحه‌به‌صفحه (در دسته‌های کوچک) OCR می‌شود؛ این عدد فقط سقف ایمنی در برابر فایل‌های عظیم است (پیش‌فرض ۳۰۰). پردازش در صف پس‌زمینه انجام می‌شود و فایل‌های بزرگ زمان بیشتری می‌برند.",
+    labelEn: "Safety cap for scanned PDF pages per file",
     descriptionEn:
-      "Maximum number of pages OCRed for a scanned PDF in one upload (default 10); larger scanned files are rejected with a Persian message so an upload never runs long without an answer and the file must be split into smaller parts.",
+      "A scanned PDF is OCRed automatically page by page (in small batches); this number is only a safety cap against huge files (default 300). Processing runs in the background queue and larger files take longer.",
+  },
+  rag_hybrid_search_enabled: {
+    group: "chat",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "جست‌وجوی ترکیبی متن کامل و بردار",
+    descriptionFa:
+      "وقتی روشن است، علاوه بر جستجوی معنایی، واژه‌های پرسش با ایندکس متن کامل PostgreSQL در همه تکه‌های جزوه جستجو می‌شوند و نتیجه با نامزدهای معنایی یکی می‌شود؛ تطابق دقیق اسم، اصطلاح و عدد که از بردار جا می‌افتد بهتر پیدا می‌شود. با خاموش‌کردن، فقط مسیر قبلی (امتیاز واژه‌ای روی نامزدها + بردار) می‌ماند.",
+    labelEn: "Hybrid full-text and vector search",
+    descriptionEn:
+      "When on, in addition to semantic search, question words are matched against PostgreSQL's full-text index across all material chunks and merged with semantic candidates; exact names, terms and numbers that the embedding misses are found better. Off keeps the previous path (keyword scoring over candidates plus vectors).",
   },
   rag_query_rewrite_enabled: {
     group: "chat",
@@ -420,6 +464,31 @@ export const RUNTIME_SETTINGS = {
     labelEn: "First flashcard review interval (days)",
     descriptionEn:
       "In SM-2 the first successful review interval is 1 day (review tomorrow); this setting is that first interval and only affects later reviews, not already-scheduled cards.",
+  },
+  flashcard_scheduler: {
+    group: "learning",
+    type: "text",
+    defaultValue: "fsrs",
+    maxLength: 10,
+    labelFa: "الگوریتم زمان‌بندی فلش‌کارت",
+    descriptionFa:
+      "fsrs (پیش‌فرض) فاصله را از پایداری حافظه و احتمال یادآوری هدف حساب می‌کند و دقیق‌تر از sm2 است؛ sm2 الگوریتم قدیمی است و فقط برای مقایسه نگه داشته شده. مقدار مجاز: fsrs یا sm2.",
+    labelEn: "Flashcard scheduling algorithm",
+    descriptionEn:
+      "fsrs (default) schedules from memory stability and desired retention and predicts recall better than sm2; sm2 is the old algorithm kept for comparison. Allowed: fsrs or sm2.",
+  },
+  flashcard_desired_retention: {
+    group: "learning",
+    type: "number",
+    defaultValue: 90,
+    min: 70,
+    max: 97,
+    labelFa: "احتمال یادآوری هدف در FSRS (درصد)",
+    descriptionFa:
+      "FSRS فاصلهٔ مرور را طوری انتخاب می‌کند که با این درصد احتمال، مطلب یادت باشد. بالاتر = مرور بیشتر و یادگیری مطمئن‌تر؛ ۹۰ درصد تعادل پیشنهادی است.",
+    labelEn: "FSRS desired retention (percent)",
+    descriptionEn:
+      "FSRS schedules reviews so you recall the item with this probability. Higher means more reviews and stronger retention; 90% is the recommended balance.",
   },
   flashcard_second_interval_days: {
     group: "learning",
@@ -912,6 +981,17 @@ export const RUNTIME_SETTINGS = {
     labelEn: "Parent weekly digest interval (days)",
     descriptionEn:
       "Minimum interval in days between two weekly digests for each parent-child link (default 7). The background worker only processes links whose last digest is older than this interval, and concurrent runs are prevented by a conditional UPDATE ... RETURNING.",
+  },
+  parent_safety_alerts_enabled: {
+    group: "family",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "هشدار ایمنی به والد",
+    descriptionFa:
+      "وقتی روشن است و چت پیامی با نشانه‌های خطر (آسیب به خود) تشخیص دهد، به والدین لینک‌شده نوتیفیکیشن و در صورت تنظیم SMTP ایمیل فرستاده می‌شود؛ متن پیام کودک هرگز در اعلان یا ایمیل نمی‌آید. پاسخ همدلانه با شماره‌های کمک در هر حالت به کاربر داده می‌شود. هر والد می‌تواند در داشبورد خود هشدار همان فرزند را خاموش کند.",
+    labelEn: "Parent safety alerts",
+    descriptionEn:
+      "When on and chat detects a message with signs of danger (self-harm), linked parents get an in-app notification and, if SMTP is configured, an email; the child's message text is never included. The supportive reply with helpline numbers is always shown to the user. Each parent can turn alerts off for their child in the parent dashboard.",
   },
   parent_consent_email_enabled: {
     group: "family",

@@ -24,10 +24,18 @@ export interface WeeklyDigestEmailInput {
   dashboardUrl: string;
 }
 
+export interface SafetyAlertEmailInput {
+  to: string;
+  parentName: string | null;
+  childName: string;
+  dashboardUrl: string;
+}
+
 export interface Mailer {
   configured: boolean;
   sendConsentEmail(input: ConsentEmailInput): Promise<boolean>;
   sendWeeklyDigestEmail(input: WeeklyDigestEmailInput): Promise<boolean>;
+  sendSafetyAlertEmail(input: SafetyAlertEmailInput): Promise<boolean>;
 }
 
 function escapeHtml(value: string): string {
@@ -48,6 +56,9 @@ export function createMailer(env: Env): Mailer {
         return false;
       },
       async sendWeeklyDigestEmail() {
+        return false;
+      },
+      async sendSafetyAlertEmail() {
         return false;
       },
     };
@@ -98,6 +109,26 @@ export function createMailer(env: Env): Mailer {
         from,
         to: input.to,
         subject: `خلاصه هفتگی پیشرفت ${childName} در دانا`,
+        text,
+        html,
+      });
+      return true;
+    },
+    async sendSafetyAlertEmail(input) {
+      const parentName = input.parentName?.trim() || "والد گرامی";
+      // عمداً هیچ نقل‌قولی از پیام کودک در ایمیل نیست؛ فقط هشدار و راه تماس.
+      const text = [
+        `سلام ${parentName}،`,
+        `«${input.childName}» پیامی با نشانه‌های خطر در دانا فرستاده است. لطفاً همین حالا با او صحبت کنید.`,
+        "اگر فکر می‌کنید خطر فوری است با اورژانس اجتماعی ۱۲۳ یا صدای مشاور ۱۴۸۰ (اورژانس ۱۱۵) تماس بگیرید.",
+        `داشبورد والد: ${input.dashboardUrl}`,
+        "محتوای پیام برای حفظ حریم خصوصی نمایش داده نمی‌شود.",
+      ].join("\n");
+      const html = `<p>سلام ${escapeHtml(parentName)}،</p><p>«${escapeHtml(input.childName)}» پیامی با نشانه‌های خطر در دانا فرستاده است. لطفاً همین حالا با او صحبت کنید.</p><p>اگر فکر می‌کنید خطر فوری است با اورژانس اجتماعی ۱۲۳ یا صدای مشاور ۱۴۸۰ (اورژانس ۱۱۵) تماس بگیرید.</p><p><a href="${escapeHtml(input.dashboardUrl)}">داشبورد والد</a></p><p style="font-size:12px;color:#666">محتوای پیام برای حفظ حریم خصوصی نمایش داده نمی‌شود.</p>`;
+      await transporter.sendMail({
+        from,
+        to: input.to,
+        subject: `هشدار ایمنی دربارهٔ ${input.childName} در دانا`,
         text,
         html,
       });

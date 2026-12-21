@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { computeFsrsReview, retrievability } from "../lib/fsrs.js";
 import { computeSm2Review } from "../lib/sm2.js";
 import {
   FLASHCARD_ID,
@@ -58,6 +59,80 @@ describe("computeSm2Review", () => {
   });
 });
 
+describe("computeFsrsReview", () => {
+  const settings = { desiredRetention: 0.9 };
+  const now = new Date("2026-01-01T12:00:00.000Z");
+
+  it("کارت تازه با درجه خوب پایداری و فاصله اولیه می‌گیرد", () => {
+    const result = computeFsrsReview(
+      { stability: 0, difficulty: 0, reps: 0, lapses: 0, lastReviewedAt: null },
+      4,
+      settings,
+      now,
+    );
+    expect(result.rating).toBe(3);
+    expect(result.state).toBe("new");
+    expect(result.stability).toBeGreaterThan(0);
+    expect(result.difficulty).toBeGreaterThanOrEqual(1);
+    expect(result.difficulty).toBeLessThanOrEqual(10);
+    expect(result.intervalDays).toBeGreaterThanOrEqual(1);
+    expect(result.dueAt.getTime()).toBeGreaterThan(now.getTime());
+  });
+
+  it("مرور موفق پایداری و فاصله را زیاد می‌کند", () => {
+    const first = computeFsrsReview(
+      { stability: 0, difficulty: 0, reps: 0, lapses: 0, lastReviewedAt: null },
+      4,
+      settings,
+      now,
+    );
+    const later = new Date(now.getTime() + first.intervalDays * 86400000);
+    const second = computeFsrsReview(first, 5, settings, later);
+    expect(second.stability).toBeGreaterThan(first.stability);
+    expect(second.intervalDays).toBeGreaterThanOrEqual(first.intervalDays);
+    expect(second.predictedRetention).toBeGreaterThan(0.8);
+    expect(second.predictedRetention).toBeLessThanOrEqual(1);
+  });
+
+  it("درجه دوباره خطا را می‌شمارد و پایداری را پایین می‌آورد", () => {
+    const first = computeFsrsReview(
+      { stability: 0, difficulty: 0, reps: 0, lapses: 1, lastReviewedAt: null },
+      5,
+      settings,
+      now,
+    );
+    const later = new Date(now.getTime() + first.intervalDays * 86400000);
+    const again = computeFsrsReview(first, 0, settings, later);
+    expect(again.rating).toBe(1);
+    expect(again.lapses).toBe(2);
+    expect(again.stability).toBeLessThanOrEqual(first.stability);
+    expect(again.intervalDays).toBeLessThan(first.intervalDays);
+  });
+
+  it("هدف بالاتر یادآوری فاصله را کوتاه‌تر می‌کند", () => {
+    const state = { stability: 10, difficulty: 5, reps: 3, lapses: 0, lastReviewedAt: now };
+    const relaxed = computeFsrsReview(state, 4, { desiredRetention: 0.8 }, now);
+    const strict = computeFsrsReview(state, 4, { desiredRetention: 0.95 }, now);
+    expect(strict.intervalDays).toBeLessThan(relaxed.intervalDays);
+  });
+
+  it("کارت قدیمی SM-2 با فاصلهٔ فعلی مهاجرت می‌کند و فاصله‌اش کوتاه نمی‌شود", () => {
+    const result = computeFsrsReview(
+      { stability: 0, difficulty: 0, reps: 5, lapses: 1, intervalDays: 30, lastReviewedAt: now },
+      4,
+      settings,
+      now,
+    );
+    expect(result.state).toBe("review");
+    expect(result.intervalDays).toBeGreaterThanOrEqual(30);
+  });
+
+  it("احتمال یادآوری در زمان پایداری حدود ۰٫۹ است", () => {
+    expect(retrievability(30, 30)).toBeCloseTo(0.9, 5);
+    expect(retrievability(0, 30)).toBe(1);
+  });
+});
+
 describe("فلش‌کارت API", () => {
   it("کارت دستی ساخته می‌شود", async () => {
     const db = fakeDb(
@@ -77,8 +152,14 @@ describe("فلش‌کارت API", () => {
     await app.close();
   });
 
-  it("مرور دوم موفق فاصله ۶ روزه می‌سازد", async () => {
+  it("مرور دوم موفق در SM-2 فاصله ۶ روزه می‌سازد", async () => {
+    // الگوریتم SM-2 فقط وقتی از تنظیمات ادمین انتخاب شود اجرا می‌شود.
+    const sm2Scheduler = (sql: string, params: unknown[]) =>
+      sql.includes("FROM app_settings") && params[0] === "flashcard_scheduler"
+        ? { rows: [{ value: "sm2", updated_by: null, updated_at: null }] }
+        : undefined;
     const db = fakeDb(
+      sm2Scheduler,
       usersHandler,
       (sql) =>
         sql.includes("SELECT * FROM flashcards WHERE id = $1")
@@ -113,6 +194,56 @@ describe("فلش‌کارت API", () => {
     const days = (new Date(body.dueAt).getTime() - Date.now()) / 86400000;
     expect(days).toBeGreaterThan(5.9);
     expect(days).toBeLessThan(6.1);
+    await app.close();
+  });
+
+  it("مرور با FSRS (پیش‌فرض) فاصله را از پایداری حافظه می‌سازد", async () => {
+    const db = fakeDb(
+      usersHandler,
+      (sql) =>
+        sql.includes("SELECT * FROM flashcards WHERE id = $1")
+          ? {
+              rows: [
+                cardRow({
+                  reps: 3,
+                  interval_days: 5,
+                  stability: 5,
+                  difficulty: 5,
+                  fsrs_state: "review",
+                  last_reviewed_at: new Date(Date.now() - 5 * 86400000).toISOString(),
+                }),
+              ],
+            }
+          : undefined,
+      (sql, params) =>
+        sql.includes("UPDATE flashcards")
+          ? {
+              rows: [
+                cardRow({
+                  interval_days: params[2],
+                  reps: params[3],
+                  lapses: params[4],
+                  due_at: params[5],
+                  stability: params[7],
+                  difficulty: params[8],
+                  fsrs_state: params[9],
+                }),
+              ],
+            }
+          : undefined,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "POST",
+      url: `/v1/flashcards/${FLASHCARD_ID}/review`,
+      headers: bearer(app),
+      payload: { quality: 5 },
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as { intervalDays: number; schedulerState: string; stability: number };
+    expect(body.intervalDays).toBeGreaterThan(5);
+    expect(body.schedulerState).toBe("review");
+    expect(body.stability).toBeGreaterThan(5);
     await app.close();
   });
 

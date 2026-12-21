@@ -340,6 +340,10 @@ export interface Flashcard {
   dueAt: string;
   reps: number;
   lapses: number;
+  stability?: number;
+  difficulty?: number;
+  schedulerState?: "new" | "review" | "relearning";
+  lastReviewedAt?: string | null;
 }
 
 export interface WalletTransaction {
@@ -768,6 +772,13 @@ export interface ParentChildDetail extends ParentChild {
   lastDigest: { title: string; body: string | null; createdAt: string | null } | null;
 }
 
+export interface ParentalControls {
+  childId: string;
+  blockedTopics: string[];
+  crisisAlertsEnabled: boolean;
+  updatedAt?: string | null;
+}
+
 export interface LinkedParent {
   linkId: string;
   linkedAt: string | null;
@@ -1131,6 +1142,12 @@ export interface AdminAiModel {
   name: string;
   upstream: string;
   mode: string;
+  id?: string | null;
+  provider?: string;
+  apiBase?: string | null;
+  dbModel?: boolean;
+  inputCostPerToken?: number | null;
+  outputCostPerToken?: number | null;
 }
 
 export interface AdminAiStatus {
@@ -1156,11 +1173,28 @@ export interface AdminAiKey {
 }
 
 export interface AdminAiUsageRow {
+  day: string;
   panel: string;
   model: string;
+  user: string;
   requests: number;
   tokensIn: number;
   tokensOut: number;
+  tokens: number;
+  toman: number;
+}
+
+export interface AdminAiUsageGroup {
+  key: string;
+  requests: number;
+  tokens: number;
+  toman: number;
+}
+
+export interface AdminAiUsageUser {
+  userId: string;
+  name: string;
+  requests: number;
   tokens: number;
   toman: number;
 }
@@ -1170,4 +1204,8 @@ export interface AdminAiUsage {
   rate: number;
   rows: AdminAiUsageRow[];
   totals: { requests: number; tokens: number; toman: number };
+  byDay: AdminAiUsageGroup[];
+  byModel: AdminAiUsageGroup[];
+  byPanel: AdminAiUsageGroup[];
+  byUser: AdminAiUsageUser[];
 }

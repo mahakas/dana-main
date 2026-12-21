@@ -14,7 +14,13 @@ import { Input } from "@/components/ui/Input";
 import { apiFetch, apiFetchBlob } from "@/lib/api";
 import { errorMessage, formatDateTime, formatNumber, initialOf, normalizeDigits } from "@/lib/format";
 import { useLocale, useMessages } from "@/lib/locale-context";
-import type { LinkedParent, ParentChild, ParentChildDetail, ParentTeacherMeta } from "@/lib/types";
+import type {
+  LinkedParent,
+  ParentalControls,
+  ParentChild,
+  ParentChildDetail,
+  ParentTeacherMeta,
+} from "@/lib/types";
 
 /**
  * داشبورد والد (فاز ۷، سند ۰۱ §۳٫۱۰ و سند ۰۲ §۶٫۷).
@@ -55,6 +61,9 @@ export default function ParentPage() {
   const [confirmTransferId, setConfirmTransferId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [consentEmail, setConsentEmail] = useState("");
+  const [controls, setControls] = useState<ParentalControls | null>(null);
+  const [topicsInput, setTopicsInput] = useState("");
+  const [crisisAlerts, setCrisisAlerts] = useState(true);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -123,6 +132,12 @@ export default function ParentPage() {
     try {
       const detail = await apiFetch<ParentChildDetail>(`/family/children/${childId}`);
       setSelected(detail);
+      const nextControls = await apiFetch<ParentalControls>(`/family/children/${childId}/controls`).catch(
+        () => null,
+      );
+      setControls(nextControls);
+      setTopicsInput(nextControls?.blockedTopics.join("، ") ?? "");
+      setCrisisAlerts(nextControls?.crisisAlertsEnabled ?? true);
     } catch (detailError) {
       setError(errorMessage(detailError, m.parentDash.detailLoadError));
     } finally {
@@ -190,6 +205,30 @@ export default function ParentPage() {
       await openDetail(childId);
     } catch (transferError) {
       setError(errorMessage(transferError, m.parentDash.transferError));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function saveControls(childId: string) {
+    setBusyId(`${childId}:controls`);
+    setError(null);
+    setSuccess(null);
+    try {
+      const blockedTopics = topicsInput
+        .split(/[،,\n]/)
+        .map((topic) => topic.trim())
+        .filter((topic) => topic.length > 0);
+      const result = await apiFetch<ParentalControls>(`/family/children/${childId}/controls`, {
+        method: "PATCH",
+        body: { blockedTopics, crisisAlertsEnabled: crisisAlerts },
+      });
+      setControls(result);
+      setTopicsInput(result.blockedTopics.join("، "));
+      setCrisisAlerts(result.crisisAlertsEnabled);
+      setSuccess(m.parentDash.controlsSaved);
+    } catch (controlsError) {
+      setError(errorMessage(controlsError, m.parentDash.controlsError));
     } finally {
       setBusyId(null);
     }
@@ -387,6 +426,45 @@ export default function ParentPage() {
           {meta?.weeklyDigestEnabled === false ? (
             <p className="mt-3 text-xs text-text-muted">{m.parentDash.weeklyDigestOffByAdmin}</p>
           ) : null}
+
+          <div className="mt-5 rounded-[14px] border border-border bg-surface-2/40 p-4">
+            <p className="text-sm font-extrabold text-text">{m.parentDash.controlsTitle}</p>
+            <p className="mt-1 text-xs text-text-muted">{m.parentDash.controlsHint}</p>
+            <div className="mt-3">
+              <Input
+                label={m.parentDash.controlsTopicsLabel}
+                value={topicsInput}
+                onChange={(event) => setTopicsInput(event.target.value)}
+                placeholder={m.parentDash.controlsTopicsPlaceholder}
+                maxLength={800}
+              />
+            </div>
+            <label className="mt-3 flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={crisisAlerts}
+                onChange={(event) => setCrisisAlerts(event.target.checked)}
+                className="mt-0.5 size-4 accent-primary"
+              />
+              <span>
+                {m.parentDash.controlsCrisisLabel}
+                <span className="mt-0.5 block text-xs text-text-muted">{m.parentDash.controlsCrisisHint}</span>
+              </span>
+            </label>
+            <Button
+              className="mt-3"
+              size="sm"
+              loading={busyId === `${selected.child.id}:controls`}
+              onClick={() => void saveControls(selected.child.id)}
+            >
+              {m.parentDash.controlsSave}
+            </Button>
+            {controls?.updatedAt ? (
+              <p className="mt-2 text-xs text-text-muted">
+                {m.parentDash.controlsUpdatedAt}: {formatDateTime(controls.updatedAt, locale)}
+              </p>
+            ) : null}
+          </div>
 
           <h3 className="mt-6 text-sm font-extrabold text-text">{m.parentDash.topicsTitle}</h3>
           {selected.topics.length === 0 ? (

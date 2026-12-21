@@ -122,6 +122,7 @@ const TITLE_EN: Record<string, string> = {
   "پلن خرید پیدا نشد": "Purchase plan not found",
   "پیکربندی خرید نامعتبر است": "Invalid purchase configuration",
   "دیتابیس در دسترس نیست": "Database unavailable",
+  "مدل از فایل تنظیمات می‌آید": "Model comes from the config file",
 };
 
 const TITLE_BY_STATUS_EN: Record<number, string> = {
@@ -376,6 +377,16 @@ const DETAIL_EN: Record<string, string> = {
   "سال تولد باید عدد صحیح باشد": "Birth year must be an integer",
   "سال تولد معتبر نیست": "Invalid birth year",
   "ایمیل والد معتبر نیست": "Invalid parent email",
+  "نام مدل حداقل ۲ نویسه است": "Model name must be at least 2 characters",
+  "نام مدل فقط حروف کوچک لاتین، عدد، خط تیره و زیرخط": "Model name may only contain lowercase letters, digits, dashes and underscores",
+  "نام مدل بالادست را بنویسید": "Enter the upstream model name",
+  "آدرس سرویس باید با http یا https شروع شود": "The service URL must start with http or https",
+  "برای این پرووایدر آدرس سرویس (base URL) اجباری است": "A base URL is required for this provider",
+  "حداقل یک تغییر بفرستید": "Send at least one change",
+  "شناسه مدل معتبر نیست": "Invalid model id",
+  "مدل پیدا نشد.": "Model not found.",
+  "این مدل در config.yaml تعریف شده است؛ از پنل فقط مدل‌هایی که در پنل ساخته‌اید قابل ویرایش‌اند.": "This model is defined in config.yaml; only models created in the panel can be edited there.",
+  "این مدل در config.yaml تعریف شده است؛ از پنل فقط مدل‌های ساخته‌شده در پنل قابل حذف‌اند.": "This model is defined in config.yaml; only models created in the panel can be deleted there.",
 };
 
 export function resolveProblemLocale(

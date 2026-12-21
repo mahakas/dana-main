@@ -17,6 +17,13 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   transpilePackages: ["three"],
+  experimental: {
+    // آپلود فایل از مرورگر به API از همین پروکسی عبور می‌کند؛ سقف پیش‌فرض Next
+    // ۱۰ مگابایت است و فایل‌های درسی بزرگ‌تر (PDF ۱۳ مگابایتی) را ناقص می‌برد.
+    // مقدار از همان MAX_UPLOAD_MB سرور خوانده می‌شود به‌علاوهٔ چند مگابایت برای
+    // سربرگ‌های multipart.
+    middlewareClientMaxBodySize: `${Number(process.env.MAX_UPLOAD_MB ?? 20) + 5}mb`,
+  },
   // دسترسی زندهٔ توسعه از دامنهٔ Tailscale (پراکسی محلی هاست را ۱۲۷.۰.۰.۱ می‌کند).
   allowedDevOrigins: ["dana.tail634400.ts.net", "127.0.0.1", "localhost"],
   async headers() {

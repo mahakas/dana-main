@@ -6,6 +6,7 @@ import { generateJsonWithRetry } from "../lib/aiJson.js";
 import { currentUser } from "../lib/auth.js";
 import { loadMaterialContext, loadTopicMaterialContext } from "../lib/materialContext.js";
 import { badRequest, notFound, problem } from "../lib/problem.js";
+import { computeFsrsReview, ratingFromQuality } from "../lib/fsrs.js";
 import { readSettingValue } from "../lib/settings.js";
 import { computeSm2Review } from "../lib/sm2.js";
 import { parseInput } from "../lib/validate.js";
@@ -52,6 +53,12 @@ interface FlashcardRow {
   due_at: string | Date;
   reps: number;
   lapses: number;
+  stability?: number | null;
+  difficulty?: number | null;
+  fsrs_state?: string | null;
+  last_reviewed_at?: string | Date | null;
+  elapsed_days?: number | null;
+  scheduled_days?: number | null;
   created_at?: string | Date;
 }
 
@@ -66,6 +73,10 @@ function toFlashcard(row: FlashcardRow) {
     dueAt: new Date(row.due_at).toISOString(),
     reps: row.reps,
     lapses: row.lapses,
+    stability: row.stability ?? 0,
+    difficulty: row.difficulty ?? 0,
+    schedulerState: row.fsrs_state ?? "new",
+    lastReviewedAt: row.last_reviewed_at ? new Date(row.last_reviewed_at).toISOString() : null,
   };
 }
 
@@ -219,23 +230,96 @@ export async function registerFlashcardRoutes(app: FastifyInstance, deps: RouteD
     const body = parseInput(ReviewFlashcardSchema, request.body);
     const card = await loadOwnedCard(id, user.id);
 
-    const [firstIntervalDays, secondIntervalDays] = await Promise.all([
-      readSettingValue(db, "flashcard_first_interval_days"),
-      readSettingValue(db, "flashcard_second_interval_days"),
-    ]);
-    const reviewed = computeSm2Review(
-      { ease: card.ease, intervalDays: card.interval_days, reps: card.reps, lapses: card.lapses },
-      body.quality,
-      { firstIntervalDays, secondIntervalDays },
-    );
+    // الگوریتم از تنظیمات ادمین می‌آید؛ پیش‌فرض FSRS و SM-2 فقط برای مقایسه می‌ماند.
+    const scheduler = (await readSettingValue(db, "flashcard_scheduler")) === "sm2" ? "sm2" : "fsrs";
+    const lastReviewedAt = card.last_reviewed_at ? new Date(card.last_reviewed_at) : null;
+    const elapsedDays = lastReviewedAt
+      ? Math.max(0, Math.floor((Date.now() - lastReviewedAt.getTime()) / 86_400_000))
+      : 0;
+
+    let intervalDays: number;
+    let dueAt: Date;
+    let ease = card.ease;
+    let reps: number;
+    let lapses: number;
+    let stability = card.stability ?? 0;
+    let difficulty = card.difficulty ?? 0;
+    let fsrsState = card.fsrs_state ?? "new";
+    let rating = ratingFromQuality(body.quality);
+    let predictedRetention: number | null = null;
+
+    if (scheduler === "fsrs") {
+      const retentionPercent = await readSettingValue(db, "flashcard_desired_retention");
+      const reviewed = computeFsrsReview(
+        {
+          stability: card.stability ?? 0,
+          difficulty: card.difficulty ?? 0,
+          reps: card.reps,
+          lapses: card.lapses,
+          lastReviewedAt: card.last_reviewed_at ?? null,
+          intervalDays: card.interval_days,
+        },
+        body.quality,
+        { desiredRetention: retentionPercent / 100 },
+      );
+      intervalDays = reviewed.intervalDays;
+      dueAt = reviewed.dueAt;
+      reps = reviewed.reps;
+      lapses = reviewed.lapses;
+      stability = reviewed.stability;
+      difficulty = reviewed.difficulty;
+      fsrsState = reviewed.state;
+      rating = reviewed.rating;
+      predictedRetention = reviewed.predictedRetention;
+    } else {
+      const [firstIntervalDays, secondIntervalDays] = await Promise.all([
+        readSettingValue(db, "flashcard_first_interval_days"),
+        readSettingValue(db, "flashcard_second_interval_days"),
+      ]);
+      const reviewed = computeSm2Review(
+        { ease: card.ease, intervalDays: card.interval_days, reps: card.reps, lapses: card.lapses },
+        body.quality,
+        { firstIntervalDays, secondIntervalDays },
+      );
+      intervalDays = reviewed.intervalDays;
+      dueAt = reviewed.dueAt;
+      ease = reviewed.ease;
+      reps = reviewed.reps;
+      lapses = reviewed.lapses;
+    }
 
     const updated = await db.query<FlashcardRow>(
       `UPDATE flashcards
-       SET ease = $2, interval_days = $3, reps = $4, lapses = $5, due_at = $6::timestamptz, updated_at = now()
+       SET ease = $2, interval_days = $3, reps = $4, lapses = $5, due_at = $6::timestamptz,
+           stability = $8, difficulty = $9, fsrs_state = $10, elapsed_days = $11,
+           scheduled_days = $3, last_reviewed_at = now(), updated_at = now()
        WHERE id = $1 AND user_id = $7
        RETURNING *`,
-      [id, reviewed.ease, reviewed.intervalDays, reviewed.reps, reviewed.lapses, reviewed.dueAt.toISOString(), user.id],
+      [
+        id,
+        ease,
+        intervalDays,
+        reps,
+        lapses,
+        dueAt.toISOString(),
+        user.id,
+        stability,
+        difficulty,
+        fsrsState,
+        elapsedDays,
+      ],
     );
+    // گزارش مرور برای مقایسهٔ پیش‌بینی FSRS با نتیجهٔ واقعی؛ خطای ثبت مرور را نباید از کارت گرفتن جلوگیری کند.
+    try {
+      await db.query(
+        `INSERT INTO flashcard_reviews
+           (card_id, user_id, algorithm, rating, quality, interval_days, stability, difficulty, predicted_retention)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [id, user.id, scheduler, rating, body.quality, intervalDays, stability, difficulty, predictedRetention],
+      );
+    } catch (error) {
+      request.log.warn({ err: error }, "ثبت گزارش مرور فلش‌کارت ناموفق بود");
+    }
     const row = updated.rows[0];
     if (!row) throw notFound("فلش‌کارت پیدا نشد.");
     return reply.send(toFlashcard(row));

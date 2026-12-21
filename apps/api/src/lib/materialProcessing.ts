@@ -164,6 +164,9 @@ export async function processMaterial(
       {
         scannedPdfOcrEnabled: await readSettingValue(deps.db, "materials_scanned_pdf_ocr_enabled"),
         scannedPdfMaxPages: await readSettingValue(deps.db, "materials_scanned_pdf_max_pages"),
+        ocrProvider: deps.env.OCR_BASE_URL.trim()
+          ? { baseUrl: deps.env.OCR_BASE_URL, apiKey: deps.env.OCR_API_KEY, model: deps.env.OCR_MODEL }
+          : null,
       },
     );
 

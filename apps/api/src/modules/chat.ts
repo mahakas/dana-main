@@ -2,7 +2,10 @@ import {
   buildTutorMessages,
   IDENTITY_REPLY_EN,
   IDENTITY_REPLY_FA,
+  INJECTION_REPLY_EN,
+  INJECTION_REPLY_FA,
   isIdentityOrPromptProbe,
+  guardUserInput,
   NOT_FOUND_REPLY_EN,
   NOT_FOUND_REPLY_FA,
   OutputStreamGuard,
@@ -27,7 +30,14 @@ import {
 import { aiForbiddenTerms, PUBLIC_MODEL_ALIAS } from "../lib/providers.js";
 import { embedQuestion, toVectorLiteral } from "../lib/embeddings.js";
 import { readSettingValue } from "../lib/settings.js";
-import { rankRelevantChunks } from "../lib/rag.js";
+import { rankRelevantChunks, tokenize } from "../lib/rag.js";
+import {
+  BLOCKED_TOPIC_REPLY_EN,
+  BLOCKED_TOPIC_REPLY_FA,
+  CRISIS_REPLY_EN,
+  CRISIS_REPLY_FA,
+  screenChatSafety,
+} from "../lib/safety.js";
 import { rewriteQuestionForSearch } from "../lib/queryRewrite.js";
 import { rerankRankedChunks } from "../lib/rerank.js";
 import {
@@ -91,6 +101,8 @@ interface MaterialChunkRow {
   title: string;
   /** فقط در مسیر جستجوی معنایی: شباهت کسینوسی پرسش با این تکه. */
   cosine?: number | null;
+  /** فقط در مسیر جستجوی متن کامل: امتیاز ts_rank دیتابیس. */
+  textRank?: number | null;
 }
 
 interface VectorChunkRow extends MaterialChunkRow {
@@ -161,7 +173,7 @@ function writeEvent(raw: FastifyReply["raw"], event: string, data: unknown): voi
 }
 
 export async function registerChatRoutes(app: FastifyInstance, deps: RouteDeps): Promise<void> {
-  const { db, env, providers } = deps;
+  const { db, env, providers, mailer } = deps;
 
   app.post("/v1/chat/threads", { preHandler: [app.authenticate] }, async (request, reply) => {
     const user = currentUser(request);
@@ -331,9 +343,22 @@ export async function registerChatRoutes(app: FastifyInstance, deps: RouteDeps):
         content: redactSensitiveText(row.content),
       }));
 
+    // دروازه ورودی: حذف اطلاعات حساس و تشخیص تزریق پرامپت پیش از هر فراخوانی مدل.
+    const guarded = guardUserInput(body.content);
+    // ایمنی کودک: پیام بحرانی پاسخ ثابت همدلانه می‌گیرد و والد لینک‌شده خبردار می‌شود؛
+    // موضوع مسدودشده توسط والد هم به مدل نمی‌رسد.
+    const safety = await screenChatSafety(db, mailer, { id: user.id }, body.content, {
+      alertsEnabled: await readSettingValue(db, "parent_safety_alerts_enabled"),
+      dashboardUrl: `${env.WEB_ORIGIN.split(",")[0]?.trim() ?? ""}/a/parent`,
+    });
     const identityProbe = isIdentityOrPromptProbe(body.content);
     const locale = resolveProblemLocale(request.headers["accept-language"]);
     const identityReply = locale === "en" ? IDENTITY_REPLY_EN : IDENTITY_REPLY_FA;
+    const injectionBlocked =
+      !identityProbe &&
+      guarded.injection &&
+      (await readSettingValue(db, "ai_prompt_injection_block_enabled"));
+    const injectionReply = locale === "en" ? INJECTION_REPLY_EN : INJECTION_REPLY_FA;
     const lang = request.headers["accept-language"];
 
     // سقف روزانه پلن پیش از بازیابی و ذخیره پیام چک می‌شود تا پیام بلا‌جواب در
@@ -344,7 +369,8 @@ export async function registerChatRoutes(app: FastifyInstance, deps: RouteDeps):
     // تولید بی‌نتیجه باشد در پایان آزاد می‌شود تا سهمیه نسوزد.
     let quota: { limit: number; usedToday: number };
     let quotaReservation: QuotaReservation | null = null;
-    if (identityProbe) {
+    // پاسخ ایمنی بحران هم ثابت و بدون مدل است و نباید به سقف روزانه بخورد.
+    if (identityProbe || safety.crisis) {
       quota = await getChatQuota(db, user.id);
     } else {
       const reserved = await reserveQuota(db, user.id, "chat");
@@ -444,7 +470,7 @@ export async function registerChatRoutes(app: FastifyInstance, deps: RouteDeps):
           );
 
     // نسخه امن سؤال و منابع برای ارسال به ارائه‌دهنده خارجی (اصل در DB می‌ماند).
-    const safeQuestion = redactSensitiveText(body.content);
+    const safeQuestion = guarded.text;
 
     // نامزدهای معنایی از pgvector (سند ۰۸ §۴): نزدیک‌ترین بردارها با فاصله
     // کسینوسی؛ نبود سرویس بردار یعنی ادامه با جستجوی واژه‌ای خالص.
@@ -500,6 +526,44 @@ export async function registerChatRoutes(app: FastifyInstance, deps: RouteDeps):
       }
     }
 
+    // جست‌وجوی متن کامل (نیمهٔ دوم بازیابی ترکیبی): تطابق واژه‌های پرسش با ایندکس
+    // tsvector دیتابیس، مستقل از سرویس بردار. نتایج با نامزدهای معنایی بر اساس id
+    // یکی می‌شوند تا هم متن دقیق و هم مفهوم پیدا شود.
+    if (candidateChunks.length > 0 && (await readSettingValue(db, "rag_hybrid_search_enabled"))) {
+      const searchText = [...new Set(tokenize(safeQuestion))].join(" ");
+      if (searchText.length > 0) {
+        try {
+          const textRows = await db.query<MaterialChunkRow & { text_rank: number | null }>(
+            `SELECT c.id, c.material_id, c.page, c.idx, c.content, m.title,
+                    ts_rank(c.search_vector, plainto_tsquery('simple', $3)) AS text_rank
+               FROM material_chunks c
+               JOIN materials m ON m.id = c.material_id
+              WHERE m.user_id = $1 AND m.status = 'ready'
+                AND ($2::uuid[] IS NULL OR c.material_id = ANY($2::uuid[]))
+                AND c.search_vector @@ plainto_tsquery('simple', $3)
+              ORDER BY text_rank DESC LIMIT 20`,
+            [user.id, boundToMaterials ? materialIds : null, searchText],
+          );
+          const byId = new Map(candidateChunks.map((chunk) => [chunk.id, chunk]));
+          for (const row of textRows.rows) {
+            const textRank =
+              typeof row.text_rank === "number" && Number.isFinite(row.text_rank)
+                ? row.text_rank
+                : null;
+            const existing = byId.get(row.id);
+            if (existing) existing.textRank = textRank;
+            else byId.set(row.id, { ...row, textRank });
+          }
+          candidateChunks = [...byId.values()];
+        } catch (error) {
+          request.log.warn(
+            { err: error },
+            "جستجوی متن کامل مواد ناموفق بود؛ جستجوی فعلی ادامه می‌یابد",
+          );
+        }
+      }
+    }
+
     // سند ۰۸ §۴: بعد از بازیابی ترکیبی و رتبه‌بندی، حداکثر ۸ تکه زمینه چت می‌شود.
     // رتبه‌بندی دوبارهٔ کراس‌انکودر (تنظیم ادمین، پیش‌فرض خاموش) فقط ترتیب ۲۰ نامزد
     // مرتبط را از نو می‌چیند؛ مرتبط‌بودن و دروازه «پیدا نشد» همان قبلی می‌ماند.
@@ -519,7 +583,17 @@ export async function registerChatRoutes(app: FastifyInstance, deps: RouteDeps):
           ? NOT_FOUND_REPLY_EN
           : NOT_FOUND_REPLY_FA
         : null;
-    const cannedReply = identityProbe ? identityReply : notFoundReply;
+    const safetyReply = safety.crisis
+      ? locale === "en"
+        ? CRISIS_REPLY_EN
+        : CRISIS_REPLY_FA
+      : safety.blockedTopic
+        ? locale === "en"
+          ? BLOCKED_TOPIC_REPLY_EN
+          : BLOCKED_TOPIC_REPLY_FA
+        : null;
+    const cannedReply =
+      safetyReply ?? (identityProbe ? identityReply : injectionBlocked ? injectionReply : notFoundReply);
 
     const context = ranked.map((item) => redactSensitiveText(item.chunk.content));
     const sourcesEnabled =

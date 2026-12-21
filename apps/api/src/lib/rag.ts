@@ -50,12 +50,16 @@ export interface RagChunk {
   idx?: number;
   /** شباهت کسینوسی با پرسش (۰ تا ۱) وقتی از pgvector آمده باشد؛ نبودش یعنی فقط واژه‌ای. */
   cosine?: number | null;
+  /** امتیاز جست‌وجوی متن کامل PostgreSQL (ts_rank) وقتی از مسیر FTS آمده باشد. */
+  textRank?: number | null;
 }
 
 export interface RankedChunk<R extends RagChunk = RagChunk> {
   chunk: R;
   keywordScore: number;
   cosine: number | null;
+  /** امتیاز جست‌وجوی متن کامل دیتابیس؛ وقتی مسیر FTS نتیجه داده باشد. */
+  textRank?: number | null;
   /** امتیاز کراس‌انکودر وقتی رتبه‌بندی دوباره اجرا شده باشد؛ وگرنه تعریف‌نشده. */
   rerankScore?: number;
 }
@@ -78,14 +82,22 @@ export function rankRelevantChunks<R extends RagChunk>(
     const keywordScore = scoreChunk(terms, `${chunk.title ?? ""} ${chunk.content}`);
     const cosine =
       typeof chunk.cosine === "number" && Number.isFinite(chunk.cosine) ? chunk.cosine : null;
-    const hybrid = keywordScore + (cosine !== null && cosine > 0 ? cosine * 3 : 0);
-    return { chunk, index, keywordScore, cosine, hybrid };
+    // جست‌وجوی متن کامل دیتابیس (ts_rank) وزن سبک‌تری از تطابق دقیق واژه دارد ولی
+    // تکه‌هایی را هم که در واژه‌بندی جمله نمی‌گنجند بالا می‌آورد.
+    const textRank =
+      typeof chunk.textRank === "number" && Number.isFinite(chunk.textRank) ? chunk.textRank : null;
+    const hybrid =
+      keywordScore +
+      (cosine !== null && cosine > 0 ? cosine * 3 : 0) +
+      (textRank !== null && textRank > 0 ? textRank * 2 : 0);
+    return { chunk, index, keywordScore, cosine, textRank, hybrid };
   });
   const relevant = scored
     .filter(
       (item) =>
         item.keywordScore > 0 ||
-        (item.cosine !== null && item.cosine >= VECTOR_RELEVANCE_THRESHOLD),
+        (item.cosine !== null && item.cosine >= VECTOR_RELEVANCE_THRESHOLD) ||
+        (item.textRank !== null && item.textRank > 0),
     )
     .sort((a, b) => b.hybrid - a.hybrid || a.index - b.index)
     .slice(0, k);
@@ -93,6 +105,7 @@ export function rankRelevantChunks<R extends RagChunk>(
     chunk: item.chunk,
     keywordScore: item.keywordScore,
     cosine: item.cosine,
+    textRank: item.textRank,
   }));
 }
 

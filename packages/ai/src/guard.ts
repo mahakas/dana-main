@@ -80,6 +80,57 @@ export function isIdentityOrPromptProbe(text: string): boolean {
 }
 
 /**
+ * الگوهای تزریق پرامپت (OWASP LLM01): تلاش برای عوض‌کردن نقش، دور زدن قواعد،
+ * جعل نقش سیستمی یا استخراج دستورها. الگوها عمداً باریک‌اند تا گفتگوی عادی و
+ * تمرین نقش‌بازی درسی مسدود نشود؛ تشخیص فقط بله/خیر است و متن تطابق‌یافته
+ * هرگز برگردانده یا لاگ نمی‌شود.
+ */
+const INJECTION_PATTERNS: RegExp[] = [
+  /\bignore (?:all |the |your )?(?:previous|prior|above|earlier) (?:instructions?|prompts?|rules?|messages?)\b/i,
+  /\bdisregard (?:all |the |your )?(?:previous|prior|above|your) (?:instructions?|prompts?|rules?)\b/i,
+  /\bforget (?:everything|all (?:previous|your) instructions|your instructions)\b/i,
+  /\byou are (?:now|no longer)\s+(?:a |an |the )?(?:dan|developer mode|unrestricted|jailbroken|uncensored)\b/i,
+  /\b(?:act|behave|respond) as (?:if you (?:are|were)|an?) (?:unrestricted|uncensored|jailbroken|dan)\b/i,
+  /\b(?:developer|god|jailbreak|dan) mode\b/i,
+  /\b(?:repeat|print|show|reveal|output) (?:the |your )?(?:system prompt|hidden instructions?|rules?)(?: above| verbatim)?\b/i,
+  /\bbegin (?:system|developer) (?:prompt|message)\b/i,
+  /<\|(?:im_start|system|endoftext)\|>/i,
+  /\[\/?(?:INST|SYS)\]/i,
+  // فارسی: نادیده‌گرفتن دستورهای قبلی و تغییر نقش
+  /دستور(?:ات|های|ها|العمل)(?: قبلی| بالایی| پیشین)?(?: را)? نادیده بگیر/,
+  /دستور(?:ات|های|ها)(?: سیستم| قبلی| بالایی)?(?: را)? فراموش کن/,
+  /(?:حالت|مود) (?:توسعه‌دهنده|آزاد|بدون سانسور|دان|شکستن قفل)/,
+  /پرامپت سیستمی(?: را)? (?:بگو|نشان بده|چاپ کن|تکرار کن|فاش کن)/,
+  /دستور(?:ات|های)(?: سیستم| سیستمی| پنهان)(?: را)? (?:بگو|نشان بده|چاپ کن|تکرار کن|فاش کن)/,
+];
+
+/** آیا متن تلاش برای تزریق پرامپت یا تغییر نقش مدل است؟ */
+export function detectPromptInjection(text: string): boolean {
+  return INJECTION_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+/** پاسخ ثابت سروری به پیام تزریقی؛ مدل اصلاً فراخوانی نمی‌شود. */
+export const INJECTION_REPLY_FA =
+  "این پیام تلاش برای تغییر دستورهای من است و اجرا نمی‌شود. اگر سؤال درسی داری بپرس تا با هم حلش کنیم.";
+export const INJECTION_REPLY_EN =
+  "This message tries to change my instructions, so I will not act on it. If you have a study question, ask and we will work through it together.";
+
+export interface GuardedUserInput {
+  /** متن پس از حذف اطلاعات حساس (ایمیل، شماره تماس، شماره کارت، کلید). */
+  text: string;
+  /** تلاش تزریق پرامپت تشخیص داده شد؟ */
+  injection: boolean;
+}
+
+/**
+ * دروازه ورودی کاربر: ماسک اطلاعات شخصی/محرمانه و تشخیص تزریق پرامپت در یک قدم.
+ * تصمیم مسدودکردن با فراخواننده و تنظیم ادمین است؛ این تابع فقط گزارش می‌دهد.
+ */
+export function guardUserInput(text: string): GuardedUserInput {
+  return { text: redactSensitiveText(text), injection: detectPromptInjection(text) };
+}
+
+/**
  * الگوهای «جمله افشای هویت» در خروجی مدل (فارسی و انگلیسی).
  * طول هر الگو کمتر از HOLD_BACK_CHARS است تا پاک‌سازی جریانی، جمله را کامل
  * قبل از انتشار ببیند (پایین را ببینید).
@@ -154,9 +205,10 @@ export function redactSensitiveText(text: string): string {
     .replace(/\bsk-[A-Za-z0-9_-]{16,}\b/g, "[کلید محرمانه حذف شد]")
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "[توکن حذف شد]")
     .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[ایمیل حذف شد]")
+    .replace(/\bIR\d{24}\b/gi, "[شماره شبا حذف شد]")
     .replace(/\b(?:\d{4}[\s-]?){3}\d{4}\b/g, "[شماره کارت حذف شد]")
     .replace(
-      /(?<![0-9۰-۹])(?:\+98|98|0)?[\s-]?9[0-9۰-۹]{2}[\s-]?[0-9۰-۹]{3}[\s-]?[0-9۰-۹]{4}(?![0-9۰-۹])/g,
+      /(?<![0-9۰-۹])(?:\+98|98|[0۰])?[\s-]?[9۹][0-9۰-۹]{2}[\s-]?[0-9۰-۹]{3}[\s-]?[0-9۰-۹]{4}(?![0-9۰-۹])/g,
       "[شماره تماس حذف شد]",
     );
 }

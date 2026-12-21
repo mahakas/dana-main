@@ -43,6 +43,9 @@ describe("تنظیم‌های زمان‌اجرای ادمین", () => {
     expect(items.map((item) => item.key)).toEqual([
       "maintenance_mode",
       "ai_chat_enabled",
+      "ai_prompt_injection_block_enabled",
+      "ai_response_cache_enabled",
+      "ai_response_cache_ttl_minutes",
       "ai_quiz_enabled",
       "english_enabled",
       "chat_max_tokens",
@@ -64,6 +67,7 @@ describe("تنظیم‌های زمان‌اجرای ادمین", () => {
       "materials_text_edit_enabled",
       "materials_scanned_pdf_ocr_enabled",
       "materials_scanned_pdf_max_pages",
+      "rag_hybrid_search_enabled",
       "rag_query_rewrite_enabled",
       "rag_rerank_enabled",
       "exam_prep_enabled",
@@ -72,6 +76,8 @@ describe("تنظیم‌های زمان‌اجرای ادمین", () => {
       "quiz_essay_grading_enabled",
       "quiz_essay_grading_max_tokens",
       "flashcard_first_interval_days",
+      "flashcard_scheduler",
+      "flashcard_desired_retention",
       "flashcard_second_interval_days",
       "mastery_learning_threshold",
       "mastery_mastered_threshold",
@@ -113,6 +119,7 @@ describe("تنظیم‌های زمان‌اجرای ادمین", () => {
       "parent_weekly_digest_enabled",
       "parent_weekly_digest_email_enabled",
       "parent_weekly_digest_interval_days",
+      "parent_safety_alerts_enabled",
       "parent_consent_email_enabled",
       "android_assetlinks_fingerprints",
       "iap_enabled",
@@ -130,9 +137,11 @@ describe("تنظیم‌های زمان‌اجرای ادمین", () => {
     expect(items.find((item) => item.key === "session_ttl_days")?.value).toBe(30);
     expect(items.find((item) => item.key === "maintenance_mode")?.value).toBe(false);
     expect(items.find((item) => item.key === "ai_chat_enabled")?.value).toBe(true);
+    expect(items.find((item) => item.key === "ai_prompt_injection_block_enabled")?.value).toBe(true);
     expect(items.find((item) => item.key === "chat_pinning_enabled")?.value).toBe(true);
     expect(items.find((item) => item.key === "materials_upload_enabled")?.value).toBe(true);
     expect(items.find((item) => item.key === "materials_upload_progress_enabled")?.value).toBe(true);
+    expect(items.find((item) => item.key === "rag_hybrid_search_enabled")?.value).toBe(true);
     expect(items.find((item) => item.key === "rag_query_rewrite_enabled")?.value).toBe(false);
     expect(items.find((item) => item.key === "rag_rerank_enabled")?.value).toBe(false);
     expect(items.find((item) => item.key === "exam_prep_enabled")?.value).toBe(true);
@@ -140,6 +149,8 @@ describe("تنظیم‌های زمان‌اجرای ادمین", () => {
     expect(items.find((item) => item.key === "flashcards_enabled")?.value).toBe(true);
     expect(items.find((item) => item.key === "flashcard_first_interval_days")?.value).toBe(1);
     expect(items.find((item) => item.key === "flashcard_second_interval_days")?.value).toBe(6);
+    expect(items.find((item) => item.key === "flashcard_scheduler")?.value).toBe("fsrs");
+    expect(items.find((item) => item.key === "flashcard_desired_retention")?.value).toBe(90);
     expect(items.find((item) => item.key === "english_enabled")?.value).toBe(true);
     expect(items.find((item) => item.key === "exam_prep_sharing_enabled")?.value).toBe(true);
     expect(items.find((item) => item.key === "mock_exam_enabled")?.value).toBe(true);

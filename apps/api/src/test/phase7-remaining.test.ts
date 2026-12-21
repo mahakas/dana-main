@@ -517,6 +517,9 @@ describe("ایمیل رضایت والد و سن دقیق", () => {
         sent.push({ to: input.to });
         return true;
       },
+      async sendSafetyAlertEmail() {
+        return true;
+      },
       async sendWeeklyDigestEmail() {
         return true;
       },

@@ -37,6 +37,15 @@ describe("بازیابی منابع چت", () => {
     expect(ranked[0]?.cosine).toBe(0.35);
   });
 
+  it("نتیجه جست‌وجوی متن کامل حتی بدون تطابق واژه‌ای/معنایی مرتبط حساب می‌شود", () => {
+    const ranked = rankRelevantChunks("معادله درجه دو", [
+      chunk({ id: "fts", content: "روش حل معادله", textRank: 0.4 }),
+      chunk({ id: "other", content: "تاریخ ایران" }),
+    ]);
+    expect(ranked.map((item) => item.chunk.id)).toEqual(["fts"]);
+    expect(ranked[0]?.textRank).toBe(0.4);
+  });
+
   it("تطابق واژه‌ای قوی از تنها-معنایی جلوتر می‌ایستد", () => {
     const ranked = rankRelevantChunks("مشتق تابع", [
       chunk({ id: "semantic", content: "نرخ تغییر", cosine: 0.9 }),

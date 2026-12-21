@@ -119,9 +119,15 @@ const EnvSchema = z.object({
   /** نام صدای HTTP برای گوینده A و B (فقط وقتی TTS_BASE_URL تنظیم است). */
   TTS_VOICE_A: z.string().default("alloy"),
   TTS_VOICE_B: z.string().default("echo"),
+  /** OCR خارجی اختیاری: endpoint سازگار با OpenAI با ورودی تصویر. خالی یعنی OCR محلی. */
+  OCR_BASE_URL: z.string().default(""),
+  OCR_API_KEY: z.string().default(""),
+  OCR_MODEL: z.string().default(""),
   PIPER_BIN: z.string().default("piper"),
   PIPER_VOICE_A: z.string().default("fa_IR-amir-medium"),
   PIPER_VOICE_B: z.string().default("fa_IR-ganji-medium"),
+  /** صدای Piper برای متن انگلیسی؛ اگر متن حرف فارسی نداشته باشد این صدا استفاده می‌شود. */
+  PIPER_VOICE_EN: z.string().default("en_US-lessac-medium"),
   /** باینری‌های FFmpeg برای تبدیل/چسباندن صدا (سند ۰۸ §۷)؛ پیش‌فرض از PATH. */
   FFMPEG_BIN: z.string().default("ffmpeg"),
   FFPROBE_BIN: z.string().default("ffprobe"),

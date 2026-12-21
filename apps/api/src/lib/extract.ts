@@ -27,7 +27,16 @@ export interface ExtractedUpload {
 export interface ExtractOptions {
   scannedPdfOcrEnabled?: boolean;
   scannedPdfMaxPages?: number;
+  /** سرویس OCR خارجی سازگار با OpenAI (اختیاری)؛ اگر نباشد OCR محلی اجرا می‌شود. */
+  ocrProvider?: { baseUrl: string; apiKey: string; model: string } | null;
 }
+
+/** چند صفحه PDF در هر دور رندر و OCR شود تا حافظه با فایل‌های پرصفحه بالا نزند. */
+const SCANNED_PDF_BATCH = 10;
+
+/** دستور به مدل بینایی برای OCR؛ فقط متن خالص می‌خواهیم. */
+const OCR_PROMPT =
+  "متن این تصویر را دقیق و کامل بنویس. فقط متن را برگردان، بدون توضیح. اگر متن فارسی است فارسی بنویس.";
 
 export interface UploadSource {
   filename: string;
@@ -137,19 +146,29 @@ async function extractPdfPages(source: UploadSource, options: ExtractOptions): P
     }
     if (result.total > scannedMaxPages) {
       throw badRequest(
-        `این PDF اسکن‌شده ${result.total} صفحه دارد و خواندن متن صفحه‌های اسکن‌شده تا ${scannedMaxPages} صفحه در هر فایل پشتیبانی می‌شود؛ فایل را به بخش‌های کوچک‌تر تقسیم کنید یا صفحه‌ها را به‌صورت تصویر آپلود کنید.`,
+        `این PDF اسکن‌شده ${result.total} صفحه دارد و پردازش خودکار تا ${scannedMaxPages} صفحه در هر فایل پشتیبانی می‌شود؛ فایل را به بخش‌های کوچک‌تر تقسیم کنید.`,
       );
     }
 
-    const shots = await parser.getScreenshot({ imageBuffer: true, desiredWidth: 1600 });
+    // همهٔ صفحه‌ها در دسته‌های کوچک رندر و OCR می‌شوند؛ فایل ۱۷۳ صفحه‌ای هم کامل
+    // خوانده می‌شود بدون اینکه همهٔ تصویرها یک‌جا در حافظه بمانند.
     const ocrPages: Array<{ page: number; text: string }> = [];
-    const ordered = [...shots.pages].sort((a, b) => a.pageNumber - b.pageNumber);
-    for (const shot of ordered) {
-      const ocr = await ocrImage(Buffer.from(shot.data), source.ocrCacheDir);
-      // صفحه ناخوانا (اطمینان زیر آستانه تصویر) بی‌متن می‌ماند، نه اینکه متن آشغال وارد جزوه شود.
-      if (ocr.confidence !== null && ocr.confidence < OCR_MIN_CONFIDENCE) continue;
-      const text = ocr.text.trim();
-      if (text.length > 0) ocrPages.push({ page: shot.pageNumber, text });
+    for (let start = 1; start <= result.total; start += SCANNED_PDF_BATCH) {
+      const end = Math.min(start + SCANNED_PDF_BATCH - 1, result.total);
+      const shots = await parser.getScreenshot({
+        imageBuffer: true,
+        desiredWidth: 1600,
+        first: start,
+        last: end,
+      });
+      const ordered = [...shots.pages].sort((a, b) => a.pageNumber - b.pageNumber);
+      for (const shot of ordered) {
+        const ocr = await ocrImage(Buffer.from(shot.data), source.ocrCacheDir, options.ocrProvider);
+        // صفحه ناخوانا (اطمینان زیر آستانه تصویر) بی‌متن می‌ماند، نه اینکه متن آشغال وارد جزوه شود.
+        if (ocr.confidence !== null && ocr.confidence < OCR_MIN_CONFIDENCE) continue;
+        const text = ocr.text.trim();
+        if (text.length > 0) ocrPages.push({ page: shot.pageNumber, text });
+      }
     }
     if (ocrPages.length === 0) {
       throw badRequest(
@@ -207,7 +226,60 @@ async function rotateForOcr(buffer: Buffer, degrees: number): Promise<Buffer> {
   return image.getBuffer(JimpMime.jpeg);
 }
 
-async function ocrImage(buffer: Buffer, cacheDir: string): Promise<OcrResult> {
+function imageMime(buffer: Buffer): string {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "image/jpeg";
+  if (buffer.length >= 4 && buffer.toString("latin1", 0, 4) === "RIFF") return "image/webp";
+  return "image/png";
+}
+
+/** OCR با سرویس سازگار با OpenAI؛ خطا یعنی فراخواننده به OCR محلی برمی‌گردد. */
+async function ocrWithProvider(
+  buffer: Buffer,
+  provider: { baseUrl: string; apiKey: string; model: string },
+): Promise<string> {
+  const baseUrl = provider.baseUrl.trim().replace(/\/$/, "");
+  const response = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(provider.apiKey.trim().length > 0 ? { authorization: `Bearer ${provider.apiKey}` } : {}),
+    },
+    body: JSON.stringify({
+      model: provider.model,
+      temperature: 0,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: OCR_PROMPT },
+            {
+              type: "image_url",
+              image_url: { url: `data:${imageMime(buffer)};base64,${buffer.toString("base64")}` },
+            },
+          ],
+        },
+      ],
+    }),
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!response.ok) throw new Error(`OCR provider HTTP ${response.status}`);
+  const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+  return data.choices?.[0]?.message?.content ?? "";
+}
+
+async function ocrImage(
+  buffer: Buffer,
+  cacheDir: string,
+  provider?: ExtractOptions["ocrProvider"],
+): Promise<OcrResult> {
+  if (provider && provider.baseUrl.trim().length > 0) {
+    try {
+      const text = await ocrWithProvider(buffer, provider);
+      if (text.trim().length > 0) return { text, confidence: null };
+    } catch {
+      // سرویس خارجی خطا داد: همان OCR محلی به‌عنوان پشتیبان اجرا می‌شود.
+    }
+  }
   const run = async (): Promise<OcrResult> => {
     const worker = await getOcrWorker(cacheDir);
     let best = await recognizeOnce(worker, buffer);
@@ -279,7 +351,7 @@ export async function extractUploadText(
     case "image": {
       let ocr: OcrResult;
       try {
-        ocr = await ocrImage(source.buffer, source.ocrCacheDir);
+        ocr = await ocrImage(source.buffer, source.ocrCacheDir, options.ocrProvider);
       } catch {
         throw problem({
           status: 503,

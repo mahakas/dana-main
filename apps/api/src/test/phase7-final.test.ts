@@ -137,6 +137,9 @@ function captureMailer(): Mailer & { digestEmails: WeeklyDigestEmailInput[] } {
     async sendConsentEmail() {
       return true;
     },
+    async sendSafetyAlertEmail() {
+      return true;
+    },
     async sendWeeklyDigestEmail(input) {
       digestEmails.push(input);
       return true;
@@ -268,6 +271,68 @@ describe("کارت فرزند والد: دقایق هفته، تنظیم اعل�
       url: `/v1/family/children/${TARGET_USER_ID}/notifications`,
       headers: bearer(app, PARENT_ID),
       payload: { weeklyDigest: false },
+    });
+    expect(response.statusCode).toBe(404);
+    await app.close();
+  });
+
+  it("والد موضوع‌های مسدود و هشدار ایمنی فرزند را ذخیره می‌کند", async () => {
+    const db = fakeDb(
+      parentSetting,
+      usersHandler,
+      linkedChildHandler(),
+      (sql) =>
+        sql.includes("FROM parental_controls WHERE child_user_id = $1")
+          ? { rows: [{ blocked_topics: ["بازی"], crisis_alerts_enabled: true }] }
+          : undefined,
+      (sql, params) =>
+        sql.includes("INSERT INTO parental_controls")
+          ? {
+              rows: [
+                {
+                  blocked_topics: params[2],
+                  crisis_alerts_enabled: params[3],
+                  updated_at: ISO_NOW,
+                },
+              ],
+            }
+          : undefined,
+      auditHandler,
+      catchAllHandler,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "PATCH",
+      url: `/v1/family/children/${TARGET_USER_ID}/controls`,
+      headers: bearer(app, PARENT_ID),
+      payload: { blockedTopics: ["بازی", "خشونت", "بازی"], crisisAlertsEnabled: false },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      childId: TARGET_USER_ID,
+      blockedTopics: ["بازی", "خشونت"],
+      crisisAlertsEnabled: false,
+    });
+    const audit = db.queries.find((q) => q.sql.includes("INSERT INTO audit_logs"));
+    expect(audit?.params[1]).toBe("family.controls.update");
+    await app.close();
+  });
+
+  it("کنترل والدین برای فرزند لینک‌نشده 404 است", async () => {
+    const db = fakeDb(
+      parentSetting,
+      usersHandler,
+      (sql) =>
+        sql.includes("l.parent_user_id = $1 AND l.child_user_id = $2") && sql.includes("l.status = 'active'")
+          ? { rows: [] }
+          : undefined,
+      catchAllHandler,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "GET",
+      url: `/v1/family/children/${TARGET_USER_ID}/controls`,
+      headers: bearer(app, PARENT_ID),
     });
     expect(response.statusCode).toBe(404);
     await app.close();

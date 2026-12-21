@@ -63,12 +63,19 @@ export function createTtsProvider(env: Env): TtsProvider {
     return speakerIsA === defaultPairing ? voiceA : voiceB;
   };
 
+  // Piper هر صدا فقط یک زبان را خوب می‌خواند؛ متن انگلیسی با صدای انگلیسی خوانده می‌شود.
+  const hasPersian = (text: string): boolean => /[\u0600-\u06FF]/.test(text);
+  const voiceForText = (text: string, speaker: PodcastSpeaker, variant: PodcastVoiceVariant): string =>
+    !hasPersian(text) && env.PIPER_VOICE_EN.trim().length > 0
+      ? env.PIPER_VOICE_EN
+      : voiceFor(speaker, variant);
+
   return {
     async synthesize(text, speaker, variant) {
       const dir = await mkdtemp(path.join(tmpdir(), "dana-tts-"));
       const output = path.join(dir, "segment.wav");
       try {
-        await runBinary(env.PIPER_BIN, ["--model", voiceFor(speaker, variant), "--output_file", output], {
+        await runBinary(env.PIPER_BIN, ["--model", voiceForText(text, speaker, variant), "--output_file", output], {
           timeoutMs: TTS_TIMEOUT_MS,
           input: Buffer.from(`${text}\n`, "utf8"),
         });

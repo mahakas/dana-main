@@ -4,6 +4,14 @@ import { makeDocxBuffer, makePdfBuffer } from "./helpers.js";
 
 const OCR_CACHE = "/tmp/opencode/dana-extract-test-tessdata";
 
+/** یک PNG واقعی ۱×۱ برای تست مسیر تصویر. */
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+  "base64",
+);
+
+const OCR_PROVIDER = { baseUrl: "https://ocr.example.com/v1", apiKey: "test-key", model: "vision-test" };
+
 describe("استخراج متن فایل آپلودی", () => {
   it("txt با BOM خوانده می‌شود و BOM حذف می‌شود", async () => {
     const buffer = Buffer.concat([
@@ -54,6 +62,60 @@ describe("استخراج متن فایل آپلودی", () => {
     });
     expect(result.pageCount).toBe(1);
     expect(result.pages).toEqual([{ page: 1, text: "Hello page one" }]);
+  });
+
+  it("با OCR خارجی، متن تصویر از provider خوانده می‌شود", async () => {
+    const original = global.fetch;
+    let calledUrl = "";
+    global.fetch = (async (url: string | URL | Request) => {
+      calledUrl = String(url);
+      return new Response(JSON.stringify({ choices: [{ message: { content: "متن از سرویس OCR" } }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+    try {
+      const result = await extractUploadText(
+        { filename: "a.png", buffer: TINY_PNG, ocrCacheDir: OCR_CACHE },
+        { ocrProvider: OCR_PROVIDER },
+      );
+      expect(result.text).toBe("متن از سرویس OCR");
+      expect(calledUrl).toBe("https://ocr.example.com/v1/chat/completions");
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it("PDF اسکن‌شده با OCR خارجی صفحه‌به‌صفحه پردازش می‌شود", async () => {
+    const original = global.fetch;
+    let calls = 0;
+    global.fetch = (async () => {
+      calls += 1;
+      return new Response(JSON.stringify({ choices: [{ message: { content: `صفحهٔ ${calls}` } }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+    try {
+      const result = await extractUploadText(
+        { filename: "scan.pdf", buffer: makePdfBuffer(""), ocrCacheDir: OCR_CACHE },
+        { scannedPdfMaxPages: 300, ocrProvider: OCR_PROVIDER },
+      );
+      expect(calls).toBe(1);
+      expect(result.text).toContain("صفحهٔ 1");
+      expect(result.pageCount).toBe(1);
+    } finally {
+      global.fetch = original;
+    }
+  });
+
+  it("PDF اسکن‌شده بیش از سقف ایمنی با پیام روشن رد می‌شود", async () => {
+    await expect(
+      extractUploadText(
+        { filename: "scan.pdf", buffer: makePdfBuffer(""), ocrCacheDir: OCR_CACHE },
+        { scannedPdfMaxPages: 0 },
+      ),
+    ).rejects.toThrow(/پردازش خودکار/);
   });
 
   it("Word متنش استخراج می‌شود", async () => {

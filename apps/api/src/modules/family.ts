@@ -16,6 +16,7 @@ import {
 import { generateOtp, hashOtp, verifyOtpHash } from "../lib/otp.js";
 import { conflict, notFound, problem } from "../lib/problem.js";
 import { buildProgressReportLines } from "../lib/report.js";
+import { loadParentalControls } from "../lib/safety.js";
 import { readSettingValue } from "../lib/settings.js";
 import { parseInput } from "../lib/validate.js";
 
@@ -46,6 +47,19 @@ const ConsentSchema = z.object({
 const NotificationPrefSchema = z.object({
   weeklyDigest: z.boolean(),
 }).strict();
+
+const ParentalControlsSchema = z
+  .object({
+    blockedTopics: z
+      .array(z.string().trim().min(2, "هر موضوع دست‌کم ۲ نویسه باشد").max(40, "هر موضوع حداکثر ۴۰ نویسه"))
+      .max(20, "حداکثر ۲۰ موضوع")
+      .optional(),
+    crisisAlertsEnabled: z.boolean().optional(),
+  })
+  .strict()
+  .refine((value) => value.blockedTopics !== undefined || value.crisisAlertsEnabled !== undefined, {
+    message: "حداقل یک تنظیم لازم است.",
+  });
 
 interface ParentLinkSummaryRow {
   id: string;
@@ -403,6 +417,58 @@ export async function registerFamilyRoutes(app: FastifyInstance, deps: RouteDeps
       childId: child.id,
       weeklyDigestEnabled: Boolean(link.weekly_digest_enabled),
       lastDigestAt: toIso(link.last_digest_at),
+    });
+  });
+
+  // کنترل والدین: موضوع‌های مسدود و هشدار ایمنی فرزند؛ فقط با لینک فعال.
+  app.get("/v1/family/children/:id/controls", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    const { id } = parseInput(IdParamsSchema, request.params);
+    await assertParentEnabled();
+    const child = await loadLinkedChild(user.id, id);
+    const controls = await loadParentalControls(db, child.id);
+    return reply.send({ childId: child.id, ...controls });
+  });
+
+  app.patch("/v1/family/children/:id/controls", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    const { id } = parseInput(IdParamsSchema, request.params);
+    const body = parseInput(ParentalControlsSchema, request.body);
+    await assertParentEnabled();
+    const child = await loadLinkedChild(user.id, id);
+    const current = await loadParentalControls(db, child.id);
+    const blockedTopics = [...new Set(body.blockedTopics ?? current.blockedTopics)];
+    const crisisAlertsEnabled = body.crisisAlertsEnabled ?? current.crisisAlertsEnabled;
+    const updated = await db.query<{
+      blocked_topics: string[];
+      crisis_alerts_enabled: boolean;
+      updated_at: string | Date;
+    }>(
+      `INSERT INTO parental_controls (child_user_id, updated_by, blocked_topics, crisis_alerts_enabled)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (child_user_id) DO UPDATE
+         SET updated_by = EXCLUDED.updated_by,
+             blocked_topics = EXCLUDED.blocked_topics,
+             crisis_alerts_enabled = EXCLUDED.crisis_alerts_enabled,
+             updated_at = now()
+       RETURNING blocked_topics, crisis_alerts_enabled, updated_at`,
+      [child.id, user.id, blockedTopics, crisisAlertsEnabled],
+    );
+    const row = updated.rows[0];
+    if (!row) throw problem({ status: 500, title: "خطای سرور", detail: "ذخیره کنترل والدین ناموفق بود." });
+    await writeAudit(db, {
+      actorId: user.id,
+      action: "family.controls.update",
+      entity: "parental_controls",
+      entityId: child.id,
+      diff: { blockedTopics, crisisAlertsEnabled },
+      ip: request.ip,
+    });
+    return reply.send({
+      childId: child.id,
+      blockedTopics: row.blocked_topics,
+      crisisAlertsEnabled: row.crisis_alerts_enabled,
+      updatedAt: toIso(row.updated_at),
     });
   });
 
