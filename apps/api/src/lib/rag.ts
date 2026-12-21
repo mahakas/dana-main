@@ -9,6 +9,12 @@ const STOP_WORDS = new Set([
   "و", "در", "به", "از", "که", "این", "را", "با", "است", "برای", "آن", "یک", "تا", "هم", "یا",
   "بر", "اما", "اگر", "چه", "چرا", "چگونه", "می", "نمی", "شود", "شد", "هست", "نیست", "کند", "کن",
   "های", "هایی", "بود", "خود", "ما", "شما", "او", "آنها", "من", "تو", "روی", "بین", "پس", "هر",
+  // واژه‌های پرسشی و فعل‌های کمکی: در متن کتاب‌های درسی زیاد تکرار می‌شوند و
+  // اگر تطابق حساب شوند، هر تکه‌ای «مرتبط» می‌شود (مثلاً «چیست» در پرسش ادبیات
+  // و در کتاب فیزیک). تطابق این‌ها شاهد موضوعی نیست.
+  "چیست", "چیه", "چی", "کدام", "کجا", "کی", "چند", "چقدر", "چطور", "آیا",
+  "باشد", "باشند", "هستند", "بودند", "دارد", "دارند", "کنید", "کنم", "کنی", "بده", "بگو",
+  "بنویس", "لطفا", "لطفاً",
 ]);
 
 /** نرمال‌سازی فارسی (ی/ک عربی، حذف اعراب) و توکن‌سازی. */
@@ -30,15 +36,31 @@ export function tokenize(text: string): string[] {
  * امتیاز واژه‌ای با تطابق تمام‌واژه (نه زیررشته): در فارسی واژه کوتاه پرسش
  * داخل کلمه دیگر زیاد پیش می‌آید (مثلاً «سه» داخل «هندسه») و زیررشته آن را
  * بی‌ربط مرتبط می‌کرد؛ اینجا همان توکنایزر پرسش ملاک است.
+ *
+ * خروجی هم شمار تکرار (برای رتبه‌بندی) و هم شمار واژه‌های یکتای پرسش که در متن
+ * آمده‌اند (برای دروازهٔ مرتبط‌بودن) را می‌دهد؛ تکرار یک واژه شاهد موضوعی بیشتری
+ * از آمدن یک واژه نیست.
  */
-export function scoreChunk(questionTerms: string[], content: string): number {
-  if (questionTerms.length === 0) return 0;
+export interface ChunkMatchScore {
+  score: number;
+  matchedTerms: number;
+}
+
+export function scoreChunkDetailed(questionTerms: string[], content: string): ChunkMatchScore {
+  if (questionTerms.length === 0) return { score: 0, matchedTerms: 0 };
   const wanted = new Set(questionTerms);
+  const matched = new Set<string>();
   let score = 0;
   for (const token of tokenize(content)) {
-    if (wanted.has(token)) score += 1;
+    if (!wanted.has(token)) continue;
+    score += 1;
+    matched.add(token);
   }
-  return score;
+  return { score, matchedTerms: matched.size };
+}
+
+export function scoreChunk(questionTerms: string[], content: string): number {
+  return scoreChunkDetailed(questionTerms, content).score;
 }
 
 export interface RagChunk {
@@ -68,9 +90,18 @@ export interface RankedChunk<R extends RagChunk = RagChunk> {
 export const VECTOR_RELEVANCE_THRESHOLD = 0.35;
 
 /**
+ * حداقل شمار واژه‌های یکتای پرسش که باید در تکه باشد. یک واژهٔ مشترک در پرسش
+ * سه‌واژه‌ای شاهد کافی نیست (مثلاً «فارسی» در پرسش ادبیات و در کتاب فیزیک)؛
+ * پرسش تک‌واژه‌ای یا دوتایی با همان یک تطابق کار می‌کند.
+ */
+export function requiredKeywordMatches(termCount: number): number {
+  return termCount >= 3 ? 2 : 1;
+}
+
+/**
  * K تکه مرتبط با پرسش با امتیاز ترکیبی (واژه‌ای + معنایی). تکه وقتی مرتبط است
- * که تطابق واژه‌ای داشته باشد یا شباهت معنایی‌اش دست‌کم آستانه سند ۰۸ باشد؛
- * در غیر این صورت در خروجی نیست (بدون جایگزین «اولین تکه‌ها»).
+ * که تطابق واژه‌ای کافی داشته باشد یا شباهت معنایی‌اش دست‌کم آستانه سند ۰۸
+ * باشد؛ در غیر این صورت در خروجی نیست (بدون جایگزین «اولین تکه‌ها»).
  */
 export function rankRelevantChunks<R extends RagChunk>(
   question: string,
@@ -78,8 +109,10 @@ export function rankRelevantChunks<R extends RagChunk>(
   k = 4,
 ): RankedChunk<R>[] {
   const terms = [...new Set(tokenize(question))];
+  const minMatches = requiredKeywordMatches(terms.length);
   const scored = chunks.map((chunk, index) => {
-    const keywordScore = scoreChunk(terms, `${chunk.title ?? ""} ${chunk.content}`);
+    const match = scoreChunkDetailed(terms, `${chunk.title ?? ""} ${chunk.content}`);
+    const keywordScore = match.score;
     const cosine =
       typeof chunk.cosine === "number" && Number.isFinite(chunk.cosine) ? chunk.cosine : null;
     // جست‌وجوی متن کامل دیتابیس (ts_rank) وزن سبک‌تری از تطابق دقیق واژه دارد ولی
@@ -90,12 +123,12 @@ export function rankRelevantChunks<R extends RagChunk>(
       keywordScore +
       (cosine !== null && cosine > 0 ? cosine * 3 : 0) +
       (textRank !== null && textRank > 0 ? textRank * 2 : 0);
-    return { chunk, index, keywordScore, cosine, textRank, hybrid };
+    return { chunk, index, keywordScore, cosine, textRank, matchedTerms: match.matchedTerms, hybrid };
   });
   const relevant = scored
     .filter(
       (item) =>
-        item.keywordScore > 0 ||
+        item.matchedTerms >= minMatches ||
         (item.cosine !== null && item.cosine >= VECTOR_RELEVANCE_THRESHOLD) ||
         (item.textRank !== null && item.textRank > 0),
     )

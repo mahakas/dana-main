@@ -5,7 +5,7 @@ import {
   resetEmbeddingBreakerForTests,
   toVectorLiteral,
 } from "../lib/embeddings.js";
-import { rankRelevantChunks, selectRelevantChunks, type RagChunk, type RankedChunk } from "../lib/rag.js";
+import { rankRelevantChunks, selectRelevantChunks, tokenize, type RagChunk, type RankedChunk } from "../lib/rag.js";
 import { rerankRankedChunks } from "../lib/rerank.js";
 import { parseChatSources } from "../lib/serialize.js";
 
@@ -52,6 +52,29 @@ describe("بازیابی منابع چت", () => {
       chunk({ id: "keyword", content: "مشتق تابع مشتق تابع مشتق" }),
     ]);
     expect(ranked[0]?.chunk.id).toBe("keyword");
+  });
+
+  it("واژهٔ پرسشی «چیست» در توکن‌سازی حذف می‌شود", () => {
+    expect(tokenize("در ادبیات فارسی استعاره چیست؟")).toEqual(["ادبیات", "فارسی", "استعاره"]);
+  });
+
+  it("تکرار واژهٔ پرسشی در متن فیزیک، منبع پرسش ادبیات نمی‌سازد", () => {
+    const ranked = rankRelevantChunks("در ادبیات فارسی استعاره چیست؟", [
+      chunk({
+        id: "physics",
+        content: "منشأ نیروی مرکزگرایی که سبب می‌شود جسم حرکت کند چیست؟ چرا این نیرو چیست؟",
+      }),
+      chunk({ id: "literature", content: "استعاره در ادبیات فارسی، جایگزینی یک واژه با واژه‌ای دیگر است." }),
+    ]);
+    expect(ranked.map((item) => item.chunk.id)).toEqual(["literature"]);
+  });
+
+  it("یک واژهٔ مشترک در پرسش سه‌واژه‌ای برای مرتبط‌بودن کافی نیست", () => {
+    const ranked = rankRelevantChunks("ادبیات فارسی استعاره", [
+      chunk({ id: "weak", content: "منابع فارسی این کتاب" }),
+      chunk({ id: "strong", content: "استعاره در ادبیات فارسی" }),
+    ]);
+    expect(ranked.map((item) => item.chunk.id)).toEqual(["strong"]);
   });
 });
 

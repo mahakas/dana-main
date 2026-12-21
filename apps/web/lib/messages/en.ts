@@ -796,7 +796,7 @@ export const messages: Messages = {
     similarExample: "Give a similar example",
     partialReply: "Incomplete response",
     sourcesTitle: "Sources for this answer",
-    sourcePage: "page {page}",
+    sourcePages: "p. {pages}",
     retry: "Resend",
     errorSend: "Message was not sent. Your text is kept; please try again.",
     errorStream: "Connection dropped mid-answer.",

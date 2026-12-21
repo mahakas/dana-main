@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/cn";
+import { compressIndexRanges, groupChatSources } from "@/lib/chat-sources";
 import { fill } from "@/lib/i18n";
 import { formatNumber, formatTime } from "@/lib/format";
 import { useLocale, useMessages } from "@/lib/locale-context";
@@ -65,6 +66,16 @@ function MaterialsRow({
 function SourcesCard({ sources }: { sources: ChatSource[] }) {
   const m = useMessages();
   const locale = useLocale();
+  const number = (value: number) => formatNumber(value, locale);
+  const separator = locale === "fa" ? "، " : ", ";
+  const groups = groupChatSources(sources);
+  // بازه‌ها در متن راست‌به‌چپ با «تا» خوانده می‌شوند تا ترتیب رقم‌ها جابه‌جا نشود.
+  const rangeText = (from: number, to: number): string =>
+    from === to
+      ? number(from)
+      : locale === "fa"
+        ? `${number(from)} تا ${number(to)}`
+        : `${number(from)}–${number(to)}`;
   return (
     <section
       aria-label={m.chat.sourcesTitle}
@@ -79,26 +90,28 @@ function SourcesCard({ sources }: { sources: ChatSource[] }) {
         </span>
         <span>{m.chat.sourcesTitle}</span>
         <span className="ms-auto rounded-full border border-border/80 bg-surface-2/70 px-2 py-0.5 text-[10px] font-bold tabular-nums text-text-muted">
-          {formatNumber(sources.length, locale)}
+          {formatNumber(groups.length, locale)}
         </span>
       </div>
       <ul className="mt-2.5 grid gap-1.5 sm:grid-cols-2">
-        {sources.map((source) => (
+        {groups.map((group) => (
           <li
-            key={source.index}
+            key={group.key}
             className="flex items-start gap-2 rounded-[12px] border border-border/70 bg-surface-2/50 px-2.5 py-2"
           >
             <span className="mt-0.5 grid h-5 min-w-5 shrink-0 place-items-center rounded-[7px] bg-primary-soft px-1 text-[10px] font-extrabold tabular-nums text-link">
-              {formatNumber(source.index, locale)}
+              {compressIndexRanges(group.indices)
+                .map((range) => rangeText(range.from, range.to))
+                .join(separator)}
             </span>
-            <span className="min-w-0 flex-1">
-              <span className="block break-words text-xs font-semibold leading-5 text-text">
-                {source.title}
-              </span>
-              {source.page ? (
-                <span className="mt-0.5 inline-flex items-center gap-1 text-[10.5px] text-text-muted">
-                  <Icon name="file" size={10} />
-                  {fill(m.chat.sourcePage, { page: formatNumber(source.page, locale) })}
+            <span className="min-w-0 flex-1 break-words text-xs leading-5">
+              <span className="font-semibold text-text">{group.title}</span>
+              {group.pages.length > 0 ? (
+                <span className="text-[10.5px] text-text-muted">
+                  {" · "}
+                  {fill(m.chat.sourcePages, {
+                    pages: group.pages.map(number).join(separator),
+                  })}
                 </span>
               ) : null}
             </span>

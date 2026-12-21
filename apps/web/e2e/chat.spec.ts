@@ -196,7 +196,7 @@ test.describe("chat redesign scenarios", () => {
     await expect(article.getByRole("heading", { name: "نکته" })).toBeVisible();
     await expect(article.locator(".katex").first()).toBeVisible();
     await expect(article.getByRole("region", { name: "منابع این پاسخ" })).toContainText("ریاضی دهم - فصل مشتق");
-    await expect(article.getByRole("region", { name: "منابع این پاسخ" })).toContainText("صفحه");
+    await expect(article.getByRole("region", { name: "منابع این پاسخ" })).toContainText("ص ۴۲");
     await expect(article.getByRole("button", { name: "کپی", exact: true })).toBeVisible();
     await expect(article.getByRole("button", { name: "بیشتر توضیح بده" })).toBeVisible();
     await expect(article.getByRole("button", { name: "یک مثال مشابه بده" })).toBeVisible();

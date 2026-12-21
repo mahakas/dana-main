@@ -794,7 +794,7 @@ export const messages = {
     similarExample: "یک مثال مشابه بده",
     partialReply: "پاسخ ناتمام",
     sourcesTitle: "منابع این پاسخ",
-    sourcePage: "صفحه {page}",
+    sourcePages: "ص {pages}",
     retry: "ارسال دوباره",
     errorSend: "پیام ارسال نشد. متن‌ات حفظ شده؛ دوباره تلاش کن.",
     errorStream: "اتصال وسط جواب قطع شد.",
