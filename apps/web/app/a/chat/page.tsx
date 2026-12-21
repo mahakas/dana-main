@@ -11,7 +11,7 @@ import { ChatHeader } from "@/components/chat/ChatHeader";
 import { Composer } from "@/components/chat/Composer";
 import { ThreadsPanel } from "@/components/chat/ThreadsPanel";
 import { WelcomePanel } from "@/components/chat/WelcomePanel";
-import { ApiError, apiFetch, apiStream, uploadMaterialFile, type UploadProgress } from "@/lib/api";
+import { ApiError, apiFetch, apiStream, apiUploadForm, uploadMaterialFile, type UploadProgress } from "@/lib/api";
 import {
   extractDoneText,
   parseDoneSources,
@@ -55,6 +55,7 @@ export default function ChatPage() {
   const [attachProgress, setAttachProgress] = useState<UploadProgress | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [mediaProgressEnabled, setMediaProgressEnabled] = useState(true);
+  const [voiceInputEnabled, setVoiceInputEnabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [usage, setUsage] = useState<ChatUsage | null>(null);
   const [search, setSearch] = useState("");
@@ -99,6 +100,14 @@ export default function ChatPage() {
       .catch(() => {
         // خطای خواندن تنظیم نباید پیوست را ببندد؛ پیش‌فرض روشن می‌ماند.
       });
+    // دکمهٔ میکروفون فقط وقتی نشان داده می‌شود که رونویسی سرور از پنل ادمین باز باشد.
+    apiFetch<{ voiceInputEnabled?: boolean }>("/meta/chat", { auth: false })
+      .then((settings) => {
+        if (!cancelled) setVoiceInputEnabled(settings.voiceInputEnabled === true);
+      })
+      .catch(() => {
+        // بی‌خبری از تنظیم یعنی دکمهٔ صدا نمایش داده نمی‌شود و تایپ دست‌نخورده می‌ماند.
+      });
     return () => {
       cancelled = true;
     };
@@ -113,6 +122,25 @@ export default function ChatPage() {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [threadsOpen]);
+
+  /**
+   * صدای ضبط‌شده در باکس پیام را برای رونویسی می‌فرستد؛ متن را برمی‌گرداند.
+   * سرور خودش فرمت واقعی فایل را از امضای بایت‌ها تشخیص می‌دهد.
+   */
+  async function transcribeVoice(blob: Blob): Promise<string> {
+    const type = blob.type.toLowerCase();
+    const extension = type.includes("mp4") || type.includes("m4a")
+      ? "m4a"
+      : type.includes("ogg")
+        ? "ogg"
+        : type.includes("wav")
+          ? "wav"
+          : "webm";
+    const form = new FormData();
+    form.append("file", blob, `voice.${extension}`);
+    const result = await apiUploadForm<{ text: string }>("/chat/transcribe", form);
+    return result.text;
+  }
 
   async function handleAttachFile(file: File) {
     if (attachUploading || streaming) return;
@@ -842,6 +870,7 @@ export default function ChatPage() {
               onAttachFile={(file) => void handleAttachFile(file)}
               attachDisabled={attachUploading}
               hasAttachment={Boolean(pendingAttachment)}
+              onTranscribe={voiceInputEnabled ? transcribeVoice : undefined}
             />
           </div>
         </footer>

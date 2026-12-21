@@ -6,7 +6,7 @@ import type { RouteDeps } from "../app.js";
 import { generateJsonWithRetry } from "../lib/aiJson.js";
 import { currentUser } from "../lib/auth.js";
 import { loadTopicMaterialContext } from "../lib/materialContext.js";
-import { MediaProcessingError } from "../lib/audio.js";
+import { audioExtensionFromMagic, MediaProcessingError } from "../lib/audio.js";
 import { gradeOralAnswer, processOralGradeJob } from "../lib/mediaProcessing.js";
 import { badRequest, conflict, notFound, problem } from "../lib/problem.js";
 import { readSettingValue } from "../lib/settings.js";
@@ -51,19 +51,6 @@ interface OralExamRow {
 }
 
 /** تشخیص ظرف صوت از امضای واقعی بایت‌ها (اصل به پسوند/نوع ارسالی کلاینت نیست). */
-function audioExtensionFromMagic(buffer: Buffer): string | null {
-  if (buffer.length < 12) return null;
-  if (buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WAVE") {
-    return "wav";
-  }
-  if (buffer.subarray(0, 4).toString("ascii") === "OggS") return "ogg";
-  if (buffer.subarray(0, 3).toString("ascii") === "ID3") return "mp3";
-  if (buffer[0] === 0xff && (buffer[1]! & 0xe0) === 0xe0) return "mp3";
-  if (buffer.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return "webm";
-  if (buffer.subarray(4, 8).toString("ascii") === "ftyp") return "m4a";
-  return null;
-}
-
 const AUDIO_MIME: Record<string, string> = {
   wav: "audio/wav",
   mp3: "audio/mpeg",

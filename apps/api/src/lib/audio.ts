@@ -20,6 +20,20 @@ export class MediaProcessingError extends Error {
   }
 }
 
+/** پسوند فایل صوتی از روی امضای بایت‌های اول (magic)؛ نام فایل کاربر قابل اعتماد نیست. */
+export function audioExtensionFromMagic(buffer: Buffer): string | null {
+  if (buffer.length < 12) return null;
+  if (buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WAVE") {
+    return "wav";
+  }
+  if (buffer.subarray(0, 4).toString("ascii") === "OggS") return "ogg";
+  if (buffer.subarray(0, 3).toString("ascii") === "ID3") return "mp3";
+  if (buffer[0] === 0xff && (buffer[1]! & 0xe0) === 0xe0) return "mp3";
+  if (buffer.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return "webm";
+  if (buffer.subarray(4, 8).toString("ascii") === "ftyp") return "m4a";
+  return null;
+}
+
 export interface AudioTools {
   /** مدت واقعی فایل صوتی به ثانیه؛ فایل خوانا نبود یعنی خطای برگشت‌ناپذیر فارسی. */
   probeDurationSec(buffer: Buffer, extension: string): Promise<number>;

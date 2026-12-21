@@ -1,6 +1,7 @@
 import type { Db } from "../db.js";
 import type { Mailer } from "./mailer.js";
 import { tokenize } from "./rag.js";
+import { toIso } from "./serialize.js";
 
 /**
  * ایمنی کودک در چت: تشخیص پیام بحرانی (آسیب به خود)، فیلتر موضوع‌های
@@ -59,22 +60,29 @@ export function detectCrisis(text: string): boolean {
 export interface ParentalControls {
   blockedTopics: string[];
   crisisAlertsEnabled: boolean;
+  /** زمان آخرین ذخیرهٔ کنترل‌ها؛ نبود ردیف یعنی null. */
+  updatedAt: string | null;
 }
 
 /** کنترل‌های والد برای یک فرزند؛ نبود ردیف یعنی بدون محدودیت و هشدار روشن. */
 export async function loadParentalControls(db: Db, childId: string): Promise<ParentalControls> {
   try {
-    const result = await db.query<{ blocked_topics: string[] | null; crisis_alerts_enabled: boolean }>(
-      `SELECT blocked_topics, crisis_alerts_enabled FROM parental_controls WHERE child_user_id = $1`,
+    const result = await db.query<{
+      blocked_topics: string[] | null;
+      crisis_alerts_enabled: boolean;
+      updated_at?: string | Date | null;
+    }>(
+      `SELECT blocked_topics, crisis_alerts_enabled, updated_at FROM parental_controls WHERE child_user_id = $1`,
       [childId],
     );
     const row = result.rows[0];
     return {
       blockedTopics: Array.isArray(row?.blocked_topics) ? row.blocked_topics : [],
       crisisAlertsEnabled: row?.crisis_alerts_enabled ?? true,
+      updatedAt: toIso(row?.updated_at ?? null),
     };
   } catch {
-    return { blockedTopics: [], crisisAlertsEnabled: true };
+    return { blockedTopics: [], crisisAlertsEnabled: true, updatedAt: null };
   }
 }
 

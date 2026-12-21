@@ -423,10 +423,10 @@ export const RUNTIME_SETTINGS = {
     defaultValue: true,
     labelFa: "فلش‌کارت و مرور فاصله‌دار",
     descriptionFa:
-      "ساخت فلش‌کارت (دستی یا با هوش مصنوعی از مواد/موضوع) و مرور فاصله‌دار SM-2؛ با خاموش‌کردن، ساخت کارت تازه بسته می‌شود ولی کارت‌های قبلی می‌مانند و مرور آن‌ها ادامه دارد.",
+      "ساخت فلش‌کارت (دستی یا با هوش مصنوعی از مواد/موضوع) و مرور فاصله‌دار با FSRS (پیش‌فرض) یا SM-2 قابل انتخاب در تنظیم الگوریتم؛ با خاموش‌کردن، ساخت کارت تازه بسته می‌شود ولی کارت‌های قبلی می‌مانند و مرور آن‌ها ادامه دارد.",
     labelEn: "Flashcards and spaced review",
     descriptionEn:
-      "Creating flashcards (manual or AI-generated from materials/topics) and SM-2 spaced review; when off, creating new cards is blocked while existing cards remain and can still be reviewed.",
+      "Creating flashcards (manual or AI-generated from materials/topics) and spaced review with FSRS (default) or SM-2 chosen in the scheduler setting; when off, creating new cards is blocked while existing cards remain and can still be reviewed.",
   },
   quiz_essay_grading_enabled: {
     group: "chat",
@@ -460,10 +460,10 @@ export const RUNTIME_SETTINGS = {
     max: 7,
     labelFa: "فاصله اولین مرور فلش‌کارت (روز)",
     descriptionFa:
-      "در الگوریتم SM-2 فاصله اولین مرور موفق ۱ روز است (مرور فردا)؛ این تنظیم همان فاصله اول است و فقط روی مرورهای بعدی اثر دارد، نه کارت‌های زمان‌بندی‌شده قبلی.",
+      "فقط وقتی الگوریتم زمان‌بندی SM-2 باشد: فاصله اولین مرور موفق ۱ روز است (مرور فردا) و فقط روی مرورهای بعدی اثر دارد، نه کارت‌های زمان‌بندی‌شده قبلی. در FSRS فاصله از پایداری و احتمال یادآوری هدف حساب می‌شود.",
     labelEn: "First flashcard review interval (days)",
     descriptionEn:
-      "In SM-2 the first successful review interval is 1 day (review tomorrow); this setting is that first interval and only affects later reviews, not already-scheduled cards.",
+      "Only when the scheduler is SM-2: the first successful review interval is 1 day (review tomorrow) and only affects later reviews, not already-scheduled cards. In FSRS the interval is computed from stability and desired retention.",
   },
   flashcard_scheduler: {
     group: "learning",
@@ -498,10 +498,10 @@ export const RUNTIME_SETTINGS = {
     max: 30,
     labelFa: "فاصله دومین مرور فلش‌کارت (روز)",
     descriptionFa:
-      "در الگوریتم SM-2 فاصله دومین مرور موفق ۶ روز است و بعد از آن هر فاصله در ضریب آسانی کارت ضرب می‌شود؛ این تنظیم فاصله دوم است.",
+      "فقط وقتی الگوریتم زمان‌بندی SM-2 باشد: فاصله دومین مرور موفق ۶ روز است و بعد از آن هر فاصله در ضریب آسانی کارت ضرب می‌شود.",
     labelEn: "Second flashcard review interval (days)",
     descriptionEn:
-      "In SM-2 the second successful review interval is 6 days, after which each interval is multiplied by the card's ease factor; this setting is that second interval.",
+      "Only when the scheduler is SM-2: the second successful review interval is 6 days, after which each interval is multiplied by the card's ease factor.",
   },
   mastery_learning_threshold: {
     group: "learning",
@@ -631,10 +631,10 @@ export const RUNTIME_SETTINGS = {
     defaultValue: true,
     labelFa: "تبدیل گفتار به متن روی سرور (رونویسی صدا)",
     descriptionFa:
-      "پاسخ صوتی امتحان شفاهی روی سرور به متن تبدیل می‌شود (Whisper با زبان فارسی، سند ۰۸ §۷) و همان رونویسی نمره می‌گیرد؛ با خاموش‌کردن، ارسال فایل صوتی بسته می‌شود و فقط پاسخ تایپ‌شده یا رونویسی مرورگر نمره می‌گیرد. خود موتور رونویسی از env سرور (STT_BASE_URL یا WHISPER_MODEL) می‌آید و در پنل ذخیره نمی‌شود.",
+      "پاسخ صوتی امتحان شفاهی و صدای ضبط‌شده در باکس پیام چت روی سرور به متن تبدیل می‌شود (Whisper با زبان فارسی، سند ۰۸ §۷) و همان رونویسی نمره می‌گیرد یا در کادر پیام می‌نشیند؛ با خاموش‌کردن، ارسال فایل صوتی و دکمهٔ میکروفون چت بسته می‌شود و فقط پاسخ تایپ‌شده یا رونویسی مرورگر نمره می‌گیرد. خود موتور رونویسی از env سرور (STT_BASE_URL یا WHISPER_MODEL) می‌آید و در پنل ذخیره نمی‌شود.",
     labelEn: "Server speech-to-text (transcription)",
     descriptionEn:
-      "Spoken oral-exam answers are transcribed on the server (Whisper, Persian, doc 08 §7) and that transcript is graded; when off, audio uploads are blocked and only typed or browser-transcribed answers are graded. The transcription engine itself comes from server env (STT_BASE_URL or WHISPER_MODEL) and is never stored in this panel.",
+      "Spoken oral-exam answers and voice recorded in the chat composer are transcribed on the server (Whisper, Persian, doc 08 §7); the transcript is graded or placed in the message box. When off, audio uploads and the chat microphone button are blocked and only typed or browser-transcribed answers are graded. The transcription engine itself comes from server env (STT_BASE_URL or WHISPER_MODEL) and is never stored in this panel.",
   },
   media_processing_queue_enabled: {
     group: "materials",

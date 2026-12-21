@@ -39,6 +39,7 @@ tags:
   - name: AdminContent
   - name: Ops
   - name: Notifications
+  - name: Support
   - name: Gamification
   - name: Family
   - name: Teacher
@@ -275,6 +276,22 @@ paths:
                   locales:
                     type: array
                     items: { type: string, enum: [fa, en] }
+  /meta/chat:
+    get:
+      tags: [Meta]
+      operationId: getChatMeta
+      security: []
+      summary: تنظیم نمایش دکمهٔ ضبط صدا در باکس پیام چت (media_stt_enabled ادمین)
+      responses:
+        '200':
+          description: آیا ضبط صدا و رونویسی سرور در چت فعال است
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [voiceInputEnabled]
+                properties:
+                  voiceInputEnabled: { type: boolean, example: true }
   /meta/materials-upload:
     get:
       tags: [Meta]
@@ -595,6 +612,44 @@ paths:
                 properties:
                   stopped: { type: boolean }
         '404': { $ref: '#/components/responses/NotFound' }
+  /chat/transcribe:
+    post:
+      tags: [Chat]
+      operationId: transcribeChatVoice
+      summary: تبدیل صدای ضبط‌شده در باکس پیام به متن (متن ذخیره یا لاگ نمی‌شود)
+      description: >-
+        فایل صوتی ضبط‌شده با multipart/form-data در فیلد file ارسال می‌شود؛ فرمت
+        از امضای بایت‌های اول تشخیص داده می‌شود (webm/m4a/ogg/wav/mp3). همان موتور
+        Whisper امتحان شفاهی استفاده می‌شود (STT_BASE_URL یا WHISPER_MODEL محلی).
+        متن فقط در پاسخ برمی‌گردد، جایی ذخیره یا لاگ نمی‌شود و حداکثر ۴۰۰۰ نویسه
+        بریده می‌شود. اگر media_stt_enabled خاموش باشد ۵۰۳ برمی‌گردد.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: متن رونویسی‌شده
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text]
+                properties:
+                  text: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '413': { description: فایل صوتی از سقف آپلود سرور بزرگ‌تر است }
+        '415': { description: بدنه multipart/form-data نیست }
+        '422': { $ref: '#/components/responses/Validation' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { description: رونویسی گفتار روی سرور خاموش است }
   /exam-preps:
     post:
       tags: [ExamPrep]
@@ -3586,6 +3641,964 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  # ---------- تکمیل قرارداد: اعلان‌ها، پشتیبانی، رضایت/خروجی داده، کنترل والدین، گیمیفیکیشن و ادمین ----------
+  /notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: اعلان‌های من با شمارش خوانده‌نشده‌ها
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - name: unread
+          in: query
+          description: "1 یعنی فقط اعلان‌های خوانده‌نشده"
+          schema: { type: string, enum: ['1', '0'] }
+      responses:
+        '200':
+          description: فهرست اعلان‌ها
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, unread]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Notification' }
+                  unread: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /notifications/{id}/read:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Notifications]
+      operationId: markNotificationRead
+      summary: علامت‌زدن یک اعلان به‌عنوان خوانده‌شده
+      responses:
+        '200':
+          description: ثبت شد
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean, example: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /notifications/read-all:
+    post:
+      tags: [Notifications]
+      operationId: markAllNotificationsRead
+      summary: خوانده‌شدن همهٔ اعلان‌های من
+      responses:
+        '200':
+          description: تعداد به‌روزشده
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, updated]
+                properties:
+                  ok: { type: boolean, example: true }
+                  updated: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /admin/notifications/broadcast:
+    post:
+      tags: [Admin, Notifications]
+      operationId: adminBroadcastNotification
+      summary: ارسال اعلان گروهی به همه یا یک نقش (audit می‌شود)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, minLength: 3, maxLength: 120 }
+                body: { type: string, maxLength: 1000, default: '' }
+                link: { type: string, maxLength: 200, description: 'مسیر داخلی شروع‌شده با /' }
+                role: { type: string, enum: [student, parent, teacher, admin] }
+      responses:
+        '201':
+          description: ارسال شد
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, recipients]
+                properties:
+                  ok: { type: boolean }
+                  recipients: { type: integer }
+                  campaignId: { type: [string, 'null'], format: uuid }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Validation' }
+  /support/requests:
+    post:
+      tags: [Support]
+      operationId: createSupportRequest
+      summary: ثبت درخواست پشتیبانی
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subject, message]
+              properties:
+                category: { type: string, enum: [account, billing, learning, technical, privacy, other], default: other }
+                subject: { type: string, minLength: 3, maxLength: 120 }
+                message: { type: string, minLength: 10, maxLength: 2000 }
+                contactEmail: { type: string, format: email, maxLength: 200 }
+      responses:
+        '201':
+          description: ثبت شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupportRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Validation' }
+    get:
+      tags: [Support]
+      operationId: listMySupportRequests
+      summary: ۱۰ درخواست پشتیبانی آخر من
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/SupportRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /admin/support-requests:
+    get:
+      tags: [Admin, Support]
+      operationId: adminListSupportRequests
+      summary: فهرست درخواست‌های پشتیبانی با فیلتر، جست‌وجو و شمارش هر وضعیت
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [open, answered, closed] } }
+        - { name: category, in: query, schema: { type: string, enum: [account, billing, learning, technical, privacy, other] } }
+        - { name: q, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: sort, in: query, schema: { type: string, enum: [newest, oldest] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 12 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/SupportRequest'
+                        - type: object
+                          properties:
+                            userId: { type: string, format: uuid }
+                            userName: { type: [string, 'null'] }
+                            userPhone: { type: [string, 'null'] }
+                            userEmail: { type: [string, 'null'] }
+                            handledByName: { type: [string, 'null'] }
+                  total: { type: integer }
+                  counts:
+                    type: object
+                    properties:
+                      open: { type: integer }
+                      answered: { type: integer }
+                      closed: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/support-requests/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Admin, Support]
+      operationId: adminUpdateSupportRequest
+      summary: تغییر وضعیت/یادداشت درخواست؛ با answered یا closed اعلان به کاربر می‌رود
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [open, answered, closed] }
+                note: { type: string, maxLength: 1000 }
+      responses:
+        '200':
+          description: به‌روزشده
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupportRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Validation' }
+  /me/consents:
+    get:
+      tags: [Me]
+      operationId: listMyConsents
+      summary: رضایت‌نامه‌های ثبت‌شدهٔ حساب من
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        document: { type: string }
+                        version: { type: string }
+                        method: { type: string }
+                        acceptedAt: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/consent:
+    post:
+      tags: [Me]
+      operationId: acceptConsent
+      summary: ثبت پذیرش سند حقوقی (تکرار همان نسخه idempotent است)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [document]
+              properties:
+                document: { type: string, enum: [terms, privacy, child_safety, refund, cookies] }
+                version: { type: string, maxLength: 20, default: '1' }
+      responses:
+        '200':
+          description: قبلاً ثبت شده بود
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  recorded: { type: boolean }
+        '201':
+          description: ثبت شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  recorded: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Validation' }
+  /me/export:
+    get:
+      tags: [Me]
+      operationId: exportMyData
+      summary: خروجی JSON دادهٔ شخصی (پروفایل، محتوا، مالی، رضایت‌ها؛ بدون رمز و نشست)
+      responses:
+        '200':
+          description: خروجی دادهٔ شخصی
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /family/children/{id}/controls:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Family]
+      operationId: getChildControls
+      summary: کنترل‌های والدین برای فرزند لینک‌شده (موضوع‌های ممنوع و هشدار بحران)
+      responses:
+        '200':
+          description: کنترل‌ها (پیش‌فرض بدون محدودیت و هشدار روشن)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [childId, blockedTopics, crisisAlertsEnabled]
+                properties:
+                  childId: { type: string, format: uuid }
+                  blockedTopics: { type: array, items: { type: string } }
+                  crisisAlertsEnabled: { type: boolean }
+                  updatedAt: { type: [string, 'null'], format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    patch:
+      tags: [Family]
+      operationId: updateChildControls
+      summary: ذخیرهٔ موضوع‌های ممنوع و هشدار بحران برای فرزند (audit می‌شود)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                blockedTopics:
+                  type: array
+                  maxItems: 20
+                  items: { type: string, minLength: 2, maxLength: 40 }
+                crisisAlertsEnabled: { type: boolean }
+      responses:
+        '200':
+          description: ذخیره شد
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [childId, blockedTopics, crisisAlertsEnabled]
+                properties:
+                  childId: { type: string, format: uuid }
+                  blockedTopics: { type: array, items: { type: string } }
+                  crisisAlertsEnabled: { type: boolean }
+                  updatedAt: { type: [string, 'null'], format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /gamification/leaderboard:
+    get:
+      tags: [Gamification]
+      operationId: getLeaderboard
+      summary: جدول امتیاز ۲۰ کاربر برتر همراه رتبهٔ خود کاربر (بدون شماره/ایمیل)
+      responses:
+        '200':
+          description: جدول امتیاز
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, items, me]
+                properties:
+                  enabled: { type: boolean }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        rank: { type: integer }
+                        name: { type: string }
+                        avatar: { type: [string, 'null'] }
+                        xp: { type: integer }
+                        streakDays: { type: integer }
+                        isMe: { type: boolean }
+                  me:
+                    type: [object, 'null']
+                    properties:
+                      rank: { type: integer }
+                      xp: { type: integer }
+                      streakDays: { type: integer }
+                      inTop: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /admin/users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Admin]
+      operationId: adminGetUser
+      summary: جزئیات خصوصی کاربر
+      responses:
+        '200':
+          description: کاربر
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Admin]
+      operationId: adminUpdateUser
+      summary: ویرایش پروفایل/تماس/نقش کاربر با دلیل (audit می‌شود)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+                phone: { type: string, minLength: 3, maxLength: 30 }
+                email: { type: [string, 'null'], format: email }
+                role: { type: string, enum: [student, parent, teacher] }
+                grade: { type: [string, 'null'], maxLength: 40 }
+                birthDate: { type: [string, 'null'], pattern: '^\d{4}-\d{2}-\d{2}$' }
+                parentEmail: { type: [string, 'null'], format: email }
+                avatar: { type: [string, 'null'], enum: [female, male, null] }
+                reason: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        '200':
+          description: کاربر به‌روزشده
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Validation' }
+    delete:
+      tags: [Admin]
+      operationId: adminDeleteUser
+      summary: حذف نرم حساب و بستن همهٔ نشست‌ها
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        '204': { description: حذف نرم شد }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Validation' }
+  /admin/users/{id}/restore:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin]
+      operationId: adminRestoreUser
+      summary: بازگردانی حساب حذف‌نرم‌شده
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        '204': { description: بازگردانی شد }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Validation' }
+  /admin/users/{id}/revoke-sessions:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin]
+      operationId: adminRevokeUserSessions
+      summary: بستن همهٔ نشست‌های فعال کاربر
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        '200':
+          description: نشست‌ها بسته شدند
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revoked]
+                properties:
+                  revoked: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Validation' }
+  /admin/refunds/{id}/reject:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin]
+      operationId: adminRejectRefund
+      summary: رد درخواست بازپرداخت (بدون جابه‌جایی پول، با audit)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '200':
+          description: رد شد
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refund' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/overview:
+    get:
+      tags: [Admin]
+      operationId: adminOverview
+      summary: خلاصهٔ آماری پنل ادمین (کاربران، درآمد، کارهای باز، مصرف AI، نمودار ۱۴ روزه)
+      responses:
+        '200':
+          description: خلاصه
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totals:
+                    type: object
+                    properties:
+                      users: { type: integer }
+                      newUsers7d: { type: integer }
+                      teachers: { type: integer }
+                      parents: { type: integer }
+                      materials: { type: integer }
+                      messages: { type: integer }
+                      aiEvents24h: { type: integer }
+                  revenue:
+                    type: object
+                    properties:
+                      last30d: { type: integer }
+                      last24h: { type: integer }
+                      allTime: { type: integer }
+                      paidOrders: { type: integer }
+                  tasks:
+                    type: object
+                    properties:
+                      openSupport: { type: integer }
+                      pendingRoleRequests: { type: integer }
+                      pendingRefunds: { type: integer }
+                      pendingOrders: { type: integer }
+                      failedMaterials: { type: integer }
+                  ai:
+                    type: object
+                    properties:
+                      events24h: { type: integer }
+                      tokensIn24h: { type: integer }
+                      tokensOut24h: { type: integer }
+                  series:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        day: { type: string, format: date }
+                        signups: { type: integer }
+                        revenue: { type: integer }
+                        messages: { type: integer }
+                  recentAudit:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        action: { type: string }
+                        entity: { type: [string, 'null'] }
+                        entityId: { type: [string, 'null'] }
+                        actorName: { type: [string, 'null'] }
+                        actorPhone: { type: [string, 'null'] }
+                        createdAt: { type: [string, 'null'], format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/audit/filters:
+    get:
+      tags: [Admin]
+      operationId: adminAuditFilters
+      summary: مقدارهای موجود فیلترهای دفتر حسابرسی با شمارش
+      responses:
+        '200':
+          description: فیلترها
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  actions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        action: { type: string }
+                        count: { type: integer }
+                  entities:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        entity: { type: string }
+                        count: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/ai/status:
+    get:
+      tags: [Admin]
+      operationId: adminAiStatus
+      summary: سلامت دروازهٔ LiteLLM، اتصال DB، مدل‌ها و تعداد کلیدها
+      responses:
+        '200':
+          description: وضعیت
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  healthy: { type: boolean }
+                  dbConnected: { type: boolean }
+                  models:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        upstream: { type: string }
+                        mode: { type: string }
+                  keysCount: { type: integer }
+                  error: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/ai/models:
+    get:
+      tags: [Admin]
+      operationId: adminAiListModels
+      summary: مدل‌های ثبت‌شده در دروازه (کلید upstream هرگز برنمی‌گردد)
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  models:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminAiModel' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    post:
+      tags: [Admin]
+      operationId: adminAiCreateModel
+      summary: افزودن مدل به دروازه (audit بدون کلید API)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminAiModelCreate' }
+      responses:
+        '201':
+          description: ساخته شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: [string, 'null'] }
+                  name: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/ai/models/{id}/update:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Admin]
+      operationId: adminAiUpdateModel
+      summary: ویرایش مدل ساخته‌شده از پنل (مدل‌های config.yaml قابل ویرایش نیستند)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                upstreamModel: { type: string, maxLength: 120 }
+                apiBase: { type: [string, 'null'] }
+                apiKey: { type: string, maxLength: 500 }
+                mode: { type: string, enum: [chat, embedding, audio_transcription, audio_speech, image_generation, rerank] }
+                priceInputPerM: { type: number, minimum: 0 }
+                priceOutputPerM: { type: number, minimum: 0 }
+      responses:
+        '200':
+          description: به‌روزشده
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/ai/models/{id}/delete:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Admin]
+      operationId: adminAiDeleteModel
+      summary: حذف مدل ساخته‌شده از پنل
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '200':
+          description: حذف شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/ai/models/{id}/health:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Admin]
+      operationId: adminAiModelHealth
+      summary: بررسی سلامت endpointهای یک مدل
+      responses:
+        '200':
+          description: نتیجهٔ سلامت
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  healthy: { type: boolean }
+                  error: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/ai/keys:
+    get:
+      tags: [Admin]
+      operationId: adminAiListKeys
+      summary: کلیدهای مجازی دروازه (فقط ماسک؛ کلید کامل هرگز برنمی‌گردد)
+      responses:
+        '200':
+          description: فهرست
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  keys:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminAiKey' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    post:
+      tags: [Admin]
+      operationId: adminAiCreateKey
+      summary: ساخت کلید مجازی؛ کلید کامل فقط در همین پاسخ یک‌بار نشان داده می‌شود
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [alias, models]
+              properties:
+                alias: { type: string, minLength: 2, maxLength: 60 }
+                models: { type: array, minItems: 1, maxItems: 20, items: { type: string } }
+                maxBudgetUsd: { type: number, minimum: 0, description: بودجه به دلار }
+                budgetDuration: { type: string, enum: ['1d', '7d', '30d', '1m'] }
+                rpmLimit: { type: integer, minimum: 1 }
+                tpmLimit: { type: integer, minimum: 1 }
+      responses:
+        '201':
+          description: ساخته شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: [string, 'null'] }
+                  alias: { type: string }
+                  models: { type: array, items: { type: string } }
+                  maxBudgetUsd: { type: [number, 'null'] }
+                  key: { type: string, description: کلید کامل فقط همین یک بار }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/ai/keys/{id}/block:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Admin]
+      operationId: adminAiBlockKey
+      summary: بستن کلید مجازی
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '200':
+          description: بسته شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  blocked: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/ai/keys/{id}/unblock:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Admin]
+      operationId: adminAiUnblockKey
+      summary: بازکردن کلید مجازی بسته‌شده
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '200':
+          description: باز شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  blocked: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/ai/keys/{id}/delete:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Admin]
+      operationId: adminAiDeleteKey
+      summary: حذف کلید مجازی
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '200':
+          description: حذف شد
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/ai/cache/clear:
+    post:
+      tags: [Admin]
+      operationId: adminAiClearResponseCache
+      summary: پاک‌کردن کش پاسخ هوش مصنوعی همین نمونه (audit می‌شود)
+      parameters:
+        - $ref: '#/components/parameters/AdminReason'
+      responses:
+        '200':
+          description: پاک شد
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cleared]
+                properties:
+                  cleared: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/ai/usage:
+    get:
+      tags: [Admin]
+      operationId: adminAiUsage
+      summary: گزارش مصرف دروازه از دفتر LiteLLM به تومان، به تفکیک روز/مدل/پنل/کاربر
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 90, default: 30 }
+      responses:
+        '200':
+          description: گزارش مصرف
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: { type: integer }
+                  rate: { type: integer, description: تومان به‌ازای هر هزار توکن }
+                  rows:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminAiUsageRow' }
+                  totals:
+                    type: object
+                    properties:
+                      requests: { type: integer }
+                      tokens: { type: integer }
+                      toman: { type: integer }
+                  byDay:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminAiUsageGroup' }
+                  byModel:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminAiUsageGroup' }
+                  byPanel:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminAiUsageGroup' }
+                  byUser:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId: { type: string }
+                        name: { type: string }
+                        requests: { type: integer }
+                        tokens: { type: integer }
+                        toman: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -4108,10 +5121,81 @@ components:
       type: object
       properties:
         id: { type: string, format: uuid }
+        kind: { type: string, example: broadcast }
         title: { type: string }
         body: { type: string }
+        link: { type: [string, 'null'], description: مسیر داخلی مقصد (شروع با /) }
         readAt: { type: [string, 'null'], format: date-time }
         createdAt: { type: string, format: date-time }
+    SupportRequest:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        category: { type: string, enum: [account, billing, learning, technical, privacy, other] }
+        subject: { type: string }
+        message: { type: string }
+        contactEmail: { type: [string, 'null'], format: email }
+        status: { type: string, enum: [open, answered, closed] }
+        adminNote: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AdminAiModel:
+      type: object
+      properties:
+        id: { type: [string, 'null'] }
+        name: { type: string }
+        upstream: { type: string }
+        provider: { type: string }
+        apiBase: { type: [string, 'null'] }
+        mode: { type: string }
+        dbModel: { type: boolean, description: فقط مدل‌های ساخته‌شده از پنل قابل ویرایش/حذف‌اند }
+        inputCostPerToken: { type: [number, 'null'] }
+        outputCostPerToken: { type: [number, 'null'] }
+    AdminAiModelCreate:
+      type: object
+      required: [name, provider, upstreamModel]
+      properties:
+        name: { type: string, pattern: '^[a-z0-9][a-z0-9_-]*$', minLength: 2, maxLength: 64 }
+        provider: { type: string, enum: [openai, openai-compatible, anthropic, gemini, deepseek, openrouter, ollama] }
+        upstreamModel: { type: string, minLength: 1, maxLength: 120 }
+        apiBase: { type: string, format: uri, maxLength: 300, description: برای openai-compatible و ollama اجباری است }
+        apiKey: { type: string, maxLength: 500, description: فقط نوشته می‌شود و در پاسخ/audit برنمی‌گردد }
+        mode: { type: string, enum: [chat, embedding, audio_transcription, audio_speech, image_generation, rerank], default: chat }
+        priceInputPerM: { type: number, minimum: 0, description: دلار به‌ازای هر میلیون توکن }
+        priceOutputPerM: { type: number, minimum: 0, description: دلار به‌ازای هر میلیون توکن }
+    AdminAiKey:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        alias: { type: string }
+        maskedKey: { type: string, description: فقط ماسک؛ کلید کامل ذخیره/بازپخش نمی‌شود }
+        models: { type: array, items: { type: string } }
+        spendUsd: { type: number }
+        maxBudgetUsd: { type: [number, 'null'] }
+        rpmLimit: { type: [integer, 'null'] }
+        tpmLimit: { type: [integer, 'null'] }
+        blocked: { type: boolean }
+        budgetDuration: { type: [string, 'null'] }
+        createdAt: { type: [string, 'null'], format: date-time }
+    AdminAiUsageRow:
+      type: object
+      properties:
+        day: { type: string, format: date }
+        panel: { type: string }
+        model: { type: string }
+        user: { type: string }
+        requests: { type: integer }
+        tokensIn: { type: integer }
+        tokensOut: { type: integer }
+        tokens: { type: integer }
+        toman: { type: integer }
+    AdminAiUsageGroup:
+      type: object
+      properties:
+        key: { type: string }
+        requests: { type: integer }
+        tokens: { type: integer }
+        toman: { type: integer }
     AdminMember:
       type: object
       properties:

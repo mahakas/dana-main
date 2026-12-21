@@ -25,6 +25,11 @@ export interface ComposerProps {
   attachDisabled?: boolean;
   /** پیوست آماده‌ای وجود دارد؛ ارسال حتی با متن خالی ممکن است (سؤال پیش‌فرض پیوست). */
   hasAttachment?: boolean;
+  /**
+   * ضبط صدا و تبدیل به متن: بلاب صدای ضبط‌شده به این تابع داده می‌شود و متن
+   * رونویسی‌شده برمی‌گردد. نبودنش یعنی دکمهٔ میکروفون نمایش داده نمی‌شود.
+   */
+  onTranscribe?: (blob: Blob) => Promise<string>;
 }
 
 export function Composer({
@@ -42,12 +47,105 @@ export function Composer({
   onAttachFile,
   attachDisabled = false,
   hasAttachment = false,
+  onTranscribe,
 }: ComposerProps) {
   const m = useMessages();
   const placeholderText = placeholder ?? m.chat.placeholder;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const attachInputRef = useRef<HTMLInputElement>(null);
   const [mathOpen, setMathOpen] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  // متنی که کاربر حین ضبط یا رونویسی تایپ کرده از دست نرود؛ closure زمان شروع ضبط کهنه است.
+  const valueRef = useRef(value);
+
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
+
+  useEffect(() => {
+    if (!recording) return;
+    setElapsed(0);
+    const timer = setInterval(() => setElapsed((seconds) => seconds + 1), 1000);
+    return () => clearInterval(timer);
+  }, [recording]);
+
+  useEffect(
+    () => () => {
+      if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+    },
+    [],
+  );
+
+  async function startRecording() {
+    setVoiceError(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setVoiceError(m.chat.voiceUnsupported);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const preferred = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find(
+        (type) => MediaRecorder.isTypeSupported(type),
+      );
+      const recorder = new MediaRecorder(stream, preferred ? { mimeType: preferred } : undefined);
+      chunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+        setRecording(false);
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        chunksRef.current = [];
+        if (blob.size < 1200) {
+          setVoiceError(m.chat.voiceTooShort);
+          return;
+        }
+        setTranscribing(true);
+        void onTranscribe?.(blob)
+          .then((text) => {
+            const clean = text.trim();
+            if (!clean) {
+              setVoiceError(m.chat.voiceEmpty);
+              return;
+            }
+            const current = valueRef.current;
+            onChange(current.trim().length > 0 ? `${current.trimEnd()} ${clean}` : clean);
+            requestAnimationFrame(() => textareaRef.current?.focus());
+          })
+          .catch((error: unknown) => {
+            setVoiceError(error instanceof Error && error.message ? error.message : m.chat.voiceError);
+          })
+          .finally(() => setTranscribing(false));
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+    } catch {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      setVoiceError(m.chat.voicePermissionDenied);
+    }
+  }
+
+  function stopRecording() {
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+  }
+
+  function formatElapsed(seconds: number): string {
+    const minutes = Math.floor(seconds / 60);
+    const rest = seconds % 60;
+    return `${minutes}:${String(rest).padStart(2, "0")}`;
+  }
 
   function insertMath(insert: string, cursorOffset: number) {
     const textarea = textareaRef.current;
@@ -216,7 +314,38 @@ export function Composer({
             >
               {"∑"}
             </button>
+            {onTranscribe ? (
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => (recording ? stopRecording() : void startRecording())}
+                disabled={disabled || streaming || transcribing}
+                aria-label={recording ? m.chat.voiceStop : m.chat.voiceRecord}
+                title={recording ? m.chat.voiceStop : m.chat.voiceRecord}
+                aria-pressed={recording}
+                className={cn(
+                  "grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                  recording
+                    ? "animate-pulse bg-danger/10 text-danger"
+                    : "text-text-muted hover:bg-surface hover:text-text",
+                )}
+              >
+                {recording ? <Icon name="stop" size={16} /> : <Icon name="mic" size={18} />}
+              </button>
+            ) : null}
           </div>
+
+          {recording ? (
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-danger" role="status">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-danger" aria-hidden />
+              {m.chat.voiceRecording} {formatElapsed(elapsed)}
+            </span>
+          ) : transcribing ? (
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-text-muted" role="status">
+              <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
+              {m.chat.voiceTranscribing}
+            </span>
+          ) : null}
 
           {mode && onModeChange ? (
             <div
@@ -253,6 +382,13 @@ export function Composer({
           ) : null}
         </div>
       </div>
+
+      {voiceError ? (
+        <p className="flex items-center justify-center gap-1.5 text-center text-[10.5px] leading-5 text-danger" role="alert">
+          <Icon name="info" size={12} className="shrink-0" />
+          {voiceError}
+        </p>
+      ) : null}
 
       {hint ? (
         <p className="flex items-center justify-center gap-1.5 text-center text-[10.5px] leading-5 text-text-muted">

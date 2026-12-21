@@ -18,11 +18,14 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import type { RouteDeps } from "../app.js";
 import { currentUser } from "../lib/auth.js";
+import { audioExtensionFromMagic, MediaProcessingError } from "../lib/audio.js";
 import { decodeCursor, encodeCursor } from "../lib/pagination.js";
 import {
+  badRequest,
   forbidden,
   localizeProblemMessage,
   notFound,
+  problem,
   ProblemError,
   resolveProblemLocale,
   tooManyRequests,
@@ -800,6 +803,93 @@ export async function registerChatRoutes(app: FastifyInstance, deps: RouteDeps):
     const { id } = parseInput(IdParamsSchema, request.params);
     await loadOwnedThread(deps, id, user.id);
     return reply.send({ stopped: requestGenerationStop(`${user.id}:${id}`) });
+  });
+
+  /**
+   * رونویسی صدای ضبط‌شده در باکس پیام چت (دکمهٔ میکروفون).
+   *
+   * همین موتور Whisper امتحان شفاهی استفاده می‌شود (STT_BASE_URL یا مدل محلی)؛
+   * متن فقط در پاسخ برمی‌گردد و نه ذخیره می‌شود و نه لاگ. خاموش‌بودن
+   * media_stt_enabled یعنی سرور رونویسی نمی‌کند و کاربر باید تایپ کند.
+   */
+  app.post("/v1/chat/transcribe", { preHandler: [app.authenticate] }, async (request) => {
+    currentUser(request);
+    if (!(await readSettingValue(db, "media_stt_enabled"))) {
+      throw problem({
+        status: 503,
+        title: "رونویسی گفتار",
+        detail: "تبدیل گفتار به متن روی سرور توسط مدیریت خاموش است؛ پیامتان را تایپ کنید.",
+      });
+    }
+    if (!request.isMultipart()) {
+      throw problem({
+        status: 415,
+        title: "نوع محتوا پشتیبانی نمی‌شود",
+        detail: "فایل صوتی را با multipart/form-data ارسال کنید.",
+      });
+    }
+
+    let buffer: Buffer | null = null;
+    try {
+      for await (const part of request.parts()) {
+        if (part.type === "file") {
+          if (buffer) {
+            part.file.resume();
+            continue;
+          }
+          buffer = await part.toBuffer();
+        }
+      }
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        (error as { code?: string }).code === "FST_REQ_FILE_TOO_LARGE"
+      ) {
+        throw problem({
+          status: 413,
+          title: "حجم فایل بیش از حد مجاز",
+          detail: "فایل صوتی بیش از سقف آپلود سرور است.",
+        });
+      }
+      throw error;
+    }
+    if (!buffer || buffer.byteLength === 0) {
+      throw badRequest("فایل صوتی ارسال نشده یا خالی است.");
+    }
+
+    const maxMbSetting = await readSettingValue(db, "media_audio_max_mb");
+    const effectiveMaxBytes = Math.min(maxMbSetting, env.MAX_UPLOAD_MB) * 1024 * 1024;
+    if (buffer.byteLength > effectiveMaxBytes) {
+      throw problem({
+        status: 413,
+        title: "حجم فایل بیش از حد مجاز",
+        detail: `حداکثر حجم صدای ارسالی ${Math.round(effectiveMaxBytes / (1024 * 1024))} مگابایت است.`,
+      });
+    }
+
+    const extension = audioExtensionFromMagic(buffer);
+    if (!extension) {
+      throw badRequest("این فایل صوتی پشتیبانی نمی‌شود؛ با دکمهٔ میکروفون دوباره ضبط کنید.");
+    }
+
+    let text: string;
+    try {
+      text = (await deps.transcriber.transcribe(buffer, extension)).trim().slice(0, 4000);
+    } catch (error) {
+      // خطای موتور رونویسی (نبود مدل/باینری یا فایل ناخوانا) پاسخ خوانای فارسی
+      // می‌گیرد نه ۵۰۰ مبهم؛ retryable یعنی مشکل زیرساخت است (۵۰۳) وگرنه ورودی (۴۲۲).
+      if (error instanceof MediaProcessingError) {
+        throw problem({
+          status: error.retryable ? 503 : 422,
+          title: "رونویسی گفتار",
+          detail: error.message,
+        });
+      }
+      throw error;
+    }
+    return { text };
   });
 }
 

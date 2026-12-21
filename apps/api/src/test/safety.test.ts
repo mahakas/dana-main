@@ -62,6 +62,7 @@ describe("فیلتر موضوع والد", () => {
     await expect(loadParentalControls(db, CHILD_ID)).resolves.toEqual({
       blockedTopics: [],
       crisisAlertsEnabled: true,
+      updatedAt: null,
     });
   });
 });

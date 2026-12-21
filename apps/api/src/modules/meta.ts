@@ -40,6 +40,11 @@ export async function registerMetaRoutes(app: FastifyInstance, deps: RouteDeps):
     return reply.send({ progressEnabled, mediaProgressEnabled, presignedEnabled });
   });
 
+  app.get("/v1/meta/chat", async (_request, reply) => {
+    const voiceInputEnabled = await readSettingValue(deps.db, "media_stt_enabled");
+    return reply.send({ voiceInputEnabled });
+  });
+
   // وضعیت قابلیت‌های فاز ۷ برای وب (بدون نیاز به ورود) تا صفحه‌ها و کارت
   // گیمیفیکیشن پروفایل بدانند چه چیزی را نشان بدهند؛ اعمال واقعی سمت سرور است.
   app.get("/v1/meta/parent-teacher", async (_request, reply) => {
