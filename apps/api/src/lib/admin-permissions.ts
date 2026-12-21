@@ -16,6 +16,8 @@ export const ADMIN_PERMISSIONS = [
   "payments.refund.approve",
   "plans.read",
   "plans.write",
+  "ai.read",
+  "ai.write",
   "coupons.read",
   "coupons.write",
   "flags.read",
@@ -58,7 +60,15 @@ export const ROLE_PERMISSIONS: Record<AdminRole, readonly AdminPermission[]> = {
   ],
   content: ["content.read", "content.write", "content.publish", "content.archive", "audit.read"],
   moderator: ["users.read", "users.act", "audit.read"],
-  analyst: ["users.read", "payments.read", "plans.read", "audit.read", "content.read", "ops.read"],
+  analyst: [
+    "users.read",
+    "payments.read",
+    "plans.read",
+    "ai.read",
+    "audit.read",
+    "content.read",
+    "ops.read",
+  ],
 };
 
 export function can(role: AdminRole, permission: AdminPermission): boolean {

@@ -18,6 +18,7 @@ import { SystemPanels } from "@/features/admin/SystemPanels";
 import { AdminBroadcastPanel, AdminOverviewPanel } from "@/features/admin/panels/OverviewPanels";
 import { AuditPanel } from "@/features/admin/panels/AuditPanel";
 import { SupportRequestsPanel } from "@/features/admin/panels/SupportPanels";
+import { AiGatewayPanel } from "@/features/admin/panels/AiGatewayPanels";
 import { UsersPanels } from "@/features/admin/UsersPanels";
 import type { AdminTab } from "@/features/admin/panels/shared";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -122,6 +123,7 @@ function AdminConsole() {
     { value: "users", label: m.admin.tabs.users, icon: "users" },
     { value: "roleRequests", label: m.admin.tabs.roleRequests, icon: "shield" },
     { value: "support", label: m.admin.tabs.support, icon: "podcast" },
+    { value: "ai", label: m.admin.tabs.ai, icon: "spark" },
     { value: "family", label: m.admin.tabs.family, icon: "home" },
     { value: "team", label: m.admin.tabs.team, icon: "user" },
     { value: "payments", label: m.admin.tabs.payments, icon: "credit" },
@@ -377,6 +379,7 @@ function AdminConsole() {
                   <BillingPanels tab={tab} currentUserId={member?.userId ?? null} />
                   <UsersPanels tab={tab} />
                   {tab === "support" ? <SupportRequestsPanel /> : null}
+                  {tab === "ai" ? <AiGatewayPanel /> : null}
                   <SystemPanels
                     tab={tab}
                     canManageTeam={member?.role === "owner"}

@@ -1126,3 +1126,48 @@ export interface AdminSupportRequest extends SupportRequest {
   userEmail: string | null;
   handledByName: string | null;
 }
+
+export interface AdminAiModel {
+  name: string;
+  upstream: string;
+  mode: string;
+}
+
+export interface AdminAiStatus {
+  healthy: boolean;
+  dbConnected: boolean;
+  models: AdminAiModel[];
+  keysCount: number;
+  error: string | null;
+}
+
+export interface AdminAiKey {
+  id: string;
+  alias: string;
+  maskedKey: string;
+  models: string[];
+  spendUsd: number;
+  maxBudgetUsd: number | null;
+  rpmLimit: number | null;
+  tpmLimit: number | null;
+  blocked: boolean;
+  budgetDuration: string | null;
+  createdAt: string | null;
+}
+
+export interface AdminAiUsageRow {
+  panel: string;
+  model: string;
+  requests: number;
+  tokensIn: number;
+  tokensOut: number;
+  tokens: number;
+  toman: number;
+}
+
+export interface AdminAiUsage {
+  days: number;
+  rate: number;
+  rows: AdminAiUsageRow[];
+  totals: { requests: number; tokens: number; toman: number };
+}

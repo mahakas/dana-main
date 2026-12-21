@@ -17,6 +17,7 @@ import { generateInvoicePdf, type InvoicePdfGenerator } from "./lib/payments/inv
 import { generateReportPdf, type ReportPdfGenerator } from "./lib/report.js";
 import { createAudioTools, type AudioTools } from "./lib/audio.js";
 import { createIapVerifier, type IapVerifier } from "./lib/iap.js";
+import { createAiUsage, createLiteLlm, type AiUsageReader, type LiteLlmClient } from "./lib/litellm.js";
 import { MetricsRegistry } from "./lib/metrics.js";
 import { loadProviders } from "./lib/providers.js";
 import {
@@ -36,6 +37,7 @@ import { ProblemError, problem, sendProblem, tooManyRequests } from "./lib/probl
 import { createAiRateLimiter, type AiRateLimiter } from "./lib/rate-limit.js";
 import { zodProblem } from "./lib/validate.js";
 import { registerAdminRoutes } from "./modules/admin.js";
+import { registerAdminAiRoutes } from "./modules/adminAiGateway.js";
 import { registerAdminContentRoutes } from "./modules/adminContent.js";
 import { registerAuthRoutes } from "./modules/auth.js";
 import { registerBillingRoutes } from "./modules/billing.js";
@@ -89,6 +91,10 @@ export interface RouteDeps {
   rateLimiter: AiRateLimiter;
   /** ارسال پیامک OTP؛ در تست‌ها نسخهٔ ساختگی تزریق می‌شود. */
   sms: SmsSender;
+  /** کلاینت مدیریت دروازهٔ AI؛ در تست‌ها نسخهٔ ساختگی تزریق می‌شود. */
+  liteLlm: LiteLlmClient;
+  /** خوانندهٔ گزارش مصرف دروازه؛ در تست‌ها نسخهٔ ساختگی تزریق می‌شود. */
+  aiUsage: AiUsageReader;
 }
 
 export interface AppOptions {
@@ -111,6 +117,8 @@ export interface AppOptions {
   metrics?: MetricsRegistry;
   rateLimiter?: AiRateLimiter;
   sms?: SmsSender;
+  liteLlm?: LiteLlmClient;
+  aiUsage?: AiUsageReader;
   logger?: boolean;
 }
 
@@ -188,6 +196,10 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     options.rateLimiter ??
     createAiRateLimiter({ redisUrl: env.REDIS_URL, nodeEnv: env.NODE_ENV });
   const sms = options.sms ?? createSmsSender(env);
+  const liteLlm =
+    options.liteLlm ?? createLiteLlm({ baseUrl: env.LITELLM_BASE_URL, masterKey: env.LITELLM_MASTER_KEY });
+  const ownsAiUsage = options.aiUsage === undefined;
+  const aiUsage = options.aiUsage ?? createAiUsage(env.LITELLM_DATABASE_URL);
 
   const app = Fastify({
     logger: options.logger ?? false,
@@ -341,13 +353,16 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     metrics,
     rateLimiter,
     sms,
+    liteLlm,
+    aiUsage,
   };
-  if (ownsDb || ownsQueue || ownsMediaQueue || ownsContentQueue) {
+  if (ownsDb || ownsQueue || ownsMediaQueue || ownsContentQueue || ownsAiUsage) {
     app.addHook("onClose", async () => {
       if (ownsQueue) await queue.close().catch(() => undefined);
       if (ownsMediaQueue) await mediaQueue.close().catch(() => undefined);
       if (ownsContentQueue) await contentQueue.close().catch(() => undefined);
       if (ownsDb) await db.close?.();
+      if (ownsAiUsage) await aiUsage.close?.().catch(() => undefined);
     });
   }
   app.addHook("onClose", async () => {
@@ -376,6 +391,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   await registerOpsRoutes(app, deps);
   await registerSupportRoutes(app, deps);
   await registerAdminRoutes(app, deps);
+  await registerAdminAiRoutes(app, deps);
   await registerAdminContentRoutes(app, deps);
 
   return app;

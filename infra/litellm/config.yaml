@@ -40,6 +40,17 @@ model_list:
     litellm_params:
       model: ollama/llama3.2
       api_base: os.environ/OLLAMA_BASE_URL
+  # --- سرویس سفارشی سازگار با OpenAI (Agnes) ---
+  - model_name: dana-agnes-flash
+    litellm_params:
+      model: openai/agnes-3.0-flash
+      api_base: os.environ/AGNES_BASE_URL
+      api_key: os.environ/AGNES_API_KEY
+  - model_name: dana-agnes-video
+    litellm_params:
+      model: openai/agnes-video-2.5
+      api_base: os.environ/AGNES_BASE_URL
+      api_key: os.environ/AGNES_API_KEY
 
   # --- بردار: اگر خواستید به‌جای TEI محلی از provider ابری استفاده کنید ---
   - model_name: dana-embed

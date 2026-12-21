@@ -68,6 +68,13 @@ const EnvSchema = z.object({
   /** سرویس رتبه‌بندی دوبارهٔ TEI برای کراس‌انکودر (مثلاً http://localhost:8082)؛ خالی یعنی بدون rerank. */
   RERANK_BASE_URL: z.string().default(""),
   RERANK_API_KEY: z.string().default(""),
+  /** دروازهٔ LiteLLM برای مدیریت مدل/کلید/بودجه از پنل ادمین. */
+  LITELLM_BASE_URL: z.string().default("http://localhost:4000"),
+  LITELLM_MASTER_KEY: z.string().default(""),
+  /** دیتابیس مصرف دروازه (همان لیتLM در Postgres)؛ خالی یعنی گزارش مصرف خاموش. */
+  LITELLM_DATABASE_URL: z.string().default(""),
+  /** نرخ نمایشی برای گزارش تومانی مصرف. */
+  TOMAN_PER_1K_TOKENS: z.coerce.number().nonnegative().default(700),
   REDIS_URL: z.string().default("redis://localhost:6379"),
   PAYMENT_PROVIDER: z.enum(["mock", "zarinpal", "zibal"]).default("mock"),
   ZARINPAL_MERCHANT_ID: z.string().default(""),
