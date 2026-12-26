@@ -1,0 +1,18 @@
+node_modules/
+.next/
+dist/
+build/
+.env
+.env.local
+.data/
+*.log
+coverage/
+.pnpm-store/
+*.zip
+*.tsbuildinfo
+
+.backups/
+
+# Playwright
+test-results/
+playwright-report/

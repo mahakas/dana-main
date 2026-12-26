@@ -1,0 +1,22 @@
+{
+  "name": "dana",
+  "private": true,
+  "version": "0.1.0",
+  "description": "دانا - معلم هوشمند فارسی برای وب، اندروید و iOS",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "eval:ai": "pnpm --filter @dana/api eval:ai",
+    "db:up": "docker compose up -d postgres redis",
+    "db:down": "docker compose down",
+    "db:migrate": "bash scripts/migrate.sh",
+    "db:seed": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/seed.sql",
+    "lint:openapi": "npx @redocly/cli lint specs/openapi.yaml"
+  }
+}
