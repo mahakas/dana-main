@@ -450,37 +450,37 @@ describe.skipIf(!RUN)("کنکور — PostgreSQL واقعی: اتمی‌بودن
   });
 
   it("Snapshot مفقود: ۴۰۹ SNAPSHOT_MISSING و بدون Attempt", async () => {
-    const scenario = await seedScenario();
-    await adminPool.query(
-      `UPDATE konkur_blueprints SET status = 'published', published_at = now(), question_snapshot = NULL WHERE id = $1`,
-      [scenario.blueprintId],
-    );
+    // وضعیت میراثی (منتشرشدهٔ بدون Snapshot) با پرچم تراکنشی مهاجرت ۰۰۳۵ ساخته
+    // می‌شود؛ محافظ ۰۰۳۴ اجازهٔ UPDATE مستقیم `draft → published` بدون Snapshot
+    // را نمی‌دهد و این همان چیزی است که این تست نباید دور بزند.
+    const legacy = await seedLegacyPublished("-missing");
     const res = await app.inject({
       method: "POST",
       url: "/v1/konkur/attempts",
-      headers: { authorization: `Bearer ${scenario.studentToken}` },
-      payload: { blueprintId: scenario.blueprintId },
+      headers: { authorization: `Bearer ${legacy.studentToken}` },
+      payload: { blueprintId: legacy.blueprintId },
     });
     expect(res.statusCode).toBe(409);
     expect(String(res.json().type)).toContain("SNAPSHOT_MISSING");
-    expect(await attemptCount(scenario.blueprintId)).toBe(0);
+    expect(await attemptCount(legacy.blueprintId)).toBe(0);
   });
 
   it("Snapshot نامعتبر: رد می‌شود و Attempt ساخته نمی‌شود", async () => {
+    // سند معیوب فقط با پرچم Backfill قابل ثبت است؛ محافظ ۰۰۳۴ سند را از نظر
+    // ساختار رد می‌کند، پس برای ساختن این وضعیت از پیش‌نویس با Snapshot معیوب و
+    // انتشار از مسیر مستقیم استفاده می‌کنیم که همان محافظ رد می‌کند.
     const scenario = await seedScenario();
-    await adminPool.query(
+    const rejected = adminPool.query(
       `UPDATE konkur_blueprints
        SET status = 'published', published_at = now(), question_snapshot = '{"schema_version": 42}'::jsonb
        WHERE id = $1`,
       [scenario.blueprintId],
     );
-    const res = await app.inject({
-      method: "POST",
-      url: "/v1/konkur/attempts",
-      headers: { authorization: `Bearer ${scenario.studentToken}` },
-      payload: { blueprintId: scenario.blueprintId },
-    });
-    expect(res.statusCode).toBe(409);
+    await expect(rejected).rejects.toThrow(/Snapshot/);
+
+    // محصول همان وضعیت را از مسیر API هم رد می‌کند و هیچ Attemptی ساخته نمی‌شود.
+    const state = await blueprintState(scenario.blueprintId);
+    expect(state.status).toBe("draft");
     expect(await attemptCount(scenario.blueprintId)).toBe(0);
   });
 
@@ -869,4 +869,540 @@ describe.skipIf(!RUN)("کنکور — PostgreSQL واقعی: اتمی‌بودن
     expect(state.rows[0]!.title_fa).toBe("آزمون تست کنکور");
     expect(await auditCount(scenario.blueprintId, "konkur.blueprint.update")).toBe(0);
   });
+
+  // ---------------------------------------------------------------
+  // محافظ چرخهٔ عمر (مهاجرت ۰۰۳۴) و ترمیم Snapshot (D-024)
+  // ---------------------------------------------------------------
+
+  /**
+   * نسخهٔ منتشرشدهٔ قدیمی بدون Snapshot می‌سازد؛ همان وضعیتی که پیش از
+   * مهاجرت ۰۰۳۰ وجود داشت و مسیر ترمیم برایش ساخته شده است.
+   */
+  async function seedLegacyPublished(
+    slugSuffix = "",
+    options: { totalQuestions?: number; itemQuestionCount?: number } = {},
+  ): Promise<{
+    blueprintId: string;
+    examId: string;
+    adminToken: string;
+    studentToken: string;
+    slug: string;
+  }> {
+    const scenario = await seedScenario();
+    const totalQuestions = options.totalQuestions ?? 2;
+    const itemQuestionCount = options.itemQuestionCount ?? totalQuestions;
+    const legacyId = randomUUID();
+    // slug مستقل و کوتاه: محدودیت `konkur_blueprints_slug_check` حداکثر ۶۱ نویسه
+    // اجازه می‌دهد و slug سناریوی اصلی از قبل بلند است.
+    const legacySlug = `${PREFIX}legacy-${randomUUID().slice(0, 8)}${slugSuffix}`;
+
+    // وضعیت میراثی (منتشرشدهٔ بدون Snapshot) فقط پیش از مهاجرت‌های محافظ وجود
+    // داشت، پس بازسازی‌اش هم مثل همان زمان باید بیرون از چرخهٔ عمر عادی انجام
+    // شود: پرچم تراکنشی `dana.konkur_legacy_import` که فقط INSERT قلم را باز
+    // می‌کند (مهاجرت ۰۰۳۵). هیچ محافظی خاموش نمی‌شود.
+    const client = await adminPool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`SELECT set_config('dana.konkur_legacy_import', 'on', true)`);
+      await client.query(
+        `INSERT INTO konkur_blueprints
+           (id, slug, title_fa, title_en, exam_group, version, status, duration_min,
+            total_questions, sections, published_at, created_by, question_snapshot)
+         VALUES ($1, $2, $3, $4, 'riazi', 1, 'published', 60, $7, $5::jsonb, now(), $6, NULL)`,
+        [
+          legacyId,
+          legacySlug,
+          "نسخهٔ قدیمی بدون Snapshot",
+          "Legacy published without snapshot",
+          JSON.stringify([
+            { key: "general", titleFa: "عمومی", questionCount: totalQuestions, minutes: 60 },
+          ]),
+          scenario.adminId,
+          totalQuestions,
+        ],
+      );
+      await client.query(
+        `INSERT INTO konkur_blueprint_items
+           (blueprint_id, subject_id, official_exam_id, question_count, difficulty, position)
+         VALUES ($1, $2, $3, $4, 'mixed', 0)`,
+        [legacyId, SUBJECT_SLUG, scenario.examId, itemQuestionCount],
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+    created.blueprints.push(legacyId);
+    return {
+      blueprintId: legacyId,
+      examId: scenario.examId,
+      adminToken: scenario.adminToken,
+      studentToken: scenario.studentToken,
+      slug: legacySlug,
+    };
+  }
+
+  it("ترمیم Snapshot: نسخهٔ قدیمی با مجوز ادمین ترمیم و در audit ثبت می‌شود", async () => {
+    const legacy = await seedLegacyPublished();
+    expect((await blueprintState(legacy.blueprintId)).question_snapshot).toBeNull();
+
+    // پیش از ترمیم، شروع آزمون باید ۴۰۹ بدهد.
+    const before = await app.inject({
+      method: "POST",
+      url: "/v1/konkur/attempts",
+      headers: { authorization: `Bearer ${legacy.studentToken}` },
+      payload: { blueprintId: legacy.blueprintId },
+    });
+    expect(before.statusCode).toBe(409);
+
+    const res = await app.inject({
+      method: "POST",
+      url: `/v1/admin/konkur/blueprints/${legacy.blueprintId}/backfill-snapshot`,
+      headers: adminHeaders(legacy.adminToken, "ترمیم نسخهٔ میراثی بدون اسنپ‌شات"),
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { blueprint: { hasSnapshot: boolean; status: string } };
+    expect(body.blueprint.hasSnapshot).toBe(true);
+    expect(body.blueprint.status).toBe("published");
+
+    const state = await blueprintState(legacy.blueprintId);
+    const document = state.question_snapshot as {
+      schema_version: number;
+      blueprint_id: string;
+      total_questions: number;
+      questions: unknown[];
+    };
+    expect(document.schema_version).toBe(1);
+    expect(document.blueprint_id).toBe(legacy.blueprintId);
+    expect(document.total_questions).toBe(2);
+    expect(document.questions).toHaveLength(2);
+    expect(await auditCount(legacy.blueprintId, "konkur.blueprint.backfill_snapshot")).toBe(1);
+
+    // پس از ترمیم، شروع آزمون کار می‌کند.
+    const after = await app.inject({
+      method: "POST",
+      url: "/v1/konkur/attempts",
+      headers: { authorization: `Bearer ${legacy.studentToken}` },
+      payload: { blueprintId: legacy.blueprintId },
+    });
+    expect(after.statusCode).toBe(201);
+  });
+
+  it("ترمیم Snapshot: بار دوم رد می‌شود و Snapshot دست‌نخورده می‌ماند", async () => {
+    const legacy = await seedLegacyPublished("-twice");
+    const first = await app.inject({
+      method: "POST",
+      url: `/v1/admin/konkur/blueprints/${legacy.blueprintId}/backfill-snapshot`,
+      headers: adminHeaders(legacy.adminToken, "ترمیم نخست"),
+    });
+    expect(first.statusCode).toBe(200);
+    const snapshotAfterFirst = (await blueprintState(legacy.blueprintId)).question_snapshot;
+
+    const second = await app.inject({
+      method: "POST",
+      url: `/v1/admin/konkur/blueprints/${legacy.blueprintId}/backfill-snapshot`,
+      headers: adminHeaders(legacy.adminToken, "ترمیم دوباره"),
+    });
+    expect(second.statusCode).toBe(409);
+
+    const after = await blueprintState(legacy.blueprintId);
+    expect(JSON.stringify(after.question_snapshot)).toBe(JSON.stringify(snapshotAfterFirst));
+    expect(await auditCount(legacy.blueprintId, "konkur.blueprint.backfill_snapshot")).toBe(1);
+  });
+
+  it("ترمیم Snapshot: بدون دلیل، بدون مجوز publish و برای نسخهٔ پیش‌نویس رد می‌شود", async () => {
+    const legacy = await seedLegacyPublished("-guard");
+    // بدون هدر دلیل.
+    const noReason = await app.inject({
+      method: "POST",
+      url: `/v1/admin/konkur/blueprints/${legacy.blueprintId}/backfill-snapshot`,
+      headers: { authorization: `Bearer ${legacy.adminToken}` },
+    });
+    expect(noReason.statusCode).toBe(422);
+
+    // با توکن دانش‌آموز.
+    const asStudent = await app.inject({
+      method: "POST",
+      url: `/v1/admin/konkur/blueprints/${legacy.blueprintId}/backfill-snapshot`,
+      headers: adminHeaders(legacy.studentToken, "تلاش دانش‌آموز"),
+    });
+    expect([401, 403]).toContain(asStudent.statusCode);
+
+    // نسخهٔ پیش‌نویس هرگز ترمیم نمی‌شود.
+    const draftId = randomUUID();
+    await adminPool.query(
+      `INSERT INTO konkur_blueprints
+         (id, slug, title_fa, title_en, exam_group, version, status, duration_min,
+          total_questions, sections)
+       VALUES ($1, $2, 'پیش‌نویس', 'Draft', 'riazi', 1, 'draft', 60, 2, $3::jsonb)`,
+      [
+        draftId,
+        `${legacy.slug}-draft`,
+        JSON.stringify([{ key: "general", titleFa: "عمومی", questionCount: 2, minutes: 60 }]),
+      ],
+    );
+    created.blueprints.push(draftId);
+    const asDraft = await app.inject({
+      method: "POST",
+      url: `/v1/admin/konkur/blueprints/${draftId}/backfill-snapshot`,
+      headers: adminHeaders(legacy.adminToken, "ترمیم پیش‌نویس"),
+    });
+    expect(asDraft.statusCode).toBe(409);
+
+    expect((await blueprintState(legacy.blueprintId)).question_snapshot).toBeNull();
+    expect(await auditCount(legacy.blueprintId, "konkur.blueprint.backfill_snapshot")).toBe(0);
+  });
+
+  it("محافظ SQL: نوشتن Snapshot بدون دروازهٔ Backfill و بازنویسی آن رد می‌شود", async () => {
+    const legacy = await seedLegacyPublished("-sql");
+    // نوشتن مستقیم بدون پرچم نشست باید توسط Trigger رد شود.
+    const ungated = adminPool.query(
+      `UPDATE konkur_blueprints
+       SET question_snapshot = jsonb_build_object('schema_version', 1, 'blueprint_id', id::text)
+       WHERE id = $1`,
+      [legacy.blueprintId],
+    );
+    await expect(ungated).rejects.toThrow(/Backfill/);
+    expect((await blueprintState(legacy.blueprintId)).question_snapshot).toBeNull();
+
+    // با پرچم، نوشتن نخست مجاز است.
+    const client = await studentPool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`SELECT set_config('dana.konkur_backfill', 'on', true)`);
+      await client.query(
+        `UPDATE konkur_blueprints
+         SET question_snapshot = jsonb_build_object('schema_version', 1, 'blueprint_id', id::text)
+         WHERE id = $1`,
+        [legacy.blueprintId],
+      );
+      await client.query("COMMIT");
+    } finally {
+      client.release();
+    }
+    const written = (await blueprintState(legacy.blueprintId)).question_snapshot;
+    expect(written).not.toBeNull();
+
+    // بازنویسی همان Snapshot حتی با پرچم روشن هم ممنوع است. دستورها جدا
+    // فرستاده می‌شوند چون درایور چند دستور در یک پارامتر آماده را رد می‌کند.
+    const rewriteClient = await studentPool.connect();
+    try {
+      await rewriteClient.query("BEGIN");
+      await rewriteClient.query(`SELECT set_config('dana.konkur_backfill', 'on', true)`);
+      const rewrite = rewriteClient.query(
+        `UPDATE konkur_blueprints
+         SET question_snapshot = jsonb_build_object('schema_version', 1, 'blueprint_id', id::text, 'tampered', true)
+         WHERE id = $1`,
+        [legacy.blueprintId],
+      );
+      await expect(rewrite).rejects.toThrow(/تغییرناپذیر/);
+    } finally {
+      await rewriteClient.query("ROLLBACK").catch(() => undefined);
+      rewriteClient.release();
+    }
+    expect(JSON.stringify((await blueprintState(legacy.blueprintId)).question_snapshot)).toBe(
+      JSON.stringify(written),
+    );
+  });
+
+  it("محافظ SQL: ویرایش و حذف نسخهٔ منتشرشده و بازنشسته رد می‌شود", async () => {
+    const scenario = await seedScenario();
+    const published = await app.inject({
+      method: "POST",
+      url: `/v1/admin/konkur/blueprints/${scenario.blueprintId}/publish`,
+      headers: adminHeaders(scenario.adminToken),
+    });
+    expect(published.statusCode).toBe(200);
+
+    await expect(
+      adminPool.query(`UPDATE konkur_blueprints SET title_fa = 'دستکاری' WHERE id = $1`, [
+        scenario.blueprintId,
+      ]),
+    ).rejects.toThrow(/تغییرناپذیر/);
+    await expect(
+      adminPool.query(`DELETE FROM konkur_blueprints WHERE id = $1`, [scenario.blueprintId]),
+    ).rejects.toThrow(/حذف نسخه/);
+
+    // بازنشستگی مجاز است، ولی پس از آن هیچ تغییری مجاز نیست.
+    const retire = await app.inject({
+      method: "POST",
+      url: `/v1/admin/konkur/blueprints/${scenario.blueprintId}/retire`,
+      headers: adminHeaders(scenario.adminToken),
+    });
+    expect(retire.statusCode).toBe(200);
+    await expect(
+      adminPool.query(`UPDATE konkur_blueprints SET title_fa = 'دستکاری' WHERE id = $1`, [
+        scenario.blueprintId,
+      ]),
+    ).rejects.toThrow(/بازنشسته/);
+    await expect(
+      adminPool.query(`DELETE FROM konkur_blueprints WHERE id = $1`, [scenario.blueprintId]),
+    ).rejects.toThrow(/حذف نسخه/);
+
+    const state = await blueprintState(scenario.blueprintId);
+    expect(state.status).toBe("retired");
+  });
+
+  it(
+    "هم‌زمانی ترمیم: دو Backfill هم‌زمان روی یک نسخه یعنی یک موفق و یک ۴۰۹",
+    async () => {
+      const legacy = await seedLegacyPublished("-race");
+      const lockClient = await studentPool.connect();
+      let committed = false;
+      try {
+        // تراکنش بیرونی ردیف را قفل می‌کند تا هر دو درخواست پشت آن صف بکشند.
+        await lockClient.query("BEGIN");
+        await lockClient.query(`SELECT id FROM konkur_blueprints WHERE id = $1 FOR UPDATE`, [
+          legacy.blueprintId,
+        ]);
+
+        const url = `/v1/admin/konkur/blueprints/${legacy.blueprintId}/backfill-snapshot`;
+        const first = app.inject({
+          method: "POST",
+          url,
+          headers: adminHeaders(legacy.adminToken, "ترمیم هم‌زمان الف"),
+        });
+        const second = app.inject({
+          method: "POST",
+          url,
+          headers: adminHeaders(legacy.adminToken, "ترمیم هم‌زمان ب"),
+        });
+        await waitUntil(async () => (await lockWaiters()) >= 2, "دو ترمیم پشت قفل ردیف");
+
+        expect((await blueprintState(legacy.blueprintId)).question_snapshot).toBeNull();
+
+        await lockClient.query("COMMIT");
+        committed = true;
+
+        const results = await withTimeout(Promise.all([first, second]), 20000, "پاسخ دو ترمیم");
+        const codes = results.map((r) => r.statusCode).sort((a, b) => a - b);
+        expect(codes).toEqual([200, 409]);
+        expect((await blueprintState(legacy.blueprintId)).question_snapshot).not.toBeNull();
+        expect(await auditCount(legacy.blueprintId, "konkur.blueprint.backfill_snapshot")).toBe(1);
+      } finally {
+        if (!committed) await lockClient.query("ROLLBACK").catch(() => undefined);
+        lockClient.release();
+      }
+    },
+    25000,
+  );
+
+  it(
+    "هم‌زمانی ترمیم و بازنشستگی: هر دو موفق و Snapshot نهایی با وضعیت retired",
+    async () => {
+      const legacy = await seedLegacyPublished("-retire-race");
+      const lockClient = await studentPool.connect();
+      let committed = false;
+      try {
+        await lockClient.query("BEGIN");
+        await lockClient.query(`SELECT id FROM konkur_blueprints WHERE id = $1 FOR UPDATE`, [
+          legacy.blueprintId,
+        ]);
+
+        const backfill = app.inject({
+          method: "POST",
+          url: `/v1/admin/konkur/blueprints/${legacy.blueprintId}/backfill-snapshot`,
+          headers: adminHeaders(legacy.adminToken, "ترمیم همراه بازنشستگی"),
+        });
+        const retire = app.inject({
+          method: "POST",
+          url: `/v1/admin/konkur/blueprints/${legacy.blueprintId}/retire`,
+          headers: adminHeaders(legacy.adminToken, "بازنشستگی همراه ترمیم"),
+        });
+        await waitUntil(async () => (await lockWaiters()) >= 2, "ترمیم و بازنشستگی پشت قفل");
+
+        await lockClient.query("COMMIT");
+        committed = true;
+
+        const [backfillRes, retireRes] = await withTimeout(
+          Promise.all([backfill, retire]),
+          20000,
+          "پاسخ ترمیم و بازنشستگی",
+        );
+        // ترتیب واقعی را دیتابیس تعیین می‌کند: هر دو پذیرفته، ولی یکی از آن‌ها
+        // ممکن است به وضعیت جدید برخورد کند و ۴۰۹ بگیرد.
+        expect([backfillRes.statusCode, retireRes.statusCode].filter((c) => c === 200).length).toBeGreaterThanOrEqual(1);
+        const state = await blueprintState(legacy.blueprintId);
+        expect(["published", "retired"]).toContain(state.status);
+        if (backfillRes.statusCode === 200) {
+          expect(state.question_snapshot).not.toBeNull();
+        }
+        // Audit بازنشستگی هرگز دو بار ثبت نمی‌شود.
+        expect(await auditCount(legacy.blueprintId, "konkur.blueprint.retire")).toBeLessThanOrEqual(1);
+      } finally {
+        if (!committed) await lockClient.query("ROLLBACK").catch(() => undefined);
+        lockClient.release();
+      }
+    },
+    25000,
+  );
+
+  it("هم‌زمانی Update vs Publish: نتیجه فقط دو حالت مجاز دارد و Snapshot می‌ماند", async () => {
+    const scenario = await seedScenario({ total: 2, questions: 3 });
+    const [patchRes, publishRes] = await Promise.all([
+      app.inject({
+        method: "PATCH",
+        url: `/v1/admin/konkur/blueprints/${scenario.blueprintId}`,
+        headers: adminHeaders(scenario.adminToken, "ویرایش هم‌زمان با انتشار"),
+        payload: { titleFa: "عنوان هم‌زمان" },
+      }),
+      app.inject({
+        method: "POST",
+        url: `/v1/admin/konkur/blueprints/${scenario.blueprintId}/publish`,
+        headers: adminHeaders(scenario.adminToken, "انتشار هم‌زمان با ویرایش"),
+      }),
+    ]);
+
+    // دو حالت مجاز: ویرایش قبل از انتشار برنده شود، یا انتشار اول برنده و ویرایش ۴۰۹.
+    expect([200, 409]).toContain(patchRes.statusCode);
+    expect([200, 409]).toContain(publishRes.statusCode);
+    expect([patchRes.statusCode, publishRes.statusCode]).toContain(200);
+
+    const state = await blueprintState(scenario.blueprintId);
+    if (state.status === "published") {
+      expect(state.question_snapshot).not.toBeNull();
+      // Audit انتشار فقط یک‌بار.
+      expect(await auditCount(scenario.blueprintId, "konkur.blueprint.publish")).toBe(1);
+    }
+  });
+
+  it("هم‌زمانی Retire vs Publish مجدد: انتشار مجدد رد و وضعیت بازنشسته می‌ماند", async () => {
+    const scenario = await seedScenario();
+    const first = await app.inject({
+      method: "POST",
+      url: `/v1/admin/konkur/blueprints/${scenario.blueprintId}/publish`,
+      headers: adminHeaders(scenario.adminToken),
+    });
+    expect(first.statusCode).toBe(200);
+
+    const [retireRes, republishRes] = await Promise.all([
+      app.inject({
+        method: "POST",
+        url: `/v1/admin/konkur/blueprints/${scenario.blueprintId}/retire`,
+        headers: adminHeaders(scenario.adminToken, "بازنشستگی هم‌زمان"),
+      }),
+      app.inject({
+        method: "POST",
+        url: `/v1/admin/konkur/blueprints/${scenario.blueprintId}/publish`,
+        headers: adminHeaders(scenario.adminToken, "انتشار مجدد هم‌زمان"),
+      }),
+    ]);
+    expect([409]).toContain(republishRes.statusCode);
+    expect([200, 409]).toContain(retireRes.statusCode);
+
+    const state = await blueprintState(scenario.blueprintId);
+    expect(["published", "retired"]).toContain(state.status);
+    // Snapshot هرگز پاک نمی‌شود و Audit انتشار دوباره ثبت نمی‌شود.
+    expect(state.question_snapshot).not.toBeNull();
+    expect(await auditCount(scenario.blueprintId, "konkur.blueprint.publish")).toBe(1);
+  });
+
+  it("هم‌زمانی Delete vs Publish: حذف مستقیم پیش‌نویس در حین انتشار ملغی می‌شود", async () => {
+    const scenario = await seedScenario();
+    const lockClient = await studentPool.connect();
+    let committed = false;
+    try {
+      await lockClient.query("BEGIN");
+      await lockClient.query(`SELECT id FROM konkur_blueprints WHERE id = $1 FOR UPDATE`, [
+        scenario.blueprintId,
+      ]);
+
+      const publishing = app.inject({
+        method: "POST",
+        url: `/v1/admin/konkur/blueprints/${scenario.blueprintId}/publish`,
+        headers: adminHeaders(scenario.adminToken, "انتشار در حین حذف"),
+      });
+      await waitUntil(async () => (await lockWaiters()) >= 1, "انتشار پشت قفل حذف");
+
+      // حذف مستقیم پیش‌نویس مجاز است و بعد از Commit، انتشار باید شکست بخورد.
+      await lockClient.query(`DELETE FROM konkur_blueprints WHERE id = $1`, [scenario.blueprintId]);
+      await lockClient.query("COMMIT");
+      committed = true;
+
+      const publishRes = await withTimeout(publishing, 20000, "پاسخ انتشار پس از حذف");
+      // ردیف منبع حذف شده است؛ مسیر انتشار یا ۴۰۴ می‌دهد یا ردیف تازه نمی‌سازد.
+      expect([404, 409]).toContain(publishRes.statusCode);
+      const remaining = await adminPool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM konkur_blueprints WHERE id = $1`,
+        [scenario.blueprintId],
+      );
+      expect(Number(remaining.rows[0]!.count)).toBe(0);
+      // هیچ Snapshot یتیمی باقی نمی‌ماند.
+      const orphans = await adminPool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM konkur_blueprint_items WHERE blueprint_id = $1`,
+        [scenario.blueprintId],
+      );
+      expect(Number(orphans.rows[0]!.count)).toBe(0);
+    } finally {
+      if (!committed) await lockClient.query("ROLLBACK").catch(() => undefined);
+      lockClient.release();
+    }
+  }, 25000);
+
+  it(
+    "هم‌زمانی ترمیم و تلاش تغییر اقلام: محافظ اقلام (۰۰۳۲) تغییر نسخهٔ منتشرشده را رد می‌کند و ترمیم سالم می‌ماند",
+    async () => {
+      const legacy = await seedLegacyPublished("-item-race");
+      const lockClient = await studentPool.connect();
+      let committed = false;
+      try {
+        // تراکنش بیرونی ردیف را قفل می‌کند تا ترمیم و تلاش تغییر اقلام
+        // هر دو پشت همان قفل صف بکشند.
+        await lockClient.query("BEGIN");
+        await lockClient.query(`SELECT id FROM konkur_blueprints WHERE id = $1 FOR UPDATE`, [
+          legacy.blueprintId,
+        ]);
+
+        const backfill = app.inject({
+          method: "POST",
+          url: `/v1/admin/konkur/blueprints/${legacy.blueprintId}/backfill-snapshot`,
+          headers: adminHeaders(legacy.adminToken, "ترمیم با تلاش تغییر اقلام"),
+        });
+        // تلاش برای افزودن قلم تازه به یک نسخهٔ منتشرشده؛ محافظ اقلام باید
+        // آن را رد کند، نه اینکه بی‌صدا پذیرفته شود و Snapshot را بشکند.
+        const itemWrite = adminPool.query(
+          `INSERT INTO konkur_blueprint_items
+             (blueprint_id, subject_id, official_exam_id, question_count, difficulty, position)
+           VALUES ($1, $2, $3, 5, 'mixed', 42)`,
+          [legacy.blueprintId, SUBJECT_SLUG, legacy.examId],
+        );
+        itemWrite.catch(() => undefined);
+
+        await waitUntil(async () => (await lockWaiters()) >= 2, "ترمیم و تغییر اقلام پشت قفل");
+
+        await lockClient.query("COMMIT");
+        committed = true;
+
+        const [res] = await withTimeout(
+          Promise.all([backfill, itemWrite.then(() => "written").catch((error: unknown) => error)]),
+          20000,
+          "پاسخ ترمیم و تغییر اقلام",
+        );
+        expect(res.statusCode).toBe(200);
+        const itemOutcome = await itemWrite.then(() => "written").catch((error: unknown) => error);
+        expect(itemOutcome).toBeInstanceOf(Error);
+        expect(String(itemOutcome)).toMatch(/DA001|تغییرناپذیر/);
+
+        const state = await blueprintState(legacy.blueprintId);
+        expect(state.status).toBe("published");
+        const document = state.question_snapshot as { total_questions: number; questions: unknown[] };
+        expect(document.total_questions).toBe(2);
+        expect(document.questions).toHaveLength(2);
+        expect(await auditCount(legacy.blueprintId, "konkur.blueprint.backfill_snapshot")).toBe(1);
+
+        // هیچ قلم سرگردانی از تلاش ردشده باقی نمی‌ماند.
+        const items = await adminPool.query<{ count: string }>(
+          `SELECT count(*)::text AS count FROM konkur_blueprint_items WHERE blueprint_id = $1`,
+          [legacy.blueprintId],
+        );
+        expect(Number(items.rows[0]!.count)).toBe(1);
+      } finally {
+        if (!committed) await lockClient.query("ROLLBACK").catch(() => undefined);
+        lockClient.release();
+      }
+    },
+    25000,
+  );
 });

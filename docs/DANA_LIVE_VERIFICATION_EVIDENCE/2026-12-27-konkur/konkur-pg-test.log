@@ -1,0 +1,36 @@
+
+ RUN  v2.1.9 /data/workspace/dana/apps/api
+
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > اعتبارسنجی Scenario: داده‌ساز همهٔ موجودیت‌ها و محدودیت‌ها را رعایت می‌کند
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > انتشار موفق: Snapshot و وضعیت و Audit همگی ثبت می‌شوند
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > شکست ساخت Snapshot: تراکنش کامل Rollback می‌شود
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > شکست UPDATE وضعیت: هیچ داده‌ای تغییر نمی‌کند
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > شکست ثبت Audit: انتشار و Snapshot هر دو Rollback می‌شوند
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > شروع آزمون فقط از Snapshot منتشرشده می‌خواند
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > Snapshot مفقود: ۴۰۹ SNAPSHOT_MISSING و بدون Attempt
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > Snapshot نامعتبر: رد می‌شود و Attempt ساخته نمی‌شود
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > دو انتشار هم‌زمان: فقط یکی موفق و بدون Audit تکراری
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > انتشار هم‌زمان با شروع آزمون: شروع فقط Snapshot معتبر می‌بیند
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > دو شروع هم‌زمان: Attempt تکراری ساخته نمی‌شود
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > Insert First: تراکنش قلم ترکیب اول قفل می‌گیرد و انتشار پس از Commit آن را می‌بیند
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > Publish First: انتشار قفل را می‌گیرد، INSERT منتظر می‌ماند و پس از Commit با DA001 رد می‌شود
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > API: درج، ویرایش و حذف قلم Blueprint منتشرشده و Draft را ارزیابی می‌کند
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > انتشار مجدد نسخهٔ قبلی را دست نمی‌زند و Snapshot Attempt حفظ می‌شود
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > قرارداد قفل: ویرایش Blueprint منتشرشده رد می‌شود و هیچ اثری نمی‌گذارد
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > ترمیم Snapshot: نسخهٔ قدیمی با مجوز ادمین ترمیم و در audit ثبت می‌شود
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > ترمیم Snapshot: بار دوم رد می‌شود و Snapshot دست‌نخورده می‌ماند
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > ترمیم Snapshot: بدون دلیل، بدون مجوز publish و برای نسخهٔ پیش‌نویس رد می‌شود
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > محافظ SQL: نوشتن Snapshot بدون دروازهٔ Backfill و بازنویسی آن رد می‌شود
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > محافظ SQL: ویرایش و حذف نسخهٔ منتشرشده و بازنشسته رد می‌شود
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > هم‌زمانی ترمیم: دو Backfill هم‌زمان روی یک نسخه یعنی یک موفق و یک ۴۰۹
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > هم‌زمانی ترمیم و بازنشستگی: هر دو موفق و Snapshot نهایی با وضعیت retired
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > هم‌زمانی Update vs Publish: نتیجه فقط دو حالت مجاز دارد و Snapshot می‌ماند
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > هم‌زمانی Retire vs Publish مجدد: انتشار مجدد رد و وضعیت بازنشسته می‌ماند
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > هم‌زمانی Delete vs Publish: حذف مستقیم پیش‌نویس در حین انتشار ملغی می‌شود
+ ✓ src/test/konkur.pg.test.ts > کنکور — PostgreSQL واقعی: اتمی‌بودن و هم‌زمانی > هم‌زمانی ترمیم و تلاش تغییر اقلام: محافظ اقلام (۰۰۳۲) تغییر نسخهٔ منتشرشده را رد می‌کند و ترمیم سالم می‌ماند
+
+ Test Files  1 passed (1)
+      Tests  27 passed (27)
+   Start at  20:32:04
+   Duration  2.64s (transform 678ms, setup 0ms, collect 1.53s, tests 929ms, environment 0ms, prepare 35ms)
+

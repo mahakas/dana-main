@@ -23,9 +23,9 @@ CAP-WHITEBOARD,تخته سفید,DANA-HW-24,TESTED,/v1/whiteboards,whiteboards,/
 CAP-BILLING,صورتحساب و اشتراک,DANA-OPS-26,BLOCKED_BY_OWNER_APPROVAL,/v1/billing,"plans,orders,payments,refunds",/a/billing,?tab=payments,billing tests,,فعال‌سازی واقعی پرداخت نیازمند تأیید مالک
 CAP-OPS-HEALTH,سلامت سرویس,DANA-OPS-26,TESTED,/v1/health,,,,"health check",,"{""status"":""ok"",""db"":""ok""}"
 CAP-OPS-OUTBOX,Outbox با تلاش مجدد,DANA-OPS-26,TESTED,,outbox_events,,,outbox tests,,0025_outbox_durable_retry.sql
-CAP-KONKUR,کنکور: رشته و دانشگاه,DANA-KONKUR-18,IN_PROGRESS,,,,,,,بدون جدول یا مسیر تا این لحظه
+CAP-KONKUR,کنکور: رشته و دانشگاه,DANA-COUNSEL-20,NOT_STARTED,,,,,,,"انتخاب رشته/دانشگاه در DANA-COUNSEL-20 معوق است؛ شبیه‌ساز آزمون در ردیف بعدی"
 CAP-COUNSEL,مشاورهٔ انتخاب رشته,DANA-COUNSEL-20,NOT_STARTED,,,,,,,
 CAP-VIDEO-LIB,کتابخانهٔ ویدئو,DANA-VIDEO-LIB-21,NOT_STARTED,,,,,,,
 CAP-VIDEO-AI,تولید ویدئوی آموزشی,DANA-VIDEO-AI-22,NOT_STARTED,,,,,,,
 CAP-RELEASE,انتشار production,DANA-RELEASE-29,BLOCKED_BY_OWNER_APPROVAL,,,,,,,
-CAP-KONKUR,شبیه‌ساز کنکور,DANA-KONKUR-18,VERIFICATION_PENDING,"/v1/admin/konkur/blueprints,/v1/konkur/attempts","konkur_blueprints,konkur_blueprint_items,konkur_attempts",/a/konkur,?tab=konkur,konkur.test.ts (34);konkur.pg.test.ts (16),docs/DANA_TEST_EVIDENCE_REGISTER.md,اتمیک‌بودن، Snapshot و Immutability روی PostgreSQL 16.16 تأیید شد؛ E2E زنده هنوز نه
+CAP-KONKUR,شبیه‌ساز کنکور,DANA-KONKUR-18,TESTED,"/v1/admin/konkur/blueprints,/v1/admin/konkur/blueprints/:id/backfill-snapshot,/v1/konkur/attempts","konkur_blueprints,konkur_blueprint_items,konkur_attempts,konkur_subjects,konkur_topics,konkur_subject_groups,konkur_universities,konkur_admission_scores,konkur_study_plans",/a/konkur,?tab=konkur,konkur.test.ts (34);konkur.pg.test.ts (27);e2e/konkur.spec.ts (3),docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-27-konkur/,اتمیک‌بودن، Snapshot، Immutability و ترمیم دارای Audit روی PG 16.16 و E2E مرورگر توسعه تأیید شد؛ دیتابیس dana هنوز مهاجرت ۰۰۳۱–۰۰۳۵ را ندارد و استقرار Production نیازمند تأیید مالک است

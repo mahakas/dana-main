@@ -82,27 +82,31 @@ if [ "$APPLY" != "1" ]; then
   exit 0
 fi
 
-# --- ۵. حذف واقعی در ترتیب درست FK، فقط برای داده‌های پیشوندی ---
-echo "حذف واقعی آغاز شد ..."
-"${Q[@]}" "
-  BEGIN;
-  DELETE FROM konkur_attempts WHERE blueprint_id IN (SELECT id FROM konkur_blueprints WHERE slug LIKE '${PREFIX}%');
-  DELETE FROM audit_logs WHERE entity_id::text IN (SELECT id::text FROM konkur_blueprints WHERE slug LIKE '${PREFIX}%');
-  DELETE FROM konkur_blueprint_items WHERE blueprint_id IN (SELECT id FROM konkur_blueprints WHERE slug LIKE '${PREFIX}%');
-  DELETE FROM konkur_blueprints WHERE slug LIKE '${PREFIX}%';
-  DELETE FROM official_exam_questions WHERE exam_id IN (SELECT id FROM official_exams WHERE slug LIKE '${PREFIX}%');
-  DELETE FROM official_exams WHERE slug LIKE '${PREFIX}%';
-  DELETE FROM subjects WHERE slug LIKE '${PREFIX}%';
-  DELETE FROM admin_members WHERE user_id IN (SELECT id FROM users WHERE name LIKE '${PREFIX}%');
-  DELETE FROM users WHERE name LIKE '${PREFIX}%';
-  COMMIT;
-"
+# --- ۵. حذف واقعی: بازسازی دیتابیس اختصاصی تست ---
+# چرا DELETE کافی نیست: محافظ چرخهٔ عمر (۰۰۳۴) و محافظ اقلام (۰۰۳۵) حذف ردیف‌های
+# published/retired و اقلامشان را عمداً ممنوع کرده‌اند (DA001/DA002). این محافظ‌ها
+# برای پاک‌سازی تضعیف یا خاموش نمی‌شوند؛ به‌جای آن همین دیتابیس اختصاصی تست (که
+# هیچ دادهٔ واقعی ندارد و هویت مالکیتش بالا تأیید شد) از نو ساخته و همهٔ
+# مهاجرت‌ها روی آن اعمال می‌شود تا اسکیما و Triggerها کامل و دست‌نخورده باشند.
+echo "حذف واقعی: بازسازی دیتابیس اختصاصی ${TEST_DB} از روی مهاجرت‌ها ..."
+"${PG[@]}" psql -U dana -d postgres -v ON_ERROR_STOP=1 -q -c \
+  "DROP DATABASE IF EXISTS ${TEST_DB} WITH (FORCE);"
+"${PG[@]}" psql -U dana -d postgres -v ON_ERROR_STOP=1 -q -c \
+  "CREATE DATABASE ${TEST_DB} OWNER dana;"
+
+# تأیید مجدد هویت پایگاه تازه‌ساخته‌شده پیش از هر کار دیگر.
+NEW_OWNER="$("${PG[@]}" psql -U dana -d postgres -tAc \
+  "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='${TEST_DB}'" | tr -d '[:space:]')"
+[ "$NEW_OWNER" = "dana" ] || die "مالک دیتابیس بازسازی‌شده 'dana' نیست (دریافتی: '${NEW_OWNER}')."
+
+DATABASE_URL="postgres://dana:${POSTGRES_PASSWORD:-dana}@localhost:5432/${TEST_DB}" \
+  bash scripts/migrate.sh
 
 echo "--- وضعیت پس از پاک‌سازی ---"
 "${Q[@]}" "
-  SELECT 'باقی‌ماندهٔ Blueprint: ' || count(*) FROM konkur_blueprints WHERE slug LIKE '${PREFIX}%'
-  UNION ALL SELECT 'باقی‌ماندهٔ کاربر: ' || count(*) FROM users WHERE name LIKE '${PREFIX}%'
-  UNION ALL SELECT 'باقی‌ماندهٔ درس: ' || count(*) FROM subjects WHERE slug LIKE '${PREFIX}%'
-  UNION ALL SELECT 'باقی‌ماندهٔ آزمون: ' || count(*) FROM official_exams WHERE slug LIKE '${PREFIX}%'
+  SELECT 'مهاجرت‌های اعمال‌شده : ' || count(*) FROM schema_migrations
+  UNION ALL SELECT 'باقی‌ماندهٔ Blueprint: ' || count(*) FROM konkur_blueprints
+  UNION ALL SELECT 'باقی‌ماندهٔ تلاش: ' || count(*) FROM konkur_attempts
+  UNION ALL SELECT 'باقی‌ماندهٔ Audit: ' || count(*) FROM audit_logs
 "
 echo "پاک‌سازی کامل شد."

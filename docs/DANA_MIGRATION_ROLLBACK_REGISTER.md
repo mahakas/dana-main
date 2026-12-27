@@ -111,3 +111,30 @@
 ### نکتهٔ داده‌ای ۰۰۳۳
 
 پیش‌شرط اولیه (توقف در صورت وجود نسخهٔ `published` بدون Snapshot) روی ۲ ردیف باقی‌مانده از اجرای قبلی تست فعال شد. این ردیف‌ها دادهٔ اصلی نیستند (پیشوند `konkur-pgtest-`). پیش‌شرط به `NOTICE` تغییر یافت تا نسخه‌های منتشرشدهٔ قدیمی بتوانند دقیقاً یک بار Snapshot نخست خود را بنویسند و پس از آن نیز تغییرناپذیر بمانند. این تصمیم فنی در Decision Register ثبت شد.
+
+---
+
+## مهاجرت‌های ۰۰۳۴ و ۰۰۳۵ (سخت‌کردن چرخهٔ عمر و بازسازی محدود میراثی)
+
+تاریخ: 2026-12-27 — فقط روی دیتابیس تست `dana_konkur_pg_test` اعمال شدند.
+دیتابیس اصلی/توسعه `dana` همچنان روی `0030` و دست‌نخورده از مهاجرت‌های تازه است.
+
+| نسخه | فایل | نوع تغییر | برگشت‌پذیر (Rollback) | وضعیت روی تست |
+| --- | --- | --- | --- | --- |
+| ۰۰۳۴ | `0034_konkur_blueprint_lifecycle_hardening.sql` | جایگزینی تابع `konkur_blueprints_lifecycle_guard_fn` و Trigger `konkur_blueprints_lifecycle_guard` (BEFORE UPDATE OR DELETE)؛ قفل UPDATE/DELETE نسخهٔ `published`/`retired`، Snapshot نخست فقط با GUC تراکنشی `dana.konkur_backfill` | `CREATE OR REPLACE FUNCTION` با بدنهٔ ۰۰۳۳ + `CREATE OR REPLACE TRIGGER` (بدون DROP؛ طبق سرصفحهٔ فایل) | اعمال شد؛ ۱۵ سنجهٔ مستقیم SQL + ۵ تست محافظ |
+| ۰۰۳۵ | `0035_konkur_legacy_items_import.sql` | جایگزینی تابع `konkur_blueprint_items_guard`؛ پرچم تراکنشی `dana.konkur_legacy_import` فقط INSERT اقلام روی والد غیر`draft` را باز می‌کند؛ UPDATE/DELETE همچنان `DA001` | `CREATE OR REPLACE FUNCTION` با بدنهٔ ۰۰۳۲ (رجوع به `0032_konkur_blueprint_items_immutability.sql`) | اعمال شد؛ تست بازسازی نسخهٔ میراثی `seedLegacyPublished` + هم‌زمانی |
+
+### شاهد پاک‌سازی دیتابیس تست با محافظ‌های فعال
+
+| گام | نتیجه |
+| --- | --- |
+| Dry Run اسکریپت پاک‌سازی | ۲۶۹ Blueprint، ۳۵ Attempt، ۱۳۱ Audit، ۲۵۱ آزمون، ۵۰۲ سؤال، ۵۰۲ کاربر پیشوندی؛ هیچ حذفی انجام نشد |
+| تلاش `--apply` با DELETE مستقیم (نسخهٔ اولیه) | `ERROR: blueprint … در وضعیت published است و اقلامش تغییرناپذیرند` (`DA001`)؛ تراکنش برگشت؛ این نشان داد محافظ‌ها درست کار می‌کنند |
+| نسخهٔ نهایی `--apply`: `DROP DATABASE dana_konkur_pg_test WITH (FORCE)` + `CREATE DATABASE … OWNER dana` + `bash scripts/migrate.sh` | موفق: ۳۵ مهاجرت اعمال شد، ۰ Blueprint، ۰ Attempt، ۰ Audit |
+| اجرای دوبارهٔ ۲۷ تست PG روی دیتابیس تازه‌ساخته | ۲۷/۲۷ قبول؛ سپس پاک‌سازی دوباره → ۰ ردیف |
+
+هیچ Triggerای برای پاک‌سازی خاموش یا حذف نشد؛ `scripts/pg-konkur-test-cleanup.sh` هنوز Dry Run پیش‌فرض دارد و برای حذف واقعی هم `--apply` و هم `--confirm-db=dana_konkur_pg_test` می‌خواهد.
+
+### گارد نسخهٔ Runner و CI
+
+CI تازه (`.github/workflows/ci.yml`) دو job `konkur-pg16` و `e2e-konkur` دارد؛ هر دو PostgreSQL 16 (`mirror.gcr.io/pgvector/pgvector:pg16`) دارند و مهاجرت‌ها را با همان `scripts/migrate.sh` از صفر روی دیتابیس تازه اجرا می‌کنند. هیچ Secret واقعی در workflow نیست؛ `JWT_SECRET` فقط یک placeholder آزمایشی CI است. شاهد اجرای واقعی این jobها پس از push از GitHub Actions خوانده می‌شود.

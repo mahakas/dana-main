@@ -1153,6 +1153,8 @@ export const messages = {
     reasonHint: "دلیل دست‌کم پنج نویسه؛ در audit ثبت می‌شود.",
     publishConfirm: "این نسخه منتشر شود؟ پس از انتشار ویرایش نمی‌شود.",
     retireConfirm: "این نسخه بازنشسته شود؟ آزمون‌های در جریان دست نمی‌خورند.",
+    backfill: "ترمیم Snapshot",
+    backfillConfirm: "Snapshot اولیهٔ این نسخه ساخته شود؟ فقط یک‌بار ممکن است و در audit ثبت می‌شود.",
     actionDone: "انجام شد.",
     actionFailed: "عملیات انجام نشد.",
     statsBlueprints: "آزمون‌ها",

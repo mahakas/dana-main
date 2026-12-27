@@ -76,3 +76,15 @@
 - شواهد: `apps/api/src/test/konkur.pg.test.ts` با ۱۶ تست قبول روی PostgreSQL 16.16؛ جزئیات در `DANA_TEST_EVIDENCE_REGISTER.md`.
 - اسکریپت‌ها: `scripts/pg-konkur-test-setup.sh`، `scripts/pg-konkur-test-cleanup.sh`.
 - وضعیت: `VERIFICATION_PENDING` (E2E زنده باقی است).
+
+---
+
+## به‌روزرسانی کنکور — WP-KONKUR-LIFECYCLE-HARDENING-0034 / BACKFILL / LEGACY-IMPORT-0035 / E2E / CI (2026-12-27)
+
+- مهاجرت‌های تازه: `0034` (سخت‌کردن محافظ چرخهٔ عمر: قفل UPDATE/DELETE نسخهٔ منتشرشده/بازنشسته، Snapshot نخست فقط با پرچم تراکنشی `dana.konkur_backfill` و سند معتبر) و `0035` (بازکردن محدود INSERT اقلام میراثی فقط با پرچم تراکنشی `dana.konkur_legacy_import`) — فقط روی `dana_konkur_pg_test` اعمال شدند.
+- مسیر ادمین `POST /v1/admin/konkur/blueprints/:id/backfill-snapshot` با `content.publish`، دلیل اجباری، `FOR UPDATE` و Audit `konkur.blueprint.backfill_snapshot`؛ دکمهٔ «ترمیم Snapshot» در پنل ادمین.
+- شواهد: `konkur.pg.test.ts` ۲۷/۲۷، `konkur.test.ts` ۳۴/۳۴، E2E مرورگر `apps/web/e2e/konkur.spec.ts` ۳/۳، typecheck/build API و Web سبز؛ شاهد خام در `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-27-konkur/`.
+- اسکریپت پاک‌سازی: حالت `--apply` دیتابیس اختصاصی تست را بازسازی و هر ۳۵ مهاجرت را دوباره اعمال می‌کند (Triggerها هرگز خاموش نمی‌شوند).
+- CI: دو job تازهٔ `konkur-pg16` و `e2e-konkur` در `.github/workflows/ci.yml` بدون هیچ Secret واقعی.
+- دیتابیس `dana` همچنان روی مهاجرت `0030` است و پیش از استقرار باید `bash scripts/migrate.sh` روی آن اجرا شود.
+- وضعیت: `TESTED` در محیط توسعه/تست (شواهد اجراشده)؛ انتشار Production همچنان `BLOCKED_BY_OWNER_APPROVAL`.

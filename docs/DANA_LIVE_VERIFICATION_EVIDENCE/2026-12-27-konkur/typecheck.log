@@ -1,0 +1,4 @@
+$ tsc --noEmit
+API_TSC_EXIT=0
+$ tsc --noEmit
+WEB_TSC_EXIT=0

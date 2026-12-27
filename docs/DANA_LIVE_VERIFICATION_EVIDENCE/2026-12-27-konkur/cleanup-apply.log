@@ -1,0 +1,66 @@
+هویت تأیید شد: dana_konkur_pg_test (owner=dana) روی PostgreSQL 160016، جدا از dana.
+--- وضعیت داده‌های تست با پیشوند 'konkur-pgtest-' ---
+konkur_blueprints   : 38
+konkur_attempts     : 4
+audit_logs          : 20
+subjects            : 1
+official_exams      : 29
+official_exam_questions : 59
+users               : 58
+حذف واقعی: بازسازی دیتابیس اختصاصی dana_konkur_pg_test از روی مهاجرت‌ها ...
+== 0001_init
+psql:<stdin>:102: NOTICE:  ivfflat index created with little data
+DETAIL:  This will cause low recall.
+HINT:  Drop the index until the table has more data.
+== 0002_admin
+== 0003_legal
+== 0004_app_settings
+== 0005_otp_ip
+== 0006_thread_pin
+== 0007_material_chunk_version
+== 0008_exam_prep
+== 0009_mock_oral_exams
+== 0010_invoice_sequence
+== 0011_media
+== 0012_family_teacher
+== 0013_phase7_remaining
+== 0014_order_idempotency
+== 0015_quota_reservations
+== 0016_phase7_final
+== 0017_phase9_archive
+== 0018_user_avatar
+psql:<stdin>:3: NOTICE:  constraint "users_avatar_check" of relation "users" does not exist, skipping
+== 0019_support_requests
+== 0020_plan_code_text
+== 0021_fsrs_flashcards
+== 0022_hybrid_search
+psql:<stdin>:8: NOTICE:  ivfflat index created with little data
+DETAIL:  This will cause low recall.
+HINT:  Drop the index until the table has more data.
+== 0023_parental_controls
+== 0024_rbac_catalog
+== 0025_outbox_durable_retry
+== 0026_school_learning
+psql:<stdin>:84: NOTICE:  trigger "users_learner_academic_history_trg" for relation "users" does not exist, skipping
+psql:<stdin>:161: NOTICE:  ivfflat index created with little data
+DETAIL:  This will cause low recall.
+HINT:  Drop the index until the table has more data.
+== 0027_personal_notebook
+psql:<stdin>:46: NOTICE:  extension "pg_trgm" already exists, skipping
+== 0028_konkur_simulator
+== 0029_konkur_blueprint_source_exam
+== 0030_konkur_blueprint_snapshot
+== 0031_konkur_blueprint_subject_reference
+== 0032_konkur_blueprint_items_immutability
+psql:<stdin>:63: NOTICE:  trigger "konkur_blueprint_items_immutable" for relation "konkur_blueprint_items" does not exist, skipping
+== 0033_konkur_blueprint_lifecycle_immutability
+psql:<stdin>:128: NOTICE:  trigger "konkur_blueprints_lifecycle_guard" for relation "konkur_blueprints" does not exist, skipping
+== 0034_konkur_blueprint_lifecycle_hardening
+== 0035_konkur_legacy_items_import
+همهٔ مایگریشن‌ها اعمال شده‌اند.
+--- وضعیت پس از پاک‌سازی ---
+مهاجرت‌های اعمال‌شده : 35
+باقی‌ماندهٔ Blueprint: 0
+باقی‌ماندهٔ تلاش: 0
+باقی‌ماندهٔ Audit: 0
+پاک‌سازی کامل شد.

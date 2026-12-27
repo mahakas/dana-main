@@ -116,3 +116,131 @@ jobs:
             src/test/p1-integration.pg.test.ts \
             src/test/owner-race.pg.test.ts \
             src/test/outbox-storage-cleanup.pg.test.ts
+
+  # DANA-KONKUR-18: تست‌های یکپارچه و هم‌زمانی واقعی شبیه‌ساز کنکور روی PostgreSQL 16.
+  # تست‌ها فقط روی دیتابیس اختصاصی `dana_konkur_pg_test` اجرا می‌شوند و نام هر
+  # دیتابیس دیگری را رد می‌کنند؛ هیچ Secret واقعی لازم نیست.
+  konkur-pg16:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: mirror.gcr.io/pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: dana
+          POSTGRES_PASSWORD: dana
+          POSTGRES_DB: dana_konkur_pg_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dana -d dana_konkur_pg_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://dana:dana@localhost:5432/dana_konkur_pg_test
+      KONKUR_TEST_DATABASE_URL: postgres://dana:dana@localhost:5432/dana_konkur_pg_test
+      RUN_KONKUR_PG_TESTS: "1"
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: اعمال مایگریشن‌ها و seed در دیتابیس اختصاصی کنکور
+        run: |
+          bash scripts/migrate.sh
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.sql
+      - name: نصب وابستگی‌ها و build پکیج‌های مشترک API
+        run: |
+          pnpm install --frozen-lockfile --filter @dana/api...
+          pnpm --filter @dana/shared --filter @dana/ai build
+      - name: تست‌های یکپارچه، محافظ چرخهٔ عمر و هم‌زمانی کنکور
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SHOW server_version; SHOW server_version_num;"
+          pnpm --filter @dana/api exec vitest run src/test/konkur.pg.test.ts --reporter=verbose
+
+  # DANA-KONKUR-18: E2E مرورگر کنکور روی API و وب واقعی (بدون Mock).
+  # متغیرهای JWT_SECRET پایین فقط مقدار آزمایشی CI هستند، نه Secret واقعی؛
+  # هیچ Secret مخزنی خوانده یا لازم نمی‌شود.
+  e2e-konkur:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: mirror.gcr.io/pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: dana
+          POSTGRES_PASSWORD: dana
+          POSTGRES_DB: dana
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dana -d dana"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://dana:dana@localhost:5432/dana
+      NODE_ENV: development
+      OTP_DEV_CODE: "123456"
+      JWT_SECRET: ci-e2e-only-placeholder-not-a-production-secret
+      REDIS_URL: redis://localhost:6379
+      AI_PROVIDER: mock
+      PAYMENT_PROVIDER: mock
+      E2E_REPO_ROOT: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: اعمال مایگریشن‌ها و seed در دیتابیس توسعه
+        run: |
+          bash scripts/migrate.sh
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.sql
+      - name: نصب وابستگی‌ها و build کل workspace
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm -r build
+      - name: نصب Chromium برای Playwright
+        run: pnpm --filter @dana/web exec playwright install --with-deps chromium
+      - name: اجرای E2E کنکور روی سرویس‌های واقعی
+        working-directory: apps/web
+        run: |
+          node ../../apps/api/dist/index.js > /tmp/dana-api.log 2>&1 &
+          API_PID=$!
+          pnpm exec next start -p 3000 > /tmp/dana-web.log 2>&1 &
+          WEB_PID=$!
+          trap 'kill $API_PID $WEB_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3001/v1/health >/dev/null 2>&1 \
+              && curl -fsS http://127.0.0.1:3000/login >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3001/v1/health
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(node -e "console.log(require('@playwright/test').chromium.executablePath())")"
+          pnpm exec playwright test e2e/konkur.spec.ts --project=auth --reporter=list
+      - name: بارگذاری خروجی و لاگ‌ها در صورت شکست
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: konkur-e2e-artifacts
+          path: |
+            apps/web/test-results
+            /tmp/dana-api.log
+            /tmp/dana-web.log

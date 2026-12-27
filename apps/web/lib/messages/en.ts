@@ -1155,6 +1155,8 @@ export const messages: Messages = {
     reasonHint: "At least five characters; recorded in the audit log.",
     publishConfirm: "Publish this version? A published version cannot be edited.",
     retireConfirm: "Retire this version? In-progress attempts are not affected.",
+    backfill: "Repair snapshot",
+    backfillConfirm: "Create the first snapshot for this version? It happens once and is recorded in the audit log.",
     actionDone: "Done.",
     actionFailed: "The action failed.",
     statsBlueprints: "Exams",

@@ -67,5 +67,10 @@
 | WP-KONKUR-PG-CONCURRENCY-01 | هارنس هم‌زمانی با دو اتصال و Barrier | IMPLEMENTED_AND_VERIFIED | ۱۶ تست یکپارچه روی PG 16.16 |
 | WP-KONKUR-BLUEPRINT-IMMUTABILITY-01 | محافظت اقلام منتشرشده (۰۰۳۲) | IMPLEMENTED_AND_VERIFIED | SQL مستقیم + تست |
 | WP-KONKUR-IMMUTABILITY-0032-0033 | محافظت وضعیت و Snapshot (۰۰۳۳) + ترجمهٔ خطا | IMPLEMENTED_AND_VERIFIED | ۱۶ تست + DA001/DA002/DA003 |
-| WP-KONKUR-PG-CLEANUP-01 | اسکریپت پاک‌سازی مستقل | IMPLEMENTED_AND_VERIFIED | Dry Run پیش‌فرض، گارد دیتابیس اصلی |
-| DANA-KONKUR-18 | شبیه‌ساز کنکور | VERIFICATION_PENDING | هنوز E2E زنده و تست مرورگر انجام نشده |
+| WP-KONKUR-PG-CLEANUP-01 | اسکریپت پاک‌سازی مستقل | IMPLEMENTED_AND_VERIFIED | Dry Run پیش‌فرض، گارد دیتابیس اصلی؛ `--apply` دیتابیس تست را بازسازی و ۳۵ مهاجرت را اعمال می‌کند |
+| DANA-KONKUR-18 | شبیه‌ساز کنکور | TESTED (محیط توسعه/تست) | ۲۷/۲۷ PG، ۳/۳ E2E مرورگر، ۳۴/۳۴ واحد، typecheck/build سبز؛ شاهد در `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-27-konkur/` |
+| WP-KONKUR-LIFECYCLE-HARDENING-0034 | سخت‌کردن محافظ چرخهٔ عمر Blueprint | IMPLEMENTED_AND_VERIFIED | مهاجرت ۰۰۳۴ + ۱۵ سنجهٔ مستقیم SQL + تست PG |
+| WP-KONKUR-BACKFILL-01 | مسیر ترمیم Snapshot دارای Audit | IMPLEMENTED_AND_VERIFIED | `POST .../backfill-snapshot` + دکمهٔ پنل ادمین + ۷ تست PG تازه |
+| WP-KONKUR-LEGACY-IMPORT-0035 | بازسازی محدود اقلام نسخهٔ میراثی با پرچم تراکنشی | IMPLEMENTED_AND_VERIFIED | مهاجرت ۰۰۳۵ + `seedLegacyPublished` + تست هم‌زمانی |
+| WP-KONKUR-E2E-01 | E2E مرورگر کنکور | IMPLEMENTED_AND_VERIFIED | `apps/web/e2e/konkur.spec.ts` ۳/۳ سبز؛ اسکرین‌شات‌ها ثبت شد |
+| WP-KONKUR-CI-01 | jobهای CI تست PG و E2E کنکور | IMPLEMENTED | `.github/workflows/ci.yml`: `konkur-pg16`، `e2e-konkur`؛ اجرای واقعی پس از push در Actions |

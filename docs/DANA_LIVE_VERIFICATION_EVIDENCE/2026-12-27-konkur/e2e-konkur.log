@@ -1,0 +1,10 @@
+
+Running 3 tests using 1 worker
+
+(node:2185665) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [auth] › e2e/konkur.spec.ts:139:3 › konkur end-to-end › پنل ادمین: ساخت، انتشار و مشاهدهٔ ردیف در جدول (1.6s)
+  ✓  2 [auth] › e2e/konkur.spec.ts:162:3 › konkur end-to-end › دانش‌آموز: فهرست، شروع، پاسخ، ذخیره، تحویل و کارنامه (2.6s)
+  ✓  3 [auth] › e2e/konkur.spec.ts:207:3 › konkur end-to-end › منفی: Blueprint پیش‌نویس در فهرست دانش‌آموز نیست و شروعش ۴۰۴ می‌دهد (1.5s)
+
+  3 passed (6.9s)

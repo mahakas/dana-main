@@ -73,13 +73,19 @@ export function KonkurPanel() {
     void loadList();
   }, [loadStats, loadList]);
 
-  async function act(blueprint: KonkurBlueprint, action: "publish" | "retire") {
+  async function act(blueprint: KonkurBlueprint, action: "publish" | "retire" | "backfill-snapshot") {
     const trimmed = reason.trim();
     if (trimmed.length < 5) {
       toast(t.reasonHint, "error");
       return;
     }
-    const confirmed = window.confirm(action === "publish" ? t.publishConfirm : t.retireConfirm);
+    const confirmed = window.confirm(
+      action === "publish"
+        ? t.publishConfirm
+        : action === "retire"
+          ? t.retireConfirm
+          : t.backfillConfirm,
+    );
     if (!confirmed) return;
     setBusyId(blueprint.id);
     try {
@@ -226,6 +232,17 @@ export function KonkurPanel() {
                             onClick={() => void act(blueprint, "publish")}
                           >
                             {t.publish}
+                          </Button>
+                        ) : null}
+                        {blueprint.status === "published" && blueprint.hasSnapshot === false ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            loading={busyId === blueprint.id}
+                            disabled={busyId !== null}
+                            onClick={() => void act(blueprint, "backfill-snapshot")}
+                          >
+                            {t.backfill}
                           </Button>
                         ) : null}
                         {blueprint.status === "published" ? (

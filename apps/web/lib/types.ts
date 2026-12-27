@@ -1281,6 +1281,8 @@ export interface KonkurBlueprint {
   rules: { calculator?: boolean; negativeMarkPerWrong?: number; allowBacktrack?: boolean };
   sections: KonkurSection[];
   scoringPolicy: string;
+  /** فقط در پاسخ ادمین: آیا Snapshot نخست این نسخه ساخته شده است. */
+  hasSnapshot?: boolean;
   publishedAt: string | null;
   retiredAt: string | null;
   createdAt: string;

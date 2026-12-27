@@ -1,9 +1,12 @@
 import { execSync } from "node:child_process";
+import path from "node:path";
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 
 export const API_URL = process.env.E2E_API_URL ?? "http://localhost:3001/v1";
 export const APP_ORIGIN = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 export const DEFAULT_PHONE = process.env.E2E_PHONE ?? "09990009999";
+/** ریشهٔ مخزن از محل همین فایل (apps/web/e2e → سه پله بالاتر). */
+const REPO_ROOT = process.env.E2E_REPO_ROOT ?? path.resolve(__dirname, "../../..");
 
 export interface StorageState {
   cookies: Awaited<ReturnType<APIRequestContext["storageState"]>>["cookies"];
@@ -15,11 +18,20 @@ export interface StorageState {
  * اجرای چند تست پشت‌سرهم را مسدود نکند. فقط برای پایگاه دادهٔ توسعه/تست است.
  */
 export function clearOtpCodes(): void {
+  const db = process.env.DATABASE_URL ?? "postgres://dana:dana@localhost:5432/dana";
   try {
-    const db = process.env.DATABASE_URL ?? "postgres://dana:dana@localhost:5432/dana";
     execSync(`psql "${db}" -c "DELETE FROM otp_codes;"`, { stdio: "ignore" });
+    return;
   } catch {
-    // اگر psql در دسترس نبود، تست‌ها تا سقف نرخ معمول ادامه می‌دهند.
+    // psql روی هاست نصب نیست؛ از همان کانتینر دیتابیس استفاده می‌شود.
+  }
+  try {
+    execSync(
+      `docker compose exec -T postgres psql -U dana -d dana -c "DELETE FROM otp_codes;"`,
+      { stdio: "ignore", cwd: REPO_ROOT },
+    );
+  } catch {
+    // اگر هیچ‌کدام در دسترس نبود، تست‌ها تا سقف نرخ معمول ادامه می‌دهند.
   }
 }
 

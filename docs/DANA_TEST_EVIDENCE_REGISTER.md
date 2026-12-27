@@ -141,3 +141,70 @@ npx vitest run src/test/konkur.pg.test.ts --reporter=verbose
 - هیچ تستی روی دیتابیس اصلی `dana` یا محیط Production اجرا نشد.
 - تست بارگذاری (load) و تست E2E مرورگر برای کنکور اجرا نشد.
 - سناریوهای Publish First و Insert First در این محیط از `pg_stat_activity` (`wait_event_type='Lock'`) و نتیجهٔ نهایی استفاده می‌کنند، نه از خواندن قفل ردیفی از `pg_locks`؛ چون PostgreSQL قفل‌های ردیفی را در هدر tuple نگه می‌دارد و در `pg_locks` نمایش نمی‌دهد.
+
+---
+
+## به‌روزرسانی DANA-KONKUR-18 — محافظ ۰۰۳۴، ترمیم Snapshot، ۰۰۳۵، E2E و CI (2026-12-27)
+
+> بخش‌های پیشین این رجیستر تاریخچه‌اند. ارقام زیر آخرین وضعیت اجراشده‌اند و شاهد خام آن‌ها در `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-27-konkur/` است.
+
+| مجموعه | فایل | Passed | Failed | Skipped | یادداشت |
+| --- | --- | --- | --- | --- | --- |
+| یکپارچهٔ PostgreSQL واقعی | `apps/api/src/test/konkur.pg.test.ts` | ۲۷ | ۰ | ۰ | روی `dana_konkur_pg_test` تازه‌ساخته‌شده با ۳۵ مهاجرت، PG 16.16؛ `konkur-pg-test.log` |
+| واحد کنکور | `apps/api/src/test/konkur.test.ts` | ۳۴ | ۰ | ۰ | `konkur-unit-test.log` |
+| E2E مرورگر | `apps/web/e2e/konkur.spec.ts` | ۳ | ۰ | ۰ | پنل ادمین + چرخهٔ دانش‌آموز + مسیر منفی پیش‌نویس؛ `e2e-konkur.log` و سه اسکرین‌شات |
+| typecheck API | `tsc --noEmit` | exit 0 | — | — | `typecheck.log` |
+| typecheck Web | `tsc --noEmit` | exit 0 | — | — | `typecheck.log` |
+| Build API | `pnpm run build` | موفق | — | — | پس از به‌روزرسانی `konkur.ts` |
+| Build Web | `pnpm run build` | موفق | — | — | پس از افزودن `hasSnapshot` به نوع `KonkurBlueprint` |
+| پاک‌سازی دیتابیس تست | `bash scripts/pg-konkur-test-cleanup.sh --apply --confirm-db=dana_konkur_pg_test` | ۳۵ مهاجرت، ۰ ردیف باقی‌مانده | — | — | `cleanup-apply.log` |
+
+### تست‌های تازهٔ فایل PG (۱۱ مورد؛ جمع ۲۷)
+
+| # | سناریو | نتیجه |
+| --- | --- | --- |
+| ۱۷ | ترمیم Snapshot نسخهٔ میراثی با مجوز ادمین و ثبت Audit | قبول |
+| ۱۸ | ترمیم بار دوم: `409` و Snapshot دست‌نخورده | قبول |
+| ۱۹ | ترمیم بدون دلیل / بدون `content.publish` / برای پیش‌نویس: رد | قبول |
+| ۲۰ | محافظ SQL: نوشتن Snapshot بدون دروازهٔ Backfill و بازنویسی آن (`DA003`) رد | قبول |
+| ۲۱ | محافظ SQL: ویرایش و حذف نسخهٔ منتشرشده و بازنشسته (`DA002`) رد | قبول |
+| ۲۲ | هم‌زمانی دو Backfill: یکی موفق، دیگری `409` | قبول |
+| ۲۳ | هم‌زمانی Backfill و بازنشستگی: هر دو موفق، Snapshot نهایی با وضعیت `retired` | قبول |
+| ۲۴ | هم‌زمانی Backfill و تلاش تغییر اقلام: محافظ اقلام تغییر را رد می‌کند و ترمیم سالم می‌ماند | قبول |
+| ۲۵ | هم‌زمانی Update vs Publish: فقط دو حالت مجاز و Snapshot حفظ می‌شود | قبول |
+| ۲۶ | هم‌زمانی Retire vs Publish مجدد: انتشار مجدد رد و وضعیت بازنشسته می‌ماند | قبول |
+| ۲۷ | هم‌زمانی Delete vs Publish: حذف مستقیم پیش‌نویس در حین انتشار ملغی می‌شود | قبول |
+
+### E2E مرورگر (Playwright، روی سرویس‌های واقعی توسعه)
+
+| # | سناریو | نتیجه |
+| --- | --- | --- |
+| ۱ | ادمین: ساخت از آزمون رسمی ریاضی، انتشار، دیدن ردیف «منتشرشده» و آمار تجمیعی در `/admin?tab=konkur` | قبول |
+| ۲ | دانش‌آموز: کارت آزمون در `/a/konkur`، شروع، پاسخ، «ذخیره شد»، تحویل، کارنامهٔ واقعی (نمره)، بازگشت به فهرست | قبول |
+| ۳ | منفی: پیش‌نویس در فهرست نیست و شروعش `404/409` می‌دهد | قبول |
+
+### مهاجرت‌های ۰۰۳۴ و ۰۰۳۵ و پاک‌سازی
+
+| گام | نتیجه |
+| --- | --- |
+| اعمال ۰۰۳۴ (سخت‌کردن محافظ چرخهٔ عمر) روی `dana_konkur_pg_test` | موفق؛ ۱۵ سنجهٔ مستقیم SQL تأیید شد |
+| اعمال ۰۰۳۵ (بازکردن محدود INSERT اقلام میراثی) روی `dana_konkur_pg_test` | موفق |
+| `pg-konkur-test-cleanup.sh` → Dry Run | ۲۶۹ Blueprint، ۳۵ Attempt، ۱۳۱ Audit، ۲۵۱ آزمون، ۵۰۲ سؤال، ۵۰۲ کاربر پیشوندی گزارش شد؛ هیچ ردیفی حذف نشد |
+| `pg-konkur-test-cleanup.sh --apply --confirm-db=dana_konkur_pg_test` (نسخهٔ اولیه با DELETE) | به محافظ اقلام ۰۰۳۲ برخورد (`DA001`) و کل تراکنش برگشت؛ هیچ ردیفی حذف نشد |
+| بازنویسی حالت `--apply` به بازسازی دیتابیس اختصاصی + `migrate.sh` | موفق: ۳۵ مهاجرت، `konkur_blueprints`/`konkur_attempts`/`audit_logs` = ۰ |
+| اجرای مجدد ۲۷ تست PG روی دیتابیس تازه‌ساخته | ۲۷/۲۷ قبول |
+| پاک‌سازی دوباره پس از تست | ۰ ردیف باقی‌مانده |
+
+### CI
+
+| Job | کار | یادداشت |
+| --- | --- | --- |
+| `konkur-pg16` | PostgreSQL 16 + دیتابیس `dana_konkur_pg_test` + migrate + seed + `konkur.pg.test.ts --reporter=verbose` | هیچ Secret مخزنی خوانده نمی‌شود |
+| `e2e-konkur` | PostgreSQL 16 + Redis + migrate + seed + build کل workspace + Chromium + اجرای `konkur.spec.ts` روی API و وب واقعی | `JWT_SECRET` فقط placeholder آزمایشی CI؛ در صورت شکست، اسکرین‌شات و لاگ API/وب به‌عنوان artifact بالا می‌رود |
+
+### آنچه این به‌روزرسانی ادعا نمی‌کند
+
+- اجرای واقعی jobهای تازهٔ CI روی GitHub Actions تا لحظهٔ نگارش این سند اجرا نشده و شاهد آن باید از خود Actions خوانده شود.
+- E2E روی دیتابیسی با هر ۳۵ مهاجرت روی این میزبان اجرا نشد؛ E2E روی `dana` با ۳۰ مهاجرت اجرا شد. رفتار محافظ‌ها روی هر ۳۵ مهاجرت با تست PG پوشش داده شده است.
+- تست بارگذاری و تأیید دامنهٔ Production همچنان انجام نشده است.
+- دیتابیس اصلی/توسعه `dana` همچنان روی مهاجرت `0030` است و دست‌نخورده از مهاجرت‌های تازه مانده.

@@ -1244,6 +1244,102 @@ export async function registerKonkurRoutes(app: FastifyInstance, deps: RouteDeps
     },
   );
 
+  /**
+   * ترمیم Snapshot نخست برای نسخه‌های منتشرشدهٔ قدیمی (D-024).
+   *
+   * نسخه‌هایی که پیش از مهاجرت ۰۰۳۰ منتشر شده‌اند، Snapshot ندارند و شروع آزمون
+   * برای آن‌ها ۴۰۹ می‌دهد. این تنها مسیر مجاز برای نوشتن Snapshot روی ردیف
+   * منتشرشده است؛ محافظ دیتابیس (۰۰۳۴) هر نوشتن دیگری را رد می‌کند.
+   *
+   * گیت‌ها به ترتیب:
+   *  ۱. ادمین با مجوز content.publish و دلیل اجباری (حداقل ۵ نویسه).
+   *  ۲. قفل ردیف با FOR UPDATE، تا Backfill هم‌زمان با Backfill دیگر یا انتشار
+   *     ردیف دیگر روی یک نسخه اثر نگذارد.
+   *  ۳. فقط نسخهٔ published که Snapshot ندارد (draft و retired رد می‌شوند).
+   *  ۴. پرچم نشست `dana.konkur_backfill=on` فقط داخل همین تراکنش روشن می‌شود
+   *     (set_config با is_local=true) تا محافظ دیتابیس اجازهٔ نوشتن بدهد.
+   *  ۵. سند با همان buildSnapshotDocument ساخته می‌شود؛ ساختار از مسیر انتشار
+   *     واگرا نمی‌شود.
+   *  ۶. Audit با action مشخص و شمارش سؤال در همان تراکنش ثبت می‌شود.
+   *
+   * این مسیر Snapshot موجود را تغییر نمی‌دهد؛ فقط جای خالی را یک‌بار پر می‌کند.
+   */
+  app.post(
+    "/v1/admin/konkur/blueprints/:id/backfill-snapshot",
+    { preHandler: [app.authenticate, app.requireAdmin("content.publish")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const reason = normalizeAdminReason(request.headers["x-admin-reason"]);
+      if (!reason) throw badRequest("دلیل تغییر الزامی است.");
+      const { id } = parseInput(BlueprintParams, request.params);
+
+      const repaired = await db.transaction!<BlueprintRow>(async (tx) => {
+        // پرچم محافظ فقط تا پایان این تراکنش زنده است.
+        await tx.query(`SELECT set_config('dana.konkur_backfill', 'on', true)`);
+
+        const existing = await tx.query<BlueprintRow>(
+          `SELECT * FROM konkur_blueprints WHERE id = $1 FOR UPDATE`,
+          [id],
+        );
+        const row = existing.rows[0];
+        if (!row) throw notFound("blueprint پیدا نشد.");
+        if (row.status !== "published") {
+          throw conflict("ترمیم Snapshot فقط برای نسخهٔ منتشرشده مجاز است.");
+        }
+        if (row.question_snapshot !== null && row.question_snapshot !== undefined) {
+          throw conflict("این نسخه Snapshot دارد و تغییرناپذیر است.");
+        }
+
+        // اقلام و سؤال‌ها پس از قفل خوانده می‌شوند تا تصویر ترمیم‌شده با همان
+        // ترکیب لحظهٔ ترمیم ساخته شود.
+        const items = await loadItemsForSnapshot(tx, row.id);
+        if (items.length === 0) {
+          throw problem({
+            status: 422,
+            title: "ترکیب آزمون خالی است",
+            code: "QUESTION_SOURCE_UNRESOLVED",
+            detail: "این نسخه هیچ قلم آزمونی ندارد؛ ابتدا ترکیب را کامل کنید.",
+          });
+        }
+        const available = await buildSnapshot(tx, row.id, row.sections, row.total_questions, items);
+        if (available.length < row.total_questions) {
+          throw problem({
+            status: 409,
+            title: "سؤال کافی نیست",
+            code: "INSUFFICIENT_QUESTIONS",
+            detail: `سؤال کافی در بانک نیست: ${available.length} از ${row.total_questions}. ترمیم متوقف شد.`,
+          });
+        }
+        const document = buildSnapshotDocument(row, items, available);
+
+        const updated = await tx.query<BlueprintRow>(
+          `UPDATE konkur_blueprints
+           SET question_snapshot = $2::jsonb, updated_at = now()
+           WHERE id = $1 AND question_snapshot IS NULL
+           RETURNING *`,
+          [id, JSON.stringify(document)],
+        );
+        const result = updated.rows[0];
+        if (!result) {
+          // ردیف در همین فاصله توسط تراکنش دیگری ترمیم شده است.
+          throw conflict("این نسخه Snapshot دارد و تغییرناپذیر است.");
+        }
+
+        await writeAudit(tx, {
+          actorId: actor.id,
+          action: "konkur.blueprint.backfill_snapshot",
+          entity: "konkur_blueprints",
+          entityId: id,
+          diff: { reason, version: row.version, questions: available.length, items: items.length },
+          ip: request.ip,
+        });
+        return result;
+      });
+
+      return reply.send({ blueprint: toBlueprint(repaired) });
+    },
+  );
+
   // آمار تجمیعی ادمین: شمارش و نمره میانگین، بدون متن پاسخ دانش‌آموز.
   app.get(
     "/v1/admin/konkur/stats",
