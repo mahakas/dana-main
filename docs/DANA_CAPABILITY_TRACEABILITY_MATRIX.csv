@@ -1,0 +1,31 @@
+capability_id,capability_name,work_package,status,api_routes,db_tables,web_routes,admin_surface,tests,evidence_file,notes
+CAP-AUTH,احراز هویت و نشست,DANA-BASE-01,TESTED,"/v1/auth/otp/request,/v1/auth/otp/verify,/v1/auth/refresh,/v1/auth/logout","users,sessions,otp_codes",/login,settings/team,"settings.test.ts,rbac-phase1.test.ts",,OTP ثابت فقط در محیط توسعه
+CAP-SETTINGS,تنظیمات زمان اجرا,DANA-BASE-01,TESTED,/v1/admin/settings,app_settings,,?tab=settings,settings.test.ts,,فهرست کلیدها صریح و تست‌شده
+CAP-AUDIT,گزارش ممیزی,DANA-BASE-01,TESTED,/v1/admin/audit,audit_logs,,?tab=audit,"admin-audit.test.ts",,هر اقدام حساس با دلیل ادمین
+CAP-RBAC,RBAC غیرفعال (خاموش),DANA-SEC-27,BLOCKED_BY_OWNER_APPROVAL,/v1/admin/roles,"admin_members,permissions",,,rbac-phase1.test.ts;rbac-phase3.test.ts,,enforcement تا تأیید کتبی مالک خاموش می‌ماند
+CAP-SCHOOL,مدرسه: کتاب و درس,DANA-SCHOOL-05,TESTED,"/v1/school/books,/v1/school/books/:id","school_books,school_book_chapters,school_book_lessons,school_book_chunks,school_book_versions",/a/school;/a/school/books/[id],?tab=school,"school.test.ts",docs/evidence/2026-12-27-school/,۲۱/۲۱ مهاجرت روی PostgreSQL 16
+CAP-SCHOOL-CHAT,چت کتاب درسی,DANA-SCHOOL-05,TESTED,"/v1/school/threads,/v1/school/threads/:id/messages","school_threads,school_messages",/a/school/chat/[threadId],,school.test.ts,docs/evidence/2026-12-27-school/,
+CAP-SCHOOL-QUIZ,آزمون کتاب درسی,DANA-SCHOOL-05,TESTED,/v1/school/threads/:id/quiz,"school_quizzes,school_quiz_items",/a/school,?tab=school,school.test.ts,docs/evidence/2026-12-27-school/,
+CAP-SCHOOL-PLAN,برنامهٔ مطالعهٔ مدرسه,DANA-PLAN-14,TESTED,/v1/school/plans,"school_plan_runs,school_plan_items,school_mastery",/a/school,,school.test.ts,,سیاست school-planner-v1 نسخه‌دار
+CAP-NOTEBOOK,دفترچهٔ شخصی خصوصی,DANA-NOTE-19,TESTED,"/v1/notebook/notes,/v1/notebook/folders,/v1/notebook/tags,/v1/notebook/export,/v1/notebook/attachments/:id","notebook_notes,notebook_folders,notebook_note_links,notebook_attachments,notebook_note_revisions",/a/notebook,?tab=notebook,notebook.test.ts (15),docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-27-notebook/,ادمین فقط آمار تجمیعی می‌بیند
+CAP-NOTEBOOK-ADMIN,آمار ادمین دفترچه,DANA-NOTE-19;DANA-ADMIN-25,TESTED,/v1/admin/notebook/stats,notebook_notes,?tab=notebook,NotebookPanel.tsx,notebook.test.ts,docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-27-notebook/,هیچ ستون متنی در کوئری آمار نیست
+CAP-CHAT,چت AI با منبع,DANA-CHAT-10,TESTED,"/v1/chat/threads,/v1/chat/threads/:id/messages","chat_threads,chat_messages",/a/chat,,chat tests,,"alias dana-agnes-flash"
+CAP-QUIZ,کوییز,DANA-ASSESS-15,TESTED,/v1/quizzes,quizzes,/a/quiz,,settings.test.ts,,
+CAP-FLASHCARD,فلش‌کارت FSRS,DANA-FSRS-16,TESTED,/v1/flashcards,flashcards,/a/flashcards,,flashcards tests,,
+CAP-EXAM-ARCHIVE,آرشیو آزمون,DANA-EXAM-17,TESTED,/v1/exam/archive,"official_exams,official_exam_versions,official_exam_questions,official_exam_attempts",/a/exam-archive,?tab=content,exam-archive tests,,
+CAP-MOCK-EXAM,آزمون شبیه‌سازی,DANA-EXAM-17,TESTED,/v1/mock-exams,"mock_exams,mock_attempts",/a/mock-exam,,mock exam tests,,
+CAP-ORAL-EXAM,آزمون شفاهی,DANA-ASSESS-15,TESTED,/v1/oral-exams,oral_exams,/a/oral-exam,,oral exam tests,,
+CAP-MATERIALS,مواد درسی و پیوست,DANA-INGEST-07,TESTED,/v1/materials,materials,/a/materials,?tab=content,materials tests,,
+CAP-PODCAST,پادکست درسی,DANA-INGEST-07,TESTED,/v1/podcasts,podcasts,/a/podcasts,,podcast tests,,
+CAP-FAMILY,خانواده و دیده‌بان والد,DANA-FAMILY-23,TESTED,/v1/family,"family_link_codes,parent_*",/a/parent,?tab=family,family tests,,
+CAP-TEACHER,کلاس و تکلیف معلم,DANA-HW-24,TESTED,/v1/teacher,"teacher_classes,teacher_lessons",/a/teacher,,teacher tests,,
+CAP-WHITEBOARD,تخته سفید,DANA-HW-24,TESTED,/v1/whiteboards,whiteboards,/a/whiteboard,,whiteboard tests,,
+CAP-BILLING,صورتحساب و اشتراک,DANA-OPS-26,BLOCKED_BY_OWNER_APPROVAL,/v1/billing,"plans,orders,payments,refunds",/a/billing,?tab=payments,billing tests,,فعال‌سازی واقعی پرداخت نیازمند تأیید مالک
+CAP-OPS-HEALTH,سلامت سرویس,DANA-OPS-26,TESTED,/v1/health,,,,"health check",,"{""status"":""ok"",""db"":""ok""}"
+CAP-OPS-OUTBOX,Outbox با تلاش مجدد,DANA-OPS-26,TESTED,,outbox_events,,,outbox tests,,0025_outbox_durable_retry.sql
+CAP-KONKUR,کنکور: رشته و دانشگاه,DANA-KONKUR-18,IN_PROGRESS,,,,,,,بدون جدول یا مسیر تا این لحظه
+CAP-COUNSEL,مشاورهٔ انتخاب رشته,DANA-COUNSEL-20,NOT_STARTED,,,,,,,
+CAP-VIDEO-LIB,کتابخانهٔ ویدئو,DANA-VIDEO-LIB-21,NOT_STARTED,,,,,,,
+CAP-VIDEO-AI,تولید ویدئوی آموزشی,DANA-VIDEO-AI-22,NOT_STARTED,,,,,,,
+CAP-RELEASE,انتشار production,DANA-RELEASE-29,BLOCKED_BY_OWNER_APPROVAL,,,,,,,
+CAP-KONKUR,شبیه‌ساز کنکور,DANA-KONKUR-18,VERIFICATION_PENDING,"/v1/admin/konkur/blueprints,/v1/konkur/attempts","konkur_blueprints,konkur_blueprint_items,konkur_attempts",/a/konkur,?tab=konkur,konkur.test.ts (34);konkur.pg.test.ts (16),docs/DANA_TEST_EVIDENCE_REGISTER.md,اتمیک‌بودن، Snapshot و Immutability روی PostgreSQL 16.16 تأیید شد؛ E2E زنده هنوز نه

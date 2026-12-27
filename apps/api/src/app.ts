@@ -33,7 +33,13 @@ import { createMailer, type Mailer } from "./lib/mailer.js";
 import { createSmsSender, type SmsSender } from "./lib/sms.js";
 import { createTranscriber, type Transcriber } from "./lib/stt.js";
 import { createTtsProvider, type TtsProvider } from "./lib/tts.js";
-import { ProblemError, problem, sendProblem, tooManyRequests } from "./lib/problem.js";
+import {
+  ProblemError,
+  isPublishedBlueprintImmutableViolation,
+  problem,
+  sendProblem,
+  tooManyRequests,
+} from "./lib/problem.js";
 import { createAiRateLimiter, type AiRateLimiter } from "./lib/rate-limit.js";
 import { zodProblem } from "./lib/validate.js";
 import { registerAdminRoutes } from "./modules/admin.js";
@@ -51,6 +57,8 @@ import { registerIapRoutes } from "./modules/iap.js";
 import { registerMaterialRoutes } from "./modules/materials.js";
 import { registerMeRoutes } from "./modules/me.js";
 import { registerMockExamRoutes } from "./modules/mockExams.js";
+import { registerKonkurRoutes } from "./modules/konkur.js";
+import { registerNotebookRoutes } from "./modules/notebook.js";
 import { registerNotificationRoutes } from "./modules/notifications.js";
 import { registerOpsRoutes } from "./modules/ops.js";
 import { registerOralExamRoutes } from "./modules/oralExams.js";
@@ -58,6 +66,8 @@ import { registerMetaRoutes } from "./modules/meta.js";
 import { registerPaymentRoutes } from "./modules/payments.js";
 import { registerPodcastRoutes } from "./modules/podcasts.js";
 import { registerQuizRoutes } from "./modules/quizzes.js";
+import { registerSchoolRoutes } from "./modules/school.js";
+import { registerSchoolAdminRoutes } from "./modules/schoolAdmin.js";
 import { registerTeacherRoutes } from "./modules/teacher.js";
 import { registerSupportRoutes } from "./modules/support.js";
 import { registerWhiteboardRoutes } from "./modules/whiteboards.js";
@@ -289,6 +299,21 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     if (error instanceof ProblemError) {
       return sendProblem(reply, error, request.url);
     }
+    // محافظ دیتابیس (Trigger 0032/0033) خطای DA001/DA002/DA003 می‌دهد؛ هر سه
+    // همان قانون «نسخهٔ منتشرشده تغییرناپذیر است» هستند و به یک کد پایدار تبدیل
+    // می‌شوند تا هیچ پیام خام دیتابیس به کلاینت نشت نکند.
+    if (isPublishedBlueprintImmutableViolation(error)) {
+      return sendProblem(
+        reply,
+        problem({
+          status: 409,
+          title: "نسخهٔ منتشرشده تغییر نمی‌کند",
+          code: "BLUEPRINT_PUBLISHED_IMMUTABLE",
+          detail: "ترکیب آزمون منتشرشده تغییرناپذیر است؛ برای تغییر، نسخهٔ تازه بسازید.",
+        }),
+        request.url,
+      );
+    }
     if (error instanceof ZodError) {
       return sendProblem(reply, zodProblem(error), request.url);
     }
@@ -375,8 +400,11 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   await registerMaterialRoutes(app, deps);
   await registerChatRoutes(app, deps);
   await registerQuizRoutes(app, deps);
+  await registerSchoolRoutes(app, deps);
   await registerExamPrepRoutes(app, deps);
   await registerFlashcardRoutes(app, deps);
+  await registerNotebookRoutes(app, deps);
+  await registerKonkurRoutes(app, deps);
   await registerMockExamRoutes(app, deps);
   await registerOralExamRoutes(app, deps);
   await registerPodcastRoutes(app, deps);
@@ -393,6 +421,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   await registerAdminRoutes(app, deps);
   await registerAdminAiRoutes(app, deps);
   await registerAdminContentRoutes(app, deps);
+  await registerSchoolAdminRoutes(app, deps);
 
   return app;
 }

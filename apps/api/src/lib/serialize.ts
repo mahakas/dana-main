@@ -21,6 +21,14 @@ export interface UserRow {
   parent_consent_at?: string | Date | null;
   /** آواتار انتخابی: 'female' | 'male'؛ خالی یعنی حرف اول نام. */
   avatar?: string | null;
+  province?: string | null;
+  city?: string | null;
+  school_name?: string | null;
+  education_period?: string | null;
+  study_branch?: string | null;
+  study_field?: string | null;
+  teaching_style?: string | null;
+  academic_profile_completed_at?: string | Date | null;
   created_at: string | Date;
   plan?: string | null;
 }
@@ -111,12 +119,28 @@ export function toUser(
   birthYear?: number | null;
   birthDate?: string | null;
   parentEmail?: string | null;
+  province?: string | null;
+  city?: string | null;
+  schoolName?: string | null;
+  educationPeriod?: string | null;
+  studyBranch?: string | null;
+  studyField?: string | null;
+  teachingStyle?: string | null;
+  academicProfileCompletedAt?: string | null;
 } {
   const dto: UserDto & {
     email?: string | null;
     birthYear?: number | null;
     birthDate?: string | null;
     parentEmail?: string | null;
+    province?: string | null;
+    city?: string | null;
+    schoolName?: string | null;
+    educationPeriod?: string | null;
+    studyBranch?: string | null;
+    studyField?: string | null;
+    teachingStyle?: string | null;
+    academicProfileCompletedAt?: string | null;
   } = {
     id: row.id,
     name: row.name && row.name.length > 0 ? row.name : null,
@@ -136,6 +160,14 @@ export function toUser(
     dto.birthYear = row.birth_year ?? null;
     dto.birthDate = formatDateKey(row.birth_date_text ?? row.birth_date);
     dto.parentEmail = row.parent_email ?? null;
+    dto.province = row.province ?? null;
+    dto.city = row.city ?? null;
+    dto.schoolName = row.school_name ?? null;
+    dto.educationPeriod = row.education_period ?? null;
+    dto.studyBranch = row.study_branch ?? null;
+    dto.studyField = row.study_field ?? null;
+    dto.teachingStyle = row.teaching_style ?? "simple";
+    dto.academicProfileCompletedAt = toIso(row.academic_profile_completed_at);
   }
   return dto;
 }

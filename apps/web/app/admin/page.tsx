@@ -19,6 +19,9 @@ import { AdminBroadcastPanel, AdminOverviewPanel } from "@/features/admin/panels
 import { AuditPanel } from "@/features/admin/panels/AuditPanel";
 import { SupportRequestsPanel } from "@/features/admin/panels/SupportPanels";
 import { AiGatewayPanel } from "@/features/admin/panels/AiGatewayPanels";
+import { SchoolPanel } from "@/features/admin/panels/SchoolPanel";
+import { KonkurPanel } from "@/features/admin/panels/KonkurPanel";
+import { NotebookPanel } from "@/features/admin/panels/NotebookPanel";
 import { UsersPanels } from "@/features/admin/UsersPanels";
 import type { AdminTab } from "@/features/admin/panels/shared";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -123,6 +126,9 @@ function AdminConsole() {
     { value: "users", label: m.admin.tabs.users, icon: "users" },
     { value: "roleRequests", label: m.admin.tabs.roleRequests, icon: "shield" },
     { value: "support", label: m.admin.tabs.support, icon: "podcast" },
+    { value: "school", label: m.admin.tabs.school, icon: "school" },
+    { value: "notebook", label: m.admin.tabs.notebook, icon: "bookmark" },
+    { value: "konkur", label: m.admin.tabs.konkur, icon: "quiz" },
     { value: "ai", label: m.admin.tabs.ai, icon: "spark" },
     { value: "family", label: m.admin.tabs.family, icon: "home" },
     { value: "team", label: m.admin.tabs.team, icon: "user" },
@@ -145,6 +151,7 @@ function AdminConsole() {
     roleRequests: "users.role",
     support: "support.read",
     ai: "ai.read",
+    school: "school.read",
     family: "users.read",
     team: "admins.read",
     payments: "payments.read",
@@ -408,6 +415,9 @@ function AdminConsole() {
                   <BillingPanels tab={tab} currentUserId={member?.userId ?? null} />
                   <UsersPanels tab={tab} />
                   {tab === "support" ? <SupportRequestsPanel /> : null}
+                  {tab === "school" ? <SchoolPanel /> : null}
+                  {tab === "notebook" ? <NotebookPanel /> : null}
+                  {tab === "konkur" ? <KonkurPanel /> : null}
                   {tab === "ai" ? <AiGatewayPanel /> : null}
                   <SystemPanels
                     tab={tab}

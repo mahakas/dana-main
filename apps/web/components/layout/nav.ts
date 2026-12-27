@@ -21,6 +21,7 @@ export function buildNavGroups(m: Messages): NavGroup[] {
       label: m.nav.groupMain,
       items: [
         { href: "/a", label: m.nav.dashboard, icon: "home" },
+        { href: "/a/school", label: m.nav.school, icon: "school" },
         { href: "/a/chat", label: m.nav.chat, icon: "chat" },
       ],
     },
@@ -29,6 +30,7 @@ export function buildNavGroups(m: Messages): NavGroup[] {
       label: m.nav.groupLearning,
       items: [
         { href: "/a/materials", label: m.nav.materials, icon: "book" },
+        { href: "/a/notebook", label: m.nav.notebook, icon: "bookmark" },
         { href: "/a/flashcards", label: m.nav.flashcards, icon: "layers" },
         { href: "/a/podcasts", label: m.nav.podcasts, icon: "podcast" },
         { href: "/a/whiteboard", label: m.nav.whiteboard, icon: "board" },
@@ -41,6 +43,7 @@ export function buildNavGroups(m: Messages): NavGroup[] {
         { href: "/a/quiz", label: m.nav.quiz, icon: "quiz" },
         { href: "/a/exam-prep", label: m.nav.examPrep, icon: "calendar" },
         { href: "/a/mock-exam", label: m.nav.mockExam, icon: "clock" },
+        { href: "/a/konkur", label: m.nav.konkur, icon: "target" },
         { href: "/a/exam-archive", label: m.nav.examArchive, icon: "award" },
         { href: "/a/oral-exam", label: m.oralExam.title, icon: "mic" },
       ],

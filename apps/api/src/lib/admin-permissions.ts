@@ -35,6 +35,10 @@ export const ADMIN_PERMISSIONS = [
   "ops.read",
   "support.read",
   "support.write",
+  "school.read",
+  "school.write",
+  "school.publish",
+  "school.archive",
 ] as const;
 
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
@@ -58,7 +62,17 @@ export const ROLE_PERMISSIONS: Record<AdminRole, readonly AdminPermission[]> = {
     "coupons.write",
     "audit.read",
   ],
-  content: ["content.read", "content.write", "content.publish", "content.archive", "audit.read"],
+  content: [
+    "content.read",
+    "content.write",
+    "content.publish",
+    "content.archive",
+    "audit.read",
+    "school.read",
+    "school.write",
+    "school.publish",
+    "school.archive",
+  ],
   moderator: ["users.read", "users.act", "audit.read"],
   analyst: [
     "users.read",
@@ -68,6 +82,7 @@ export const ROLE_PERMISSIONS: Record<AdminRole, readonly AdminPermission[]> = {
     "audit.read",
     "content.read",
     "ops.read",
+    "school.read",
   ],
 };
 
@@ -86,7 +101,8 @@ export type PermissionDomain =
   | "team"
   | "audit"
   | "ops"
-  | "support";
+  | "support"
+  | "school";
 
 export type PermissionRiskLevel = "low" | "medium" | "high" | "critical";
 
@@ -133,6 +149,10 @@ export const ADMIN_PERMISSION_CATALOG: readonly PermissionCatalogEntry[] = [
   { key: "ops.read", domain: "ops", riskLevel: "low", titleFa: "مشاهده سلامت سیستم", isOwnerOnly: false },
   { key: "support.read", domain: "support", riskLevel: "low", titleFa: "مشاهده درخواست‌های پشتیبانی", isOwnerOnly: false },
   { key: "support.write", domain: "support", riskLevel: "medium", titleFa: "پاسخ و تغییر وضعیت پشتیبانی", isOwnerOnly: false },
+  { key: "school.read", domain: "school", riskLevel: "low", titleFa: "مشاهده کتابخانه مدرسه", isOwnerOnly: false },
+  { key: "school.write", domain: "school", riskLevel: "medium", titleFa: "مدیریت کتابخانه مدرسه", isOwnerOnly: false },
+  { key: "school.publish", domain: "school", riskLevel: "high", titleFa: "انتشار منابع مدرسه", isOwnerOnly: false },
+  { key: "school.archive", domain: "school", riskLevel: "high", titleFa: "بایگانی منابع مدرسه", isOwnerOnly: false },
 ];
 
 export interface PermissionOverride {

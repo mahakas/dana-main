@@ -110,7 +110,9 @@ jobs:
       - name: اجرای تست‌های هم‌زمانی و تراکنش P1 روی PostgreSQL 16 واقعی
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SHOW server_version; SHOW server_version_num;"
-          pnpm --filter @dana/api exec vitest run \
+          # این سه فایل روی یک دیتابیس مشترک کار می‌کنند و beforeEachها Ownerهای seed را
+          # موقتاً غیرفعال/بازگردانی می‌کنند؛ اجرای سریال فایل‌ها از تداخل بین‌فایلی جلوگیری می‌کند.
+          pnpm --filter @dana/api exec vitest run --no-file-parallelism \
             src/test/p1-integration.pg.test.ts \
             src/test/owner-race.pg.test.ts \
             src/test/outbox-storage-cleanup.pg.test.ts

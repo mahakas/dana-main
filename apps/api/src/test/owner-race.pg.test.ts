@@ -331,7 +331,9 @@ describePg("WP-B09-OWNER-RACE-03 — هم‌زمانی واقعی PostgreSQL 16 
       expect(suspend.statusCode).toBe(409);
       expect(adminDel.statusCode).toBe(409);
       expect(selfRevoke.statusCode).toBe(409);
-      expect(adminRevoke.statusCode).toBe(409);
+      // نقش admin مجوز admins.write ندارد و پیش از رسیدن به guard مالکیت با ۴۰۳ رد می‌شود؛
+      // این لایه نیز تضمین می‌کند تنها owner فعال قابل حذف/لغو نباشد.
+      expect(adminRevoke.statusCode).toBe(403);
 
       const finalState = await inspectUser(soloOwner);
       expect(finalState?.deleted_at).toBeNull();

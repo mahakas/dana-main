@@ -68,6 +68,35 @@ export function problem(input: ProblemInput): ProblemError {
   return new ProblemError(input);
 }
 
+/**
+ * خطای محافظ دیتابیس برای تغییر اقلام Blueprint منتشرشده.
+ * Trigger با SQLSTATE اختصاصی DA001 آن را می‌دهد تا هیچ مسیر نوشتنی (API یا SQL
+ * مستقیم) نتواند قانون تغییرناپذیری را دور بزند و پیام خام دیتابیس به کلاینت نشت نکند.
+ */
+export function isPublishedBlueprintImmutableViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    ((error as { code?: unknown }).code === "DA001" ||
+      (error as { code?: unknown }).code === "DA002" ||
+      (error as { code?: unknown }).code === "DA003")
+  );
+}
+
+/** اگر خطا مربوط به تغییرناپذیری باشد، آن را به ProblemError پایدار تبدیل می‌کند. */
+export function translatePublishedBlueprintViolation(error: unknown): never {
+  if (isPublishedBlueprintImmutableViolation(error)) {
+    throw problem({
+      status: 409,
+      title: "نسخهٔ منتشرشده تغییر نمی‌کند",
+      code: "BLUEPRINT_PUBLISHED_IMMUTABLE",
+      detail: "ترکیب آزمون منتشرشده تغییرناپذیر است؛ برای تغییر، نسخهٔ تازه بسازید.",
+    });
+  }
+  throw error;
+}
+
 export function unauthorized(detail = "توکن معتبر نیست یا نشست منقضی شده است."): ProblemError {
   return problem({ status: 401, title: "احراز هویت نامعتبر", detail });
 }

@@ -6,7 +6,7 @@ dist
 **/dist
 .git
 .env
-.env.local
+.env.*
 .data
 .backups
 coverage

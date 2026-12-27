@@ -1,0 +1,804 @@
+import { chunkText, sanitizeModelOutput } from "@dana/ai";
+import { randomUUID } from "node:crypto";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import type { RouteDeps } from "../app.js";
+import { writeAudit } from "../lib/audit.js";
+import { currentUser } from "../lib/auth.js";
+import { embedTextsForStorage } from "../lib/embeddings.js";
+import { isUniqueViolation } from "../db.js";
+import { badRequest, conflict, notFound } from "../lib/problem.js";
+import { SCHOOL_GRADES, STUDY_BRANCHES } from "../lib/schoolValidation.js";
+import { readChunkTokenSettings } from "../lib/materialProcessing.js";
+import { parseInput } from "../lib/validate.js";
+
+const Uuid = z.string().uuid("شناسه معتبر نیست");
+const IdParams = z.object({ id: Uuid });
+const BookIdParams = z.object({ id: Uuid });
+const BookLessonParams = z.object({ id: Uuid, lessonId: Uuid });
+
+const ListQuery = z.object({
+  q: z.string().trim().max(120).optional(),
+  status: z.enum(["all", "draft", "published", "archived"]).default("all"),
+  kind: z.enum(["all", "official", "supplementary", "handout", "other"]).default("all"),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+const BookFields = z.object({
+  slug: z
+    .string()
+    .trim()
+    .min(3)
+    .max(80)
+    .regex(/^[a-z0-9][a-z0-9-]*$/, "اسلاگ فقط حروف کوچک لاتین، رقم و خط تیره")
+    .optional(),
+  title: z.string().trim().min(2, "عنوان کتاب لازم است").max(200),
+  author: z.string().trim().max(160).nullable().optional(),
+  publisher: z.string().trim().max(160).nullable().optional(),
+  subject: z.string().trim().max(80).default(""),
+  kind: z.enum(["official", "supplementary", "handout", "other"]).default("supplementary"),
+  educationPeriod: z.enum(["primary", "lower_secondary", "upper_secondary"]).default("upper_secondary"),
+  gradeLevel: z.enum(SCHOOL_GRADES).default("10"),
+  studyBranch: z.enum(STUDY_BRANCHES).nullable().optional(),
+  studyField: z.string().trim().max(80).nullable().optional(),
+  edition: z.string().trim().min(1).max(40).default("1"),
+  sourceLabel: z.string().trim().max(160).default(""),
+  sourceUrl: z.string().trim().url("نشانی منبع معتبر نیست").max(500).nullable().optional(),
+  licenseNote: z.string().trim().max(500).default(""),
+  description: z.string().trim().max(4000).default(""),
+}).strict();
+
+const BookCreateSchema = BookFields;
+
+const BookPatchSchema = BookFields.partial()
+  .strict()
+  .refine((body) => Object.keys(body).length > 0, { message: "حداقل یک فیلد برای ویرایش لازم است" });
+
+const ReasonSchema = z.object({ reason: z.string().trim().min(5, "دلیل حداقل ۵ نویسه است").max(1000) }).strict();
+
+const ChapterCreateSchema = z
+  .object({
+    title: z.string().trim().min(2).max(200),
+    orderIndex: z.number().int().min(0).max(10000).optional(),
+  })
+  .strict();
+
+const ChapterPatchSchema = z
+  .object({
+    title: z.string().trim().min(2).max(200).optional(),
+    orderIndex: z.number().int().min(0).max(10000).optional(),
+  })
+  .strict()
+  .refine((body) => Object.keys(body).length > 0, { message: "حداقل یک فیلد برای ویرایش لازم است" });
+
+const LessonCreateSchema = z
+  .object({
+    chapterId: Uuid.optional(),
+    title: z.string().trim().min(2).max(240),
+    orderIndex: z.number().int().min(0).max(10000).optional(),
+    content: z.string().trim().min(1, "متن درس لازم است").max(250000),
+    page: z.number().int().min(1).max(5000).optional(),
+  })
+  .strict();
+
+const LessonPatchSchema = z
+  .object({
+    title: z.string().trim().min(2).max(240).optional(),
+    orderIndex: z.number().int().min(0).max(10000).optional(),
+    content: z.string().trim().min(1).max(250000).optional(),
+    page: z.number().int().min(1).max(5000).optional(),
+  })
+  .strict()
+  .refine((body) => Object.keys(body).length > 0, { message: "حداقل یک فیلد برای ویرایش لازم است" });
+
+interface AdminBookRow extends Record<string, unknown> {
+  id: string;
+  slug: string;
+  title: string;
+  author: string | null;
+  publisher: string | null;
+  subject: string;
+  kind: string;
+  education_period: string;
+  grade_level: string;
+  study_branch: string | null;
+  study_field: string | null;
+  edition: string;
+  version: number;
+  source_label: string;
+  source_url: string | null;
+  license_note: string;
+  description: string;
+  status: string;
+  created_by: string | null;
+  created_at: string | Date;
+  updated_at: string | Date;
+  published_at: string | Date | null;
+  archived_at: string | Date | null;
+  chapter_count?: number;
+  lesson_count?: number;
+  chunk_count?: number;
+}
+
+function toIso(value: unknown): string | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function toAdminBook(row: AdminBookRow) {
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    author: row.author,
+    publisher: row.publisher,
+    subject: row.subject,
+    kind: row.kind,
+    educationPeriod: row.education_period,
+    gradeLevel: row.grade_level,
+    studyBranch: row.study_branch,
+    studyField: row.study_field,
+    edition: row.edition,
+    version: row.version,
+    sourceLabel: row.source_label,
+    sourceUrl: row.source_url,
+    licenseNote: row.license_note,
+    description: row.description,
+    status: row.status,
+    createdBy: row.created_by,
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
+    publishedAt: toIso(row.published_at),
+    archivedAt: toIso(row.archived_at),
+    chapterCount: row.chapter_count ?? 0,
+    lessonCount: row.lesson_count ?? 0,
+    chunkCount: row.chunk_count ?? 0,
+  };
+}
+
+async function snapshotBookVersion(
+  db: RouteDeps["db"],
+  bookId: string,
+  actorId: string,
+  reason: string,
+): Promise<number> {
+  const bookResult = await db.query<AdminBookRow>(`SELECT * FROM school_books WHERE id = $1`, [bookId]);
+  const book = bookResult.rows[0];
+  if (!book) throw notFound("کتاب پیدا نشد.");
+  const nextVersion = book.version + 1;
+  await db.query(`UPDATE school_books SET version = $2, updated_at = now() WHERE id = $1`, [bookId, nextVersion]);
+  const chapters = await db.query(
+    `SELECT id, title, order_index FROM school_book_chapters WHERE book_id = $1 ORDER BY order_index, created_at`,
+    [bookId],
+  );
+  const lessons = await db.query(
+    `SELECT id, chapter_id, title, order_index, content FROM school_book_lessons WHERE book_id = $1 ORDER BY chapter_id, order_index`,
+    [bookId],
+  );
+  await db.query(
+    `INSERT INTO school_book_versions (book_id, version, snapshot, reason, created_by)
+     VALUES ($1, $2, $3::jsonb, $4, $5)
+     ON CONFLICT (book_id, version) DO NOTHING`,
+    [
+      bookId,
+      nextVersion,
+      JSON.stringify({ book: { ...book, version: nextVersion }, chapters: chapters.rows, lessons: lessons.rows }),
+      reason.slice(0, 1000),
+      actorId,
+    ],
+  );
+  return nextVersion;
+}
+
+/**
+ * Rebuild lesson chunks in the School-scoped RAG store using the shared chunker
+ * and embedding infrastructure. Content edits are governed and versioned; learner
+ * mastery/evidence rows are unaffected.
+ */
+async function rebuildLessonChunks(
+  deps: RouteDeps,
+  actorId: string,
+  book: { id: string; edition: string },
+  chapterId: string,
+  lessonId: string,
+  content: string,
+  page: number | null,
+): Promise<number> {
+  const clean = sanitizeModelOutput(content);
+  const { maxTokens, overlapTokens } = await readChunkTokenSettings(deps.db);
+  const pieces = chunkText(clean, maxTokens, overlapTokens);
+  if (pieces.length === 0) throw badRequest("متن درس پس از پاک‌سازی خالی است.");
+  const embeddings = await embedTextsForStorage(deps.db, actorId, deps.providers, pieces);
+  await deps.db.query(`DELETE FROM school_book_chunks WHERE lesson_id = $1`, [lessonId]);
+  for (const [index, piece] of pieces.entries()) {
+    await deps.db.query(
+      `INSERT INTO school_book_chunks
+         (book_id, edition, chapter_id, lesson_id, page, idx, content, embedding)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::vector)`,
+      [book.id, book.edition, chapterId, lessonId, page, index, piece, embeddings[index] ?? null],
+    );
+  }
+  return pieces.length;
+}
+
+export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: RouteDeps): Promise<void> {
+  const { db } = deps;
+
+  app.get(
+    "/v1/admin/school/overview",
+    { preHandler: [app.authenticate, app.requireAdmin("school.read")] },
+    async (_request, reply) => {
+      const counts = await db.query<{
+        books_total: number;
+        draft: number;
+        published: number;
+        archived: number;
+        chapters: number;
+        lessons: number;
+        chunks: number;
+        embedded_chunks: number;
+        selected_learners: number;
+      }>(
+        `SELECT count(*)::int AS books_total,
+                count(*) FILTER (WHERE status = 'draft')::int AS draft,
+                count(*) FILTER (WHERE status = 'published')::int AS published,
+                count(*) FILTER (WHERE status = 'archived')::int AS archived,
+                (SELECT count(*)::int FROM school_book_chapters) AS chapters,
+                (SELECT count(*)::int FROM school_book_lessons) AS lessons,
+                (SELECT count(*)::int FROM school_book_chunks) AS chunks,
+                (SELECT count(*)::int FROM school_book_chunks WHERE embedding IS NOT NULL)::int AS embedded_chunks,
+                (SELECT count(DISTINCT user_id)::int FROM learner_school_books WHERE removed_at IS NULL)::int AS selected_learners
+           FROM school_books`,
+      );
+      const audit = await db.query(
+        `SELECT a.id, a.actor_id, a.action, a.entity_id, a.diff, a.created_at, u.name AS actor_name
+           FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id
+          WHERE a.action LIKE 'school.%'
+          ORDER BY a.created_at DESC LIMIT 30`,
+      );
+      return reply.send({ counts: counts.rows[0], recentAudit: audit.rows });
+    },
+  );
+
+  app.get(
+    "/v1/admin/school/books",
+    { preHandler: [app.authenticate, app.requireAdmin("school.read")] },
+    async (request, reply) => {
+      const query = parseInput(ListQuery, request.query ?? {});
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (query.status !== "all") {
+        params.push(query.status);
+        where.push(`b.status = $${params.length}`);
+      }
+      if (query.kind !== "all") {
+        params.push(query.kind);
+        where.push(`b.kind = $${params.length}`);
+      }
+      if (query.q) {
+        params.push(`%${query.q}%`);
+        const like = `$${params.length}`;
+        where.push(
+          `(b.title ILIKE ${like} OR b.author ILIKE ${like} OR b.subject ILIKE ${like}
+            OR b.slug ILIKE ${like} OR b.source_label ILIKE ${like})`,
+        );
+      }
+      const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+      const limitParam = params.length + 1;
+      const offsetParam = params.length + 2;
+      const result = await db.query<AdminBookRow>(
+        `SELECT b.*,
+                (SELECT count(*)::int FROM school_book_chapters c WHERE c.book_id = b.id) AS chapter_count,
+                (SELECT count(*)::int FROM school_book_lessons l WHERE l.book_id = b.id) AS lesson_count,
+                (SELECT count(*)::int FROM school_book_chunks k WHERE k.book_id = b.id) AS chunk_count,
+                count(*) OVER()::int AS filtered_total
+           FROM school_books b
+           ${whereSql}
+          ORDER BY (b.status = 'draft') DESC, b.updated_at DESC
+          LIMIT $${limitParam} OFFSET $${offsetParam}`,
+        [...params, query.limit, query.offset],
+      );
+      const statusCounts = await db.query<{ draft: number; published: number; archived: number }>(
+        `SELECT count(*) FILTER (WHERE status = 'draft')::int AS draft,
+                count(*) FILTER (WHERE status = 'published')::int AS published,
+                count(*) FILTER (WHERE status = 'archived')::int AS archived
+           FROM school_books`,
+      );
+      return reply.send({
+        items: result.rows.map(toAdminBook),
+        total: (result.rows[0] as { filtered_total?: number } | undefined)?.filtered_total ?? 0,
+        counts: statusCounts.rows[0] ?? { draft: 0, published: 0, archived: 0 },
+      });
+    },
+  );
+
+  app.get(
+    "/v1/admin/school/books/:id",
+    { preHandler: [app.authenticate, app.requireAdmin("school.read")] },
+    async (request, reply) => {
+      const { id } = parseInput(BookIdParams, request.params);
+      const bookResult = await db.query<AdminBookRow>(
+        `SELECT b.*,
+                (SELECT count(*)::int FROM school_book_chapters c WHERE c.book_id = b.id) AS chapter_count,
+                (SELECT count(*)::int FROM school_book_lessons l WHERE l.book_id = b.id) AS lesson_count,
+                (SELECT count(*)::int FROM school_book_chunks k WHERE k.book_id = b.id) AS chunk_count
+           FROM school_books b WHERE b.id = $1`,
+        [id],
+      );
+      const book = bookResult.rows[0];
+      if (!book) throw notFound("کتاب پیدا نشد.");
+      const chapters = await db.query<{
+        id: string; title: string; order_index: number; archived_at: string | Date | null;
+      }>(
+        `SELECT id, title, order_index, archived_at FROM school_book_chapters
+          WHERE book_id = $1 ORDER BY order_index, created_at`,
+        [id],
+      );
+      const lessons = await db.query<{
+        id: string; chapter_id: string; title: string; order_index: number;
+        content: string; archived_at: string | Date | null;
+        chunk_count: number; embedded_count: number;
+      }>(
+        `SELECT l.id, l.chapter_id, l.title, l.order_index, l.content, l.archived_at,
+                (SELECT count(*)::int FROM school_book_chunks k WHERE k.lesson_id = l.id) AS chunk_count,
+                (SELECT count(*)::int FROM school_book_chunks k WHERE k.lesson_id = l.id AND k.embedding IS NOT NULL) AS embedded_count
+           FROM school_book_lessons l WHERE l.book_id = $1 ORDER BY l.chapter_id, l.order_index, l.created_at`,
+        [id],
+      );
+      const versions = await db.query(
+        `SELECT v.version, v.reason, v.created_at, v.created_by, u.name AS created_by_name
+           FROM school_book_versions v LEFT JOIN users u ON u.id = v.created_by
+          WHERE v.book_id = $1 ORDER BY v.version DESC LIMIT 30`,
+        [id],
+      );
+      return reply.send({
+        book: toAdminBook(book),
+        chapters: chapters.rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          orderIndex: row.order_index,
+          archivedAt: toIso(row.archived_at),
+          lessons: lessons.rows
+            .filter((lesson) => lesson.chapter_id === row.id)
+            .map((lesson) => ({
+              id: lesson.id,
+              chapterId: lesson.chapter_id,
+              title: lesson.title,
+              orderIndex: lesson.order_index,
+              content: lesson.content,
+              archivedAt: toIso(lesson.archived_at),
+              chunkCount: lesson.chunk_count,
+              embeddedCount: lesson.embedded_count,
+            })),
+        })),
+        versions: versions.rows.map((row: Record<string, unknown>) => ({
+          version: row.version,
+          reason: row.reason,
+          createdAt: toIso(row.created_at),
+          createdBy: row.created_by,
+          createdByName: row.created_by_name,
+        })),
+      });
+    },
+  );
+
+  app.post(
+    "/v1/admin/school/books",
+    { preHandler: [app.authenticate, app.requireAdmin("school.write")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const body = parseInput(BookCreateSchema, request.body);
+      const slug = body.slug ?? `school-${randomUUID().slice(0, 8)}`;
+      try {
+        const result = await db.query<AdminBookRow>(
+          `INSERT INTO school_books
+             (slug, title, author, publisher, subject, kind, education_period, grade_level,
+              study_branch, study_field, edition, source_label, source_url, license_note,
+              description, status, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'draft',$16)
+           RETURNING *`,
+          [
+            slug, body.title, body.author ?? null, body.publisher ?? null, body.subject,
+            body.kind, body.educationPeriod, body.gradeLevel, body.studyBranch ?? null,
+            body.studyField ?? null, body.edition, body.sourceLabel, body.sourceUrl ?? null,
+            body.licenseNote, body.description, actor.id,
+          ],
+        );
+        const book = result.rows[0]!;
+        await writeAudit(db, {
+          actorId: actor.id,
+          action: "school.book.create",
+          entity: "school_book",
+          entityId: book.id,
+          diff: { slug: book.slug, title: book.title, adminReason: request.adminReason },
+          ip: request.ip,
+        });
+        return reply.code(201).send({ book: toAdminBook({ ...book, chapter_count: 0, lesson_count: 0, chunk_count: 0 }) });
+      } catch (error) {
+        if (isUniqueViolation(error)) throw conflict("این اسلاگ قبلاً ثبت شده است.");
+        throw error;
+      }
+    },
+  );
+
+  app.patch(
+    "/v1/admin/school/books/:id",
+    { preHandler: [app.authenticate, app.requireAdmin("school.write")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const { id } = parseInput(BookIdParams, request.params);
+      const body = parseInput(BookPatchSchema, request.body);
+      const existing = await db.query<AdminBookRow>(`SELECT * FROM school_books WHERE id = $1`, [id]);
+      const current = existing.rows[0];
+      if (!current) throw notFound("کتاب پیدا نشد.");
+      if (current.status === "archived") throw conflict("کتاب بایگانی‌شده را ابتدا بازیابی کنید.");
+      try {
+        const next = {
+          title: body.title ?? current.title,
+          author: body.author !== undefined ? body.author : current.author,
+          publisher: body.publisher !== undefined ? body.publisher : current.publisher,
+          subject: body.subject ?? current.subject,
+          kind: body.kind ?? current.kind,
+          education_period: body.educationPeriod ?? current.education_period,
+          grade_level: body.gradeLevel ?? current.grade_level,
+          study_branch: body.studyBranch !== undefined ? body.studyBranch : current.study_branch,
+          study_field: body.studyField !== undefined ? body.studyField : current.study_field,
+          edition: body.edition ?? current.edition,
+          source_label: body.sourceLabel ?? current.source_label,
+          source_url: body.sourceUrl !== undefined ? body.sourceUrl : current.source_url,
+          license_note: body.licenseNote ?? current.license_note,
+          description: body.description ?? current.description,
+          slug: body.slug ?? current.slug,
+        };
+        if (body.edition && body.edition !== current.edition && current.status === "published") {
+          throw conflict("برای تغییر ویرایش یک کتاب منتشرشده، ابتدا آن را بایگانی یا به پیش‌نویس منتقل کنید.");
+        }
+        const updated = await db
+          .query<AdminBookRow>(
+            `UPDATE school_books SET
+               slug=$2, title=$3, author=$4, publisher=$5, subject=$6, kind=$7,
+               education_period=$8, grade_level=$9, study_branch=$10, study_field=$11,
+               edition=$12, source_label=$13, source_url=$14, license_note=$15,
+               description=$16, updated_at=now()
+             WHERE id=$1 RETURNING *`,
+            [
+              id, next.slug, next.title, next.author, next.publisher, next.subject, next.kind,
+              next.education_period, next.grade_level, next.study_branch, next.study_field,
+              next.edition, next.source_label, next.source_url, next.license_note, next.description,
+            ],
+          )
+          .catch((error: unknown) => {
+            if (isUniqueViolation(error)) throw conflict("این اسلاگ قبلاً ثبت شده است.");
+            throw error;
+          });
+        const version = await snapshotBookVersion(db, id, actor.id, `book.patch: ${request.adminReason}`);
+        await writeAudit(db, {
+          actorId: actor.id,
+          action: "school.book.update",
+          entity: "school_book",
+          entityId: id,
+          diff: { before: current, after: updated.rows[0], version, adminReason: request.adminReason },
+          ip: request.ip,
+        });
+        return reply.send({ book: toAdminBook(updated.rows[0]!), version });
+      } catch (error) {
+        if (isUniqueViolation(error)) throw conflict("این اسلاگ قبلاً ثبت شده است.");
+        throw error;
+      }
+    },
+  );
+
+  app.post(
+    "/v1/admin/school/books/:id/publish",
+    { preHandler: [app.authenticate, app.requireAdmin("school.publish")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const { id } = parseInput(BookIdParams, request.params);
+      const body = parseInput(ReasonSchema, request.body ?? {});
+      const existing = await db.query<AdminBookRow>(
+        `SELECT b.*,
+                (SELECT count(*)::int FROM school_book_lessons l WHERE l.book_id = b.id AND l.archived_at IS NULL) AS lesson_count,
+                (SELECT count(*)::int FROM school_book_chunks k WHERE k.book_id = b.id AND k.edition = b.edition) AS chunk_count
+           FROM school_books b WHERE b.id = $1`,
+        [id],
+      );
+      const book = existing.rows[0];
+      if (!book) throw notFound("کتاب پیدا نشد.");
+      if (book.status === "archived") throw conflict("کتاب بایگانی‌شده بدون بازیابی منتشر نمی‌شود.");
+      if ((book.lesson_count ?? 0) < 1) throw conflict("کتاب بدون درس قابل انتشار نیست.");
+      if ((book.chunk_count ?? 0) < 1) throw conflict("کتاب بدون محتوای قابل جستجو قابل انتشار نیست.");
+      await db.query(
+        `UPDATE school_books SET status = 'published', published_at = COALESCE(published_at, now()), updated_at = now()
+          WHERE id = $1`,
+        [id],
+      );
+      const version = await snapshotBookVersion(db, id, actor.id, `publish: ${body.reason}`);
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "school.book.publish",
+        entity: "school_book",
+        entityId: id,
+        diff: { version, reason: body.reason, adminReason: request.adminReason },
+        ip: request.ip,
+      });
+      const updated = await db.query<AdminBookRow>(`SELECT * FROM school_books WHERE id = $1`, [id]);
+      return reply.send({ book: toAdminBook(updated.rows[0]!), version });
+    },
+  );
+
+  app.post(
+    "/v1/admin/school/books/:id/archive",
+    { preHandler: [app.authenticate, app.requireAdmin("school.archive")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const { id } = parseInput(BookIdParams, request.params);
+      const body = parseInput(ReasonSchema, request.body ?? {});
+      const existing = await db.query<AdminBookRow>(`SELECT * FROM school_books WHERE id = $1`, [id]);
+      const book = existing.rows[0];
+      if (!book) throw notFound("کتاب پیدا نشد.");
+      if (book.status === "archived") throw conflict("این کتاب از قبل بایگانی شده است.");
+      await db.query(
+        `UPDATE school_books SET status = 'archived', archived_at = now(), updated_at = now() WHERE id = $1`,
+        [id],
+      );
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "school.book.archive",
+        entity: "school_book",
+        entityId: id,
+        diff: { previousStatus: book.status, reason: body.reason, adminReason: request.adminReason },
+        ip: request.ip,
+      });
+      return reply.send({ id, status: "archived", reason: body.reason });
+    },
+  );
+
+  app.post(
+    "/v1/admin/school/books/:id/restore",
+    { preHandler: [app.authenticate, app.requireAdmin("school.archive")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const { id } = parseInput(BookIdParams, request.params);
+      const body = parseInput(ReasonSchema, request.body ?? {});
+      const existing = await db.query<AdminBookRow>(`SELECT * FROM school_books WHERE id = $1`, [id]);
+      const book = existing.rows[0];
+      if (!book) throw notFound("کتاب پیدا نشد.");
+      if (book.status !== "archived") throw conflict("فقط کتاب بایگانی‌شده قابل بازیابی است.");
+      await db.query(
+        `UPDATE school_books SET status = 'draft', archived_at = NULL, updated_at = now() WHERE id = $1`,
+        [id],
+      );
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "school.book.restore",
+        entity: "school_book",
+        entityId: id,
+        diff: { fromStatus: "archived", toStatus: "draft", reason: body.reason, adminReason: request.adminReason },
+        ip: request.ip,
+      });
+      return reply.send({ id, status: "draft", reason: body.reason });
+    },
+  );
+
+  app.post(
+    "/v1/admin/school/books/:id/chapters",
+    { preHandler: [app.authenticate, app.requireAdmin("school.write")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const { id } = parseInput(BookIdParams, request.params);
+      const body = parseInput(ChapterCreateSchema, request.body);
+      const bookResult = await db.query<{ status: string }>(`SELECT status FROM school_books WHERE id = $1`, [id]);
+      const book = bookResult.rows[0];
+      if (!book) throw notFound("کتاب پیدا نشد.");
+      if (book.status === "archived") throw conflict("کتاب بایگانی‌شده قابل ویرایش نیست.");
+      let orderIndex = body.orderIndex;
+      if (orderIndex === undefined) {
+        const next = await db.query<{ next: number }>(
+          `SELECT COALESCE(max(order_index) + 1, 0)::int AS next FROM school_book_chapters WHERE book_id = $1`,
+          [id],
+        );
+        orderIndex = next.rows[0]?.next ?? 0;
+      }
+      const created = await db.query<{ id: string; title: string; order_index: number }>(
+        `INSERT INTO school_book_chapters (book_id, title, order_index) VALUES ($1, $2, $3)
+         RETURNING id, title, order_index`,
+        [id, body.title, orderIndex],
+      );
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "school.chapter.create",
+        entity: "school_book",
+        entityId: id,
+        diff: { chapter: created.rows[0], adminReason: request.adminReason },
+        ip: request.ip,
+      });
+      return reply.code(201).send({
+        id: created.rows[0]!.id,
+        bookId: id,
+        title: created.rows[0]!.title,
+        orderIndex: created.rows[0]!.order_index,
+      });
+    },
+  );
+
+  app.patch(
+    "/v1/admin/school/chapters/:id",
+    { preHandler: [app.authenticate, app.requireAdmin("school.write")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const { id } = parseInput(IdParams, request.params);
+      const body = parseInput(ChapterPatchSchema, request.body);
+      const existing = await db.query<{ id: string; book_id: string; title: string; order_index: number }>(
+        `SELECT c.id, c.book_id, c.title, c.order_index
+           FROM school_book_chapters c JOIN school_books b ON b.id = c.book_id
+          WHERE c.id = $1 AND b.status <> 'archived'`,
+        [id],
+      );
+      const chapter = existing.rows[0];
+      if (!chapter) throw notFound("فصل پیدا نشد یا کتاب بایگانی شده است.");
+      const updated = await db.query<{ id: string; book_id: string; title: string; order_index: number }>(
+        `UPDATE school_book_chapters SET title = $2, order_index = $3, updated_at = now()
+          WHERE id = $1 RETURNING id, book_id, title, order_index`,
+        [id, body.title ?? chapter.title, body.orderIndex ?? chapter.order_index],
+      );
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "school.chapter.update",
+        entity: "school_book",
+        entityId: chapter.book_id,
+        diff: { before: chapter, after: updated.rows[0], adminReason: request.adminReason },
+        ip: request.ip,
+      });
+      return reply.send({
+        id: updated.rows[0]!.id,
+        bookId: updated.rows[0]!.book_id,
+        title: updated.rows[0]!.title,
+        orderIndex: updated.rows[0]!.order_index,
+      });
+    },
+  );
+
+  app.post(
+    "/v1/admin/school/books/:id/lessons",
+    { preHandler: [app.authenticate, app.requireAdmin("school.write")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const { id } = parseInput(BookIdParams, request.params);
+      const body = parseInput(LessonCreateSchema, request.body);
+      const bookResult = await db.query<{ id: string; edition: string; status: string }>(
+        `SELECT id, edition, status FROM school_books WHERE id = $1`,
+        [id],
+      );
+      const book = bookResult.rows[0];
+      if (!book) throw notFound("کتاب پیدا نشد.");
+      if (book.status === "archived") throw conflict("کتاب بایگانی‌شده قابل ویرایش نیست.");
+      let chapterId = body.chapterId;
+      if (!chapterId) {
+        const latest = await db.query<{ id: string }>(
+          `SELECT id FROM school_book_chapters WHERE book_id = $1 AND archived_at IS NULL
+            ORDER BY order_index DESC, created_at DESC LIMIT 1`,
+          [id],
+        );
+        chapterId = latest.rows[0]?.id;
+        if (!chapterId) throw conflict("ابتدا حداقل یک فصل برای کتاب بسازید.");
+      } else {
+        const ownedChapter = await db.query<{ id: string }>(
+          `SELECT id FROM school_book_chapters WHERE id = $1 AND book_id = $2 AND archived_at IS NULL`,
+          [chapterId, id],
+        );
+        if (!ownedChapter.rows[0]) throw notFound("فصل انتخاب‌شده در این کتاب پیدا نشد.");
+      }
+      let orderIndex = body.orderIndex;
+      if (orderIndex === undefined) {
+        const next = await db.query<{ next: number }>(
+          `SELECT COALESCE(max(order_index) + 1, 0)::int AS next FROM school_book_lessons
+            WHERE book_id = $1 AND chapter_id = $2`,
+          [id, chapterId],
+        );
+        orderIndex = next.rows[0]?.next ?? 0;
+      }
+      const lesson = await db.query<{ id: string; created_at: string | Date }>(
+        `INSERT INTO school_book_lessons (book_id, chapter_id, title, order_index, content)
+         VALUES ($1, $2, $3, $4, '') RETURNING id, created_at`,
+        [id, chapterId, body.title, orderIndex],
+      );
+      const lessonId = lesson.rows[0]!.id;
+      const chunkCount = await rebuildLessonChunks(
+        deps, actor.id, book, chapterId, lessonId, body.content, body.page ?? null,
+      );
+      await db.query(`UPDATE school_book_lessons SET content = $2, updated_at = now() WHERE id = $1`, [
+        lessonId,
+        sanitizeModelOutput(body.content),
+      ]);
+      const version = await snapshotBookVersion(db, id, actor.id, `lesson.create: ${request.adminReason}`);
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "school.lesson.create",
+        entity: "school_book",
+        entityId: id,
+        diff: {
+          lessonId, chapterId, title: body.title, orderIndex, chunkCount, version,
+          adminReason: request.adminReason,
+        },
+        ip: request.ip,
+      });
+      return reply.code(201).send({
+        id: lessonId,
+        bookId: id,
+        chapterId,
+        title: body.title,
+        orderIndex,
+        chunkCount,
+        version,
+        createdAt: toIso(lesson.rows[0]!.created_at),
+      });
+    },
+  );
+
+  app.patch(
+    "/v1/admin/school/books/:id/lessons/:lessonId",
+    { preHandler: [app.authenticate, app.requireAdmin("school.write")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const { id, lessonId } = parseInput(BookLessonParams, request.params);
+      const body = parseInput(LessonPatchSchema, request.body);
+      const bookResult = await db.query<{ id: string; edition: string; status: string }>(
+        `SELECT id, edition, status FROM school_books WHERE id = $1`,
+        [id],
+      );
+      const book = bookResult.rows[0];
+      if (!book) throw notFound("کتاب پیدا نشد.");
+      if (book.status === "archived") throw conflict("کتاب بایگانی‌شده قابل ویرایش نیست.");
+      const lessonResult = await db.query<{
+        id: string; chapter_id: string; title: string; order_index: number; content: string;
+      }>(
+        `SELECT id, chapter_id, title, order_index, content FROM school_book_lessons
+          WHERE id = $1 AND book_id = $2 AND archived_at IS NULL`,
+        [lessonId, id],
+      );
+      const lesson = lessonResult.rows[0];
+      if (!lesson) throw notFound("درس پیدا نشد.");
+      let chunkCount: number | null = null;
+      if (body.content !== undefined) {
+        chunkCount = await rebuildLessonChunks(
+          deps, actor.id, book, lesson.chapter_id, lessonId, body.content, body.page ?? null,
+        );
+      }
+      const updated = await db.query<{ id: string; title: string; order_index: number }>(
+        `UPDATE school_book_lessons SET
+           title = $2, order_index = $3, content = $4, updated_at = now()
+         WHERE id = $1 RETURNING id, title, order_index`,
+        [
+          lessonId,
+          body.title ?? lesson.title,
+          body.orderIndex ?? lesson.order_index,
+          body.content !== undefined ? sanitizeModelOutput(body.content) : lesson.content,
+        ],
+      );
+      const version = await snapshotBookVersion(db, id, actor.id, `lesson.patch: ${request.adminReason}`);
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "school.lesson.update",
+        entity: "school_book",
+        entityId: id,
+        diff: {
+          lessonId, title: updated.rows[0]!.title, contentChanged: body.content !== undefined,
+          chunkCount, version, adminReason: request.adminReason,
+        },
+        ip: request.ip,
+      });
+      return reply.send({
+        id: updated.rows[0]!.id,
+        bookId: id,
+        chapterId: lesson.chapter_id,
+        title: updated.rows[0]!.title,
+        orderIndex: updated.rows[0]!.order_index,
+        contentChanged: body.content !== undefined,
+        chunkCount,
+        version,
+      });
+    },
+  );
+}

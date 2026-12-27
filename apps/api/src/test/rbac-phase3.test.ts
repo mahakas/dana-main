@@ -20,7 +20,7 @@ describe("RBAC-01 Phase 3 — مدیریت کاتالوگ و override (فقط ow
     await app.close();
   });
 
-  it("owner کاتالوگ ۲۹ مجوز و وضعیت enforcementEnabled=false را می‌بیند", async () => {
+  it("owner کاتالوگ ۳۳ مجوز و وضعیت enforcementEnabled=false را می‌بیند", async () => {
     const db = fakeDb(
       usersHandler,
       adminHandler("owner"),
@@ -38,7 +38,7 @@ describe("RBAC-01 Phase 3 — مدیریت کاتالوگ و override (فقط ow
     expect(res.statusCode).toBe(200);
     const body = res.json() as { enforcementEnabled: boolean; catalog: unknown[]; rolePermissions: Record<string, string[]> };
     expect(body.enforcementEnabled).toBe(false);
-    expect(body.catalog).toHaveLength(29);
+    expect(body.catalog).toHaveLength(33);
     expect(body.rolePermissions.finance).toEqual(["payments.read"]);
     await app.close();
   });

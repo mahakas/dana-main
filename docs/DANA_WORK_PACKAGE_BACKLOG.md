@@ -1,0 +1,71 @@
+# DANA — Work Package Backlog
+
+- تاریخ: 2026-12-27
+- baseline: `8986222` — همهٔ تغییرها uncommitted
+- واژگان: `NOT_STARTED` `IN_PROGRESS` `IMPLEMENTED` `TESTED` `RELEASED` `LIVE_VERIFIED` `BLOCKED_BY_OWNER_APPROVAL`
+
+## قاعدهٔ وضعیت
+
+| وضعیت | معنی دقیق در این مخزن |
+| --- | --- |
+| NOT_STARTED | هیچ کد، جدول یا مسیری برای آن وجود ندارد |
+| IN_PROGRESS | بخشی پیاده شده و بخشی باقی است |
+| IMPLEMENTED | کد و مسیر کامل است ولی شاهد اجراشده کافی نیست |
+| TESTED | تست خودکار و در جای لازم تست زنده با شاهد ثبت‌شده دارد |
+| RELEASED | روی محیط production منتشر شده (نیازمند تأیید مالک) |
+| LIVE_VERIFIED | روی دامنهٔ واقعی با شاهد اجراشده تأیید شده |
+| BLOCKED_BY_OWNER_APPROVAL | کار فنی تمام است و فقط تأیید مالک مانده |
+
+## جدول ۲۹ Work Package
+
+| WP | موضوع | وضعیت | شاهد |
+| --- | --- | --- | --- |
+| DANA-BASE-01 | پایه: auth/OTP، نشست، تنظیمات زمان اجرا، audit، مهاجرت | TESTED | ۴۹۰ تست API، `apps/api/src/test/settings.test.ts` |
+| DANA-GAP-02 | تحلیل شکاف و رجیستر تصمیم | TESTED | `docs/DANA_DECISION_REGISTER.md` |
+| DANA-CURR-03 | برنامهٔ درسی و تقویم | TESTED | جدول‌های `school_calendar_items`, `school_plan_*` |
+| DANA-PROFILE-04 | پروفایل کاربر و نقش‌ها | TESTED | `apps/api/src/modules/me.ts`، `rbac-phase1/phase3` |
+| DANA-SCHOOL-05 | مدرسه: کتاب، درس، چت کتاب، کوییز کتاب، برنامه | TESTED | `docs/evidence/2026-12-27-school/`، `0026_school_learning.sql` |
+| DANA-BOOKS-06 | منابع درسی و پیوست متن کتاب | TESTED | `school_books`, `school_book_chunks` |
+| DANA-INGEST-07 | ورود محتوا (PDF/OCR/صف) | TESTED | `apps/api/src/modules/materials.ts` |
+| DANA-RAG-08 | جست‌وجوی ترکیبی و امبدینگ | TESTED | `rag_hybrid_search_enabled`، fastembed محلی |
+| DANA-AGNES-09 | دروازهٔ مدل زبانی | TESTED | alias `dana-agnes-flash`، `adminAiGateway.ts` |
+| DANA-CHAT-10 | چت با منبع و استناد | TESTED | `apps/api/src/modules/chat.ts` |
+| DANA-LEARN-11 | مسیر یادگیری | TESTED | `school_mastery`، `school_plan_runs` |
+| DANA-EVID-12 | شاهد یادگیری | TESTED | `evidence-v1` (نسخه‌دار، در انتظار کالیبراسیون) |
+| DANA-MAST-13 | تسلط و پیشرفت | TESTED | `school_mastery` |
+| DANA-PLAN-14 | برنامه‌ریز | TESTED | `school-planner-v1` (نسخه‌دار) |
+| DANA-ASSESS-15 | آزمون و کوییز | TESTED | `modules/quizzes.ts`، `apps/web/app/a/quiz/page.tsx` |
+| DANA-FSRS-16 | فلش‌کارت و تکرار فاصله‌دار | TESTED | `modules/flashcards.ts`، `/a/flashcards` |
+| DANA-EXAM-17 | آزمون شبیه‌سازی و آرشیو آزمون | TESTED | `mock_exams`, `mock_attempts`, `official_exam_*` |
+| DANA-KONKUR-18 | کنکور: پیش‌نمایش رشته/دانشگاه، کارنامه | IN_PROGRESS | — |
+| DANA-NOTE-19 | دفترچهٔ شخصی خصوصی | TESTED | `0027_personal_notebook.sql`، `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-27-notebook/` |
+| DANA-COUNSEL-20 | مشاورهٔ انتخاب رشته | NOT_STARTED | — |
+| DANA-VIDEO-LIB-21 | کتابخانهٔ ویدئو با دروازهٔ حق نشر | NOT_STARTED | — |
+| DANA-VIDEO-AI-22 | تولید ویدئوی آموزشی با تأیید انسانی | NOT_STARTED | — |
+| DANA-FAMILY-23 | خانواده و پیوند والد | TESTED | `modules/family.ts`، `/a/parent` |
+| DANA-HW-24 | تکلیف و کلاس معلم | TESTED | `modules/teacher.ts`، `/a/teacher` |
+| DANA-ADMIN-25 | پنل ادمین: کاربران، مالی، مدرسه، دفترچه | TESTED | `/admin?tab=notebook`، `SchoolPanel.tsx` |
+| DANA-OPS-26 | عملیات: backup، outbox، سلامت | TESTED | `0025_outbox_durable_retry.sql`، `/v1/health` |
+| DANA-SEC-27 | امنیت: RBAC خاموش، rate limit، CSP | TESTED | `rbac-phase*`, `rate-limit.test.ts` |
+| DANA-QA-28 | کیفیت: تست وب، E2E، RTL | TESTED | ۵۳ تست وب، شاهد Playwright مدرسه |
+| DANA-RELEASE-29 | انتشار production | BLOCKED_BY_OWNER_APPROVAL | نیازمند تأیید کتبی مالک |
+
+## کار باقی‌مانده به ترتیب اجرا
+
+1. DANA-KONKUR-18 — برش جاری.
+2. DANA-COUNSEL-20 — دروازهٔ منبع رسمی برای هر رشته/دانشگاه.
+3. DANA-VIDEO-LIB-21 — دروازهٔ حق نشر و برچسب منبع.
+4. DANA-VIDEO-AI-22 — تأیید انسانی و سقف هزینه.
+5. DANA-RELEASE-29 — فقط با تأیید مالک.
+
+---
+
+## به‌روزرسانی WP-KONKUR-IMMUTABILITY-0032-0033 (2026-12-27)
+
+| شناسه | موضوع | وضعیت | شاهد |
+| --- | --- | --- | --- |
+| WP-KONKUR-PG-CONCURRENCY-01 | هارنس هم‌زمانی با دو اتصال و Barrier | IMPLEMENTED_AND_VERIFIED | ۱۶ تست یکپارچه روی PG 16.16 |
+| WP-KONKUR-BLUEPRINT-IMMUTABILITY-01 | محافظت اقلام منتشرشده (۰۰۳۲) | IMPLEMENTED_AND_VERIFIED | SQL مستقیم + تست |
+| WP-KONKUR-IMMUTABILITY-0032-0033 | محافظت وضعیت و Snapshot (۰۰۳۳) + ترجمهٔ خطا | IMPLEMENTED_AND_VERIFIED | ۱۶ تست + DA001/DA002/DA003 |
+| WP-KONKUR-PG-CLEANUP-01 | اسکریپت پاک‌سازی مستقل | IMPLEMENTED_AND_VERIFIED | Dry Run پیش‌فرض، گارد دیتابیس اصلی |
+| DANA-KONKUR-18 | شبیه‌ساز کنکور | VERIFICATION_PENDING | هنوز E2E زنده و تست مرورگر انجام نشده |

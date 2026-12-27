@@ -1,0 +1,78 @@
+# DANA — Master Implementation Manifest
+
+- تاریخ نگارش: 2026-12-27
+- شاخه: `test/final-verification`
+- baseline: `8986222`
+- وضعیت مخزن: همهٔ تغییرها uncommitted و unpushed
+- مبنای دستور: `DANA_COMPLETE_IMPLEMENTATION_HANDOFF_v2.0.0` (SHA-256 آرشیو `b6af80f3f41a5f876970783fd98f9356e110a54e5ad22e47eb64f2187695dc9d`)
+
+## هدف
+
+رساندن DANA از وضعیت فعلی به محصول کامل با پیاده‌سازی واقعی هر ۲۹ Work Package، با شاهد اجراشده برای هر ادعا و بدون سامانهٔ موازی.
+
+## وضعیت فعلی مخزن (اندازه‌گیری‌شده در همین تاریخ)
+
+| شاخص | مقدار | روش سنجش |
+| --- | --- | --- |
+| ماژول‌های API | ۲۸ فایل ماژول | `ls apps/api/src/modules/*.ts` |
+| فایل تست API | ۵۲ | `ls apps/api/src/test/*.test.ts` |
+| صفحهٔ وب | ۲۸ مسیر `page.tsx` | `find apps/web/app -name page.tsx` |
+| مهاجرت‌ها | ۲۷ | `ls db/migrations/*.sql` |
+| جدول‌های PostgreSQL | ۸۸ | `information_schema.tables` |
+| تست API | ۴۹۰ قبول / ۹ اسکیپ | `vitest run` |
+| تست وب | ۵۳ قبول | `vitest run` |
+| typecheck | API و Web بدون خطا | `tsc --noEmit` |
+| build | API و Web موفق | `pnpm build` |
+
+## دامنهٔ ۲۹ Work Package
+
+`DANA-BASE-01`, `DANA-GAP-02`, `DANA-CURR-03`, `DANA-PROFILE-04`, `DANA-SCHOOL-05`, `DANA-BOOKS-06`, `DANA-INGEST-07`, `DANA-RAG-08`, `DANA-AGNES-09`, `DANA-CHAT-10`, `DANA-LEARN-11`, `DANA-EVID-12`, `DANA-MAST-13`, `DANA-PLAN-14`, `DANA-ASSESS-15`, `DANA-FSRS-16`, `DANA-EXAM-17`, `DANA-KONKUR-18`, `DANA-NOTE-19`, `DANA-COUNSEL-20`, `DANA-VIDEO-LIB-21`, `DANA-VIDEO-AI-22`, `DANA-FAMILY-23`, `DANA-HW-24`, `DANA-ADMIN-25`, `DANA-OPS-26`, `DANA-SEC-27`, `DANA-QA-28`, `DANA-RELEASE-29`
+
+## قواعد سخت حاکم بر این پیاده‌سازی
+
+1. مبلغ ریال در `BIGINT`؛ هیچ ستون اعشاری برای پول.
+2. هیچ راز، کلید یا توکن در کد، لاگ، سند یا Git نوشته نمی‌شود.
+3. تأیید پرداخت فقط سمت سرور.
+4. TypeScript strict و بدون `any` غیرضروری.
+5. RBAC enforcement خاموش می‌ماند تا تأیید کتبی مالک.
+6. بدون شاهد اجراشده، وضعیت `TESTED` یا بالاتر ادعا نمی‌شود؛ تست اسکیپ‌شده = ناموفق.
+7. دادهٔ رسمی یا حساس ساختگی ساخته نمی‌شود؛ هر دادهٔ تأییدنشده برچسب `DEMO` می‌گیرد.
+8. بدون اجازهٔ صریح مالک: commit، push، انتشار production و عملیات برگشت‌ناپذیر انجام نمی‌شود.
+
+## واژگان وضعیت
+
+`NOT_STARTED`, `IN_PROGRESS`, `IMPLEMENTED`, `TESTED`, `RELEASED`, `LIVE_VERIFIED`, `BLOCKED_BY_OWNER_APPROVAL`
+
+## وضعیت Work Packageها
+
+جدول کامل و به‌روز در `docs/DANA_WORK_PACKAGE_BACKLOG.md` است. خلاصه:
+
+| WP | موضوع | وضعیت |
+| --- | --- | --- |
+| DANA-SCHOOL-05 | مدرسه: کتاب، درس، چت، کوییز، برنامه | TESTED |
+| DANA-NOTE-19 | دفترچهٔ شخصی خصوصی | TESTED |
+| DANA-BASE-01 | پایه: auth، تنظیمات، audit، مهاجرت | TESTED |
+| DANA-ASSESS-15 | آزمون و کوییز | TESTED (موتور موجود) |
+| DANA-FSRS-16 | فلش‌کارت و تکرار فاصله‌دار | TESTED (موتور موجود) |
+| DANA-CHAT-10 | چت AI با منبع | TESTED (موتور موجود) |
+| DANA-EXAM-17 | آزمون شبیه‌سازی‌شده و آرشیو آزمون | TESTED (موتور موجود) |
+| DANA-ADMIN-25 | پنل ادمین | TESTED (بخش دفترچه و مدرسه) |
+| سایر WPها | کنکور، مشاوره، ویدئو، ویدئوی AI، تکمیل خانواده/معلم | NOT_STARTED |
+
+## گردش‌کار ادامه
+
+هر WP با این ترتیب بسته می‌شود: مهاجرت افزایشی → API با مجوز سمت سرور → UI فارسی/RTL → پنل ادمین و audit → تست واحد → تست زنده با شاهد در `docs/DANA_LIVE_VERIFICATION_EVIDENCE/` → ثبت در رجیسترها.
+
+## نکتهٔ صداقت
+
+این سند فقط چیزهایی را «انجام‌شده» می‌نامد که فرمان یا شاهد اجراشده دارند. هر WP که در جدول بالا `NOT_STARTED` است، در واقع کد، جدول یا مسیر ندارد.
+
+---
+
+## به‌روزرسانی کنکور — WP-KONKUR-IMMUTABILITY-0032-0033 (2026-12-27)
+
+- مهاجرت‌های تازه: `0031` (مرجع `subjects.slug`)، `0032` (محافظ اقلام با `DA001`)، `0033` (محافظ وضعیت و Snapshot با `DA002`/`DA003`) — فقط روی دیتابیس تست اعمال شدند.
+- خطاهای دیتابیس به `409 BLUEPRINT_PUBLISHED_IMMUTABLE` ترجمه می‌شوند.
+- شواهد: `apps/api/src/test/konkur.pg.test.ts` با ۱۶ تست قبول روی PostgreSQL 16.16؛ جزئیات در `DANA_TEST_EVIDENCE_REGISTER.md`.
+- اسکریپت‌ها: `scripts/pg-konkur-test-setup.sh`، `scripts/pg-konkur-test-cleanup.sh`.
+- وضعیت: `VERIFICATION_PENDING` (E2E زنده باقی است).

@@ -129,6 +129,9 @@ describe("تنظیم‌های زمان‌اجرای ادمین", () => {
       "exam_archive_max_attempts_per_day",
       "content_import_progress_enabled",
       "content_import_max_mb",
+      "notebook_enabled",
+      "notebook_max_notes",
+      "notebook_export_enabled",
     ]);
     expect(items.find((item) => item.key === "chat_max_tokens")?.value).toBe(1500);
     expect(items.find((item) => item.key === "quiz_max_tokens")?.value).toBe(2000);

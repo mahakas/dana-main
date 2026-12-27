@@ -15,11 +15,11 @@ import { OTHER_USER_ID, TARGET_USER_ID, USER_ID, bearer, fakeDb, makeTestApp, us
 const MIGRATION_PATH = resolve(import.meta.dirname, "../../../../db/migrations/0024_rbac_catalog.sql");
 
 describe("RBAC-01 Phase 1 — کاتالوگ، مایگریشن افزایشی و سازگاری عقب‌رو", () => {
-  it("ADMIN_PERMISSION_CATALOG با همه ۲۹ مجوز و قوانین owner-only منطبق است", () => {
-    expect(ADMIN_PERMISSIONS).toHaveLength(29);
-    expect(ADMIN_PERMISSION_CATALOG).toHaveLength(29);
+  it("ADMIN_PERMISSION_CATALOG با همه ۳۳ مجوز و قوانین owner-only منطبق است", () => {
+    expect(ADMIN_PERMISSIONS).toHaveLength(33);
+    expect(ADMIN_PERMISSION_CATALOG).toHaveLength(33);
     const catalogKeys = ADMIN_PERMISSION_CATALOG.map((entry) => entry.key);
-    expect(new Set(catalogKeys).size).toBe(29);
+    expect(new Set(catalogKeys).size).toBe(33);
     for (const perm of ADMIN_PERMISSIONS) {
       expect(catalogKeys).toContain(perm);
     }
@@ -27,7 +27,7 @@ describe("RBAC-01 Phase 1 — کاتالوگ، مایگریشن افزایشی �
     expect(ownerOnlyInCatalog.sort()).toEqual([...OWNER_ONLY_PERMISSIONS].sort());
   });
 
-  it("مایگریشن 0024_rbac_catalog.sql افزایشی، idempotent و شامل همه ۲۹ مجوز و ۷ نقش است", () => {
+  it("مایگریشن 0024_rbac_catalog.sql افزایشی، idempotent و شامل ۲۹ مجوز پایه و ۷ نقش است؛ School در 0026 افزوده می‌شود", () => {
     const sql = readFileSync(MIGRATION_PATH, "utf8");
     expect(sql).toContain("CREATE TABLE IF NOT EXISTS admin_permission_catalog");
     expect(sql).toContain("CREATE TABLE IF NOT EXISTS admin_role_permissions");
@@ -38,8 +38,15 @@ describe("RBAC-01 Phase 1 — کاتالوگ، مایگریشن افزایشی �
     expect(sql).not.toMatch(/\bDROP\s+TABLE\b/i);
     expect(sql).not.toMatch(/\bTRUNCATE\b/i);
     expect(sql).not.toMatch(/\bDELETE\s+FROM\b/i);
-    for (const perm of ADMIN_PERMISSIONS) {
+    for (const perm of ADMIN_PERMISSIONS.filter((key) => !key.startsWith('school.'))) {
       expect(sql).toContain(`'${perm}'`);
+    }
+    const schoolMigration = readFileSync(
+      resolve(import.meta.dirname, '../../../../db/migrations/0026_school_learning.sql'),
+      'utf8',
+    );
+    for (const perm of ADMIN_PERMISSIONS.filter((key) => key.startsWith('school.'))) {
+      expect(schoolMigration).toContain(`'${perm}'`);
     }
     const roles: AdminRole[] = ["owner", "admin", "support", "finance", "content", "moderator", "analyst"];
     for (const role of roles) {

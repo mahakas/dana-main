@@ -1099,6 +1099,41 @@ export const RUNTIME_SETTINGS = {
     descriptionEn:
       "Maximum JSON or Markdown import file size for exam archive content; enforced server-side and capped at 10 MB.",
   },
+  notebook_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "دفترچه شخصی",
+    descriptionFa:
+      "دفترچه یادداشت خصوصی دانش‌آموز (پوشه، برچسب، پیوست، جست‌وجو و خروجی). با خاموش‌کردن، ساخت و ویرایش بسته می‌شود ولی یادداشت‌های موجود فقط‌خواندنی می‌مانند و هیچ داده‌ای حذف نمی‌شود.",
+    labelEn: "Personal notebook",
+    descriptionEn:
+      "Private student notebook (folders, tags, attachments, search, export). When off, creating and editing is blocked while existing notes stay readable and no data is deleted.",
+  },
+  notebook_max_notes: {
+    group: "learning",
+    type: "number",
+    defaultValue: 5000,
+    min: 50,
+    max: 50000,
+    labelFa: "سقف تعداد یادداشت هر کاربر",
+    descriptionFa:
+      "بیشترین تعداد یادداشت فعال هر دانش‌آموز. سقف سمت سرور اعمال می‌شود تا دیتابیس بی‌رویه بزرگ و جست‌وجو کند نشود.",
+    labelEn: "Notebook notes per user limit",
+    descriptionEn:
+      "Maximum active notes per student, enforced server-side to prevent database growth and slow search.",
+  },
+  notebook_export_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "خروجی گرفتن از دفترچه",
+    descriptionFa:
+      "اجازهٔ خروجی گرفتن یادداشت‌ها به‌صورت Markdown. خروجی فقط یادداشت‌های خود کاربر را دارد و هیچ داده‌ای از کاربر دیگر در آن نمی‌آید.",
+    labelEn: "Notebook export",
+    descriptionEn:
+      "Allow exporting notes as Markdown. The export contains only the requesting user's own notes, never another user's data.",
+  },
 } as const satisfies Record<string, RuntimeSettingDefinition>;
 
 export type RuntimeSettingKey = keyof typeof RUNTIME_SETTINGS;

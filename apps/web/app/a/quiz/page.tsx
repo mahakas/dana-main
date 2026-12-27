@@ -86,10 +86,50 @@ export default function QuizPage() {
     }
   }
 
+  async function startExistingQuiz(existingQuizId: string) {
+    setError(null);
+    setCreating(true);
+    try {
+      const started = await apiFetch<QuizStartResponse>(
+        `/quizzes/${existingQuizId}/start`,
+        { method: "POST" },
+      );
+      if (started.questions.length === 0) {
+        setError(m.quiz.emptyQuestions);
+        return;
+      }
+      setQuiz({
+        id: existingQuizId,
+        createdAt: new Date().toISOString(),
+        questionCount: started.questions.length,
+      });
+      setAttemptId(started.attemptId);
+      setQuestions(started.questions);
+      setAnswers({});
+      setMultiAnswers({});
+      setTextAnswers({});
+      setIndex(0);
+      setStartedAt(Date.now());
+      setElapsed(0);
+      setStage("playing");
+    } catch (startError) {
+      setError(errorMessage(startError, m.quiz.errorCreate));
+    } finally {
+      setCreating(false);
+      setMaterialsLoading(false);
+    }
+  }
+
   useEffect(() => {
-    const topic = new URLSearchParams(window.location.search).get("topicId");
+    const params = new URLSearchParams(window.location.search);
+    const topic = params.get("topicId");
+    const existingQuiz = params.get("quizId");
     if (topic) setTopicId(topic);
-    void loadMaterials();
+    if (existingQuiz) {
+      void startExistingQuiz(existingQuiz);
+    } else {
+      void loadMaterials();
+    }
     // یک‌بار در mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

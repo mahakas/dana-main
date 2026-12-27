@@ -25,6 +25,7 @@ import {
   secondsUntilTehranMidnight,
 } from "../lib/usage.js";
 import { parseInput } from "../lib/validate.js";
+import { recordSchoolQuizEvidence } from "../lib/schoolLearning.js";
 
 const IdParamsSchema = z.object({ id: z.string().uuid("شناسه کوییز معتبر نیست") });
 
@@ -48,6 +49,10 @@ interface QuizRow {
   id: string;
   user_id: string;
   topic_id?: string | null;
+  context?: string | null;
+  school_book_id?: string | null;
+  school_chapter_id?: string | null;
+  school_lesson_id?: string | null;
   title: string;
   status: string;
   created_at: string | Date;
@@ -459,11 +464,19 @@ ${context}
     if (!attempt) throw notFound("تلاش کوییز پیدا نشد.");
     if (attempt.finished_at) throw conflict("این تلاش قبلاً ثبت شده است.");
 
-    const quizResult = await db.query<{ topic_id: string | null }>(
-      `SELECT topic_id FROM quizzes WHERE id = $1 AND user_id = $2`,
+    const quizResult = await db.query<{
+      topic_id: string | null;
+      school_book_id: string | null;
+      school_chapter_id: string | null;
+      school_lesson_id: string | null;
+    }>(
+      `SELECT (SELECT topic_id FROM quizzes WHERE id = $1 AND user_id = $2) AS topic_id,
+              school_book_id, school_chapter_id, school_lesson_id
+         FROM quizzes WHERE id = $1 AND user_id = $2`,
       [id, user.id],
     );
     const topicId = quizResult.rows[0]?.topic_id ?? null;
+    const schoolScope = quizResult.rows[0] ?? null;
 
     const questionsResult = await db.query<QuestionRow>(
       `SELECT id, type, prompt, options, answer, rubric, explanation FROM quiz_questions WHERE quiz_id = $1`,
@@ -664,6 +677,25 @@ ${context}
       `UPDATE quiz_attempts SET finished_at = now(), score = $2, answers = $3::jsonb WHERE id = $1`,
       [attempt.id, score, JSON.stringify(body.answers)],
     );
+
+    // School-scoped quizzes reuse this grading path; only deterministic objective
+    // results become learning evidence. No self-report or engagement is recorded.
+    if (schoolScope?.school_book_id && gradedCount > 0) {
+      try {
+        await recordSchoolQuizEvidence(db, {
+          userId: user.id,
+          quizId: id,
+          attemptId: attempt.id,
+          bookId: schoolScope.school_book_id,
+          chapterId: schoolScope.school_chapter_id,
+          lessonId: schoolScope.school_lesson_id,
+          scorePercent: score,
+          questionCount: total,
+        });
+      } catch (evidenceError) {
+        request.log.error({ err: evidenceError }, "ثبت شواهد یادگیری مدرسه ناموفق بود");
+      }
+    }
 
     if (topicId && gradedCount > 0) {
       const [learningThresholdRaw, masteredThresholdRaw] = await Promise.all([

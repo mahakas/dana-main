@@ -1209,3 +1209,185 @@ export interface AdminAiUsage {
   byPanel: AdminAiUsageGroup[];
   byUser: AdminAiUsageUser[];
 }
+
+export interface NotebookFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  color: string | null;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NotebookNote {
+  id: string;
+  folderId: string | null;
+  title: string;
+  body: string;
+  bodyFormat: "markdown" | "plain";
+  tags: string[];
+  isPinned: boolean;
+  source: "manual" | "chat" | "quiz" | "book" | "material";
+  sourceRef: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NotebookAttachment {
+  id: string;
+  kind: "text" | "url" | "material";
+  label: string;
+  content: string | null;
+  materialId: string | null;
+  createdAt: string;
+}
+
+export interface NotebookNoteDetail extends NotebookNote {
+  attachments: NotebookAttachment[];
+  links: Array<{ id: string; target: string; targetId: string }>;
+  revisions: Array<{ version: number; title: string; body: string; tags: string[]; createdAt: string }>;
+}
+
+export interface NotebookNotePage {
+  items: NotebookNote[];
+  limit: number;
+  offset: number;
+}
+
+export interface NotebookTag {
+  tag: string;
+  count: number;
+}
+
+export interface KonkurSection {
+  key: string;
+  titleFa: string;
+  questionCount: number;
+  minutes: number;
+}
+
+export interface KonkurBlueprint {
+  id: string;
+  slug: string;
+  titleFa: string;
+  titleEn: string;
+  examGroup: string;
+  version: number;
+  status: "draft" | "published" | "retired";
+  durationMin: number;
+  totalQuestions: number;
+  rules: { calculator?: boolean; negativeMarkPerWrong?: number; allowBacktrack?: boolean };
+  sections: KonkurSection[];
+  scoringPolicy: string;
+  publishedAt: string | null;
+  retiredAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KonkurAttempt {
+  id: string;
+  blueprintId: string;
+  blueprintVersion: number;
+  status: "in_progress" | "submitted" | "graded" | "abandoned";
+  startedAt: string;
+  endsAt: string;
+  lastSavedAt: string;
+  autosaveSeq: number;
+  submittedAt: string | null;
+  gradedAt: string | null;
+  score: number | null;
+  rawScore: number | null;
+  maxRawScore: number | null;
+  remainingSeconds: number;
+}
+
+export interface KonkurQuestion {
+  id: string;
+  prompt: string;
+  options: string[];
+  sectionKey: string;
+  subjectId: string;
+  topicId: string | null;
+  difficulty: "easy" | "medium" | "hard";
+  scoreMax: number;
+}
+
+export interface KonkurDraftAnswer {
+  questionId: string;
+  selected: number | null;
+  timeSpentSec?: number;
+  savedAt: string;
+}
+
+export interface KonkurAttemptView {
+  attempt: KonkurAttempt;
+  questions: KonkurQuestion[];
+  answers: KonkurDraftAnswer[];
+  resumed?: boolean;
+}
+
+export interface KonkurAnswerSheetItem {
+  questionId: string;
+  sectionKey: string;
+  subjectId: string;
+  topicId: string | null;
+  difficulty: string;
+  selected: string | null;
+  correct: string;
+  isCorrect: boolean | null;
+  scoreAwarded: number;
+  scoreMax: number;
+  timeSpentSec: number | null;
+}
+
+export interface KonkurResult {
+  score: number;
+  rawScore: number;
+  maxRawScore: number;
+  counts: { correct: number; wrong: number; blank: number };
+  bySubject: Record<string, { correct: number; wrong: number; blank: number }>;
+  byDifficulty: Record<string, { correct: number; total: number }>;
+  weakTopics: Array<{ topicId: string; correct: number; total: number }>;
+  items: KonkurAnswerSheetItem[];
+  gradedAt: string;
+  scoringPolicy: string;
+  disclaimerFa: string;
+  disclaimerEn: string;
+}
+
+export interface KonkurSubmitResponse {
+  attempt: KonkurAttempt;
+  result: KonkurResult;
+  alreadySubmitted?: boolean;
+}
+
+export interface KonkurResultView {
+  attempt: KonkurAttempt;
+  result: KonkurResult;
+  rankEstimate: {
+    low: number | null;
+    high: number | null;
+    confidence: string;
+    modelVersion: string;
+    noteFa: string;
+    noteEn: string;
+    disclaimerFa: string;
+    disclaimerEn: string;
+  } | null;
+}
+
+export interface KonkurAdminStats {
+  blueprints: number;
+  published: number;
+  attempts: number;
+  inProgress: number;
+  graded: number;
+  students: number;
+  avgScore: number;
+  graded7d: number;
+  openAnomalies: number;
+  answerItems: number;
+}

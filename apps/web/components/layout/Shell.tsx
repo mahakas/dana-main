@@ -57,8 +57,9 @@ function AuthGate({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-const mobileNav: Array<{ href: string; labelKey: "dashboard" | "chat" | "materials" | "quiz"; icon: IconName }> = [
+const mobileNav: Array<{ href: string; labelKey: "dashboard" | "school" | "chat" | "materials" | "quiz"; icon: IconName }> = [
   { href: "/a", labelKey: "dashboard", icon: "home" },
+  { href: "/a/school", labelKey: "school", icon: "school" },
   { href: "/a/chat", labelKey: "chat", icon: "chat" },
   { href: "/a/materials", labelKey: "materials", icon: "book" },
   { href: "/a/quiz", labelKey: "quiz", icon: "quiz" },

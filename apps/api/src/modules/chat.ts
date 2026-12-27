@@ -114,7 +114,7 @@ interface VectorChunkRow extends MaterialChunkRow {
 
 async function loadOwnedThread(deps: RouteDeps, threadId: string, userId: string): Promise<ThreadRow> {
   const result = await deps.db.query<ThreadRow>(
-    `SELECT * FROM chat_threads WHERE id = $1 AND deleted_at IS NULL`,
+    `SELECT * FROM chat_threads WHERE id = $1 AND deleted_at IS NULL AND context = 'general'`,
     [threadId],
   );
   const thread = result.rows[0];
@@ -196,7 +196,7 @@ export async function registerChatRoutes(app: FastifyInstance, deps: RouteDeps):
 
     const locale = resolveProblemLocale(request.headers["accept-language"]);
     const result = await db.query<ThreadRow>(
-      `INSERT INTO chat_threads (user_id, title) VALUES ($1, $2) RETURNING *`,
+      `INSERT INTO chat_threads (user_id, title, context) VALUES ($1, $2, 'general') RETURNING *`,
       [user.id, body.title && body.title.length > 0 ? body.title : locale === "en" ? "New conversation" : "گفتگوی جدید"],
     );
     const thread = result.rows[0];
@@ -223,7 +223,7 @@ export async function registerChatRoutes(app: FastifyInstance, deps: RouteDeps):
       `SELECT t.*,
          (SELECT max(m.created_at) FROM chat_messages m WHERE m.thread_id = t.id) AS last_message_at
        FROM chat_threads t
-       WHERE t.user_id = $1 AND t.deleted_at IS NULL
+       WHERE t.user_id = $1 AND t.deleted_at IS NULL AND t.context = 'general'
          AND ($3::text IS NULL OR position(lower($3) in lower(t.title)) > 0)
          AND (
            $4::boolean IS NULL

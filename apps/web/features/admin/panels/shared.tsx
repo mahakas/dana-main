@@ -54,7 +54,10 @@ export type AdminTab =
   | "family"
   | "team"
   | "support"
-  | "ai";
+  | "ai"
+  | "school"
+  | "notebook"
+  | "konkur";
 export type AuthStage = "checking" | "guest" | "member" | "denied" | "error";
 
 export const userStatusTone: Record<UserStatus, BadgeTone> = {

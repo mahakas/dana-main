@@ -34,21 +34,48 @@ describe.skipIf(!DATABASE_URL)("PostgreSQL 16 Integration — P1 Concurrency & R
     await poolB?.end();
   });
 
-  it("RBAC-01 Phase 1: جداول کاتالوگ، نقش‌ها و backfill دقیقاً با ۲۹ مجوز پر شده‌اند", async () => {
+  /**
+   * دادهٔ seed یک owner فعال دارد؛ برای سنجش invariant «آخرین owner فعال»
+   * روی دو owner ساخته‌شده در تست، ownerهای قبلی موقتاً غیرفعال و سپس بازگردانی می‌شوند.
+   */
+  async function withoutSeededOwners<T>(pool: pg.Pool, fn: () => Promise<T>): Promise<T> {
+    const existing = await pool.query<{ user_id: string }>(
+      "SELECT user_id FROM admin_members WHERE role = 'owner' AND revoked_at IS NULL",
+    );
+    const ids = existing.rows.map((r) => r.user_id);
+    if (ids.length > 0) {
+      await pool.query(
+        "UPDATE admin_members SET revoked_at = now() WHERE role = 'owner' AND revoked_at IS NULL AND user_id = ANY($1::uuid[])",
+        [ids],
+      );
+    }
+    try {
+      return await fn();
+    } finally {
+      if (ids.length > 0) {
+        await pool.query(
+          "UPDATE admin_members SET revoked_at = NULL WHERE role = 'owner' AND user_id = ANY($1::uuid[])",
+          [ids],
+        );
+      }
+    }
+  }
+
+  it("RBAC-01 Phase 1: جداول کاتالوگ، نقش‌ها و backfill دقیقاً با ۳۳ مجوز پر شده‌اند", async () => {
     const catalog = await poolA.query<{ total: number }>("SELECT count(*)::int AS total FROM admin_permission_catalog");
-    expect(catalog.rows[0]?.total).toBe(29);
+    expect(catalog.rows[0]?.total).toBe(33);
 
     const roleCounts = await poolA.query<{ role: string; total: number }>(
       "SELECT role::text AS role, count(*)::int AS total FROM admin_role_permissions WHERE enabled = true GROUP BY role",
     );
     const map = new Map(roleCounts.rows.map((r) => [r.role, r.total]));
-    expect(map.get("owner")).toBe(29);
-    expect(map.get("admin")).toBe(27);
+    expect(map.get("owner")).toBe(33);
+    expect(map.get("admin")).toBe(31);
     expect(map.get("support")).toBe(6);
     expect(map.get("finance")).toBe(8);
-    expect(map.get("content")).toBe(5);
+    expect(map.get("content")).toBe(9);
     expect(map.get("moderator")).toBe(3);
-    expect(map.get("analyst")).toBe(7);
+    expect(map.get("analyst")).toBe(8);
   });
 
   it("B09-03: شکست در میانه تراکنش fulfillOrder باعث rollback کامل می‌شود", async () => {
@@ -112,7 +139,7 @@ describe.skipIf(!DATABASE_URL)("PostgreSQL 16 Integration — P1 Concurrency & R
     );
     await poolA.query(
       `INSERT INTO payments (id, order_id, provider, amount_rial, status)
-       VALUES ($1, $2, 'mock', 500000, 'paid')`,
+       VALUES ($1, $2, 'zarinpal', 500000, 'verified')`,
       [paymentId, orderId],
     );
 
@@ -183,7 +210,7 @@ describe.skipIf(!DATABASE_URL)("PostgreSQL 16 Integration — P1 Concurrency & R
     );
     await poolA.query(
       `INSERT INTO payments (id, order_id, provider, amount_rial, status)
-       VALUES ($1, $2, 'mock', 400000, 'paid')`,
+       VALUES ($1, $2, 'zarinpal', 400000, 'verified')`,
       [paymentId, orderId],
     );
     await poolA.query(
@@ -205,6 +232,7 @@ describe.skipIf(!DATABASE_URL)("PostgreSQL 16 Integration — P1 Concurrency & R
   });
 
   it("B06-01: دو اتصال مستقل با pg_advisory_xact_lock اجازه لغو هم‌زمان آخرین owner را نمی‌دهند", async () => {
+    await withoutSeededOwners(poolA, async () => {
     const owner1 = randomUUID();
     const owner2 = randomUUID();
 
@@ -256,6 +284,7 @@ describe.skipIf(!DATABASE_URL)("PostgreSQL 16 Integration — P1 Concurrency & R
       [[owner1, owner2]],
     );
     expect(remaining.rows[0]?.total).toBe(1);
+    });
   });
 
   it("RBAC-01: اجرای مجدد 0024_rbac_catalog.sql کاملاً idempotent است و داده کاتالوگ را خراب نمی‌کند", async () => {
@@ -265,11 +294,11 @@ describe.skipIf(!DATABASE_URL)("PostgreSQL 16 Integration — P1 Concurrency & R
     );
     await poolA.query(migrationSql);
     const catalog = await poolA.query<{ total: number }>("SELECT count(*)::int AS total FROM admin_permission_catalog");
-    expect(catalog.rows[0]?.total).toBe(29);
+    expect(catalog.rows[0]?.total).toBe(33);
     const roleTotal = await poolA.query<{ total: number }>(
       "SELECT count(*)::int AS total FROM admin_role_permissions WHERE enabled = true",
     );
-    expect(roleTotal.rows[0]?.total).toBe(29 + 27 + 6 + 8 + 5 + 3 + 7);
+    expect(roleTotal.rows[0]?.total).toBe(33 + 31 + 6 + 8 + 9 + 3 + 8);
   });
 
   it("RBAC-01: allow/deny، override منقضی‌شده، Enforce=true/false و Rollback با حفظ داده کاتالوگ", async () => {
@@ -331,6 +360,7 @@ describe.skipIf(!DATABASE_URL)("PostgreSQL 16 Integration — P1 Concurrency & R
   });
 
   it("WP-B09-OWNER-RACE-01: دو اتصال مستقل روی DELETE /v1/me در برابر revoke/suspend اجازه صفر شدن ownerهای فعال را نمی‌دهند", async () => {
+    await withoutSeededOwners(poolA, async () => {
     const owner1 = randomUUID();
     const owner2 = randomUUID();
 
@@ -413,5 +443,6 @@ describe.skipIf(!DATABASE_URL)("PostgreSQL 16 Integration — P1 Concurrency & R
       [[owner1, owner2]],
     );
     expect(remaining.rows[0]?.count).toBe(1);
+    });
   });
 });
