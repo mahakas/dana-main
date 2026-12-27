@@ -37,11 +37,11 @@
 | DANA-ASSESS-15 | آزمون و کوییز | TESTED | `modules/quizzes.ts`، `apps/web/app/a/quiz/page.tsx` |
 | DANA-FSRS-16 | فلش‌کارت و تکرار فاصله‌دار | TESTED | `modules/flashcards.ts`، `/a/flashcards` |
 | DANA-EXAM-17 | آزمون شبیه‌سازی و آرشیو آزمون | TESTED | `mock_exams`, `mock_attempts`, `official_exam_*` |
-| DANA-KONKUR-18 | کنکور: پیش‌نمایش رشته/دانشگاه، کارنامه | IN_PROGRESS | — |
+| DANA-KONKUR-18 | کنکور: شبیه‌ساز، کارنامه، پیش‌نمایش رشته/دانشگاه | TESTED (محیط توسعه/تست) | `0028`–`0035`، `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-27-konkur/` |
 | DANA-NOTE-19 | دفترچهٔ شخصی خصوصی | TESTED | `0027_personal_notebook.sql`، `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-27-notebook/` |
-| DANA-COUNSEL-20 | مشاورهٔ انتخاب رشته | NOT_STARTED | — |
-| DANA-VIDEO-LIB-21 | کتابخانهٔ ویدئو با دروازهٔ حق نشر | NOT_STARTED | — |
-| DANA-VIDEO-AI-22 | تولید ویدئوی آموزشی با تأیید انسانی | NOT_STARTED | — |
+| DANA-COUNSEL-20 | مشاورهٔ انتخاب رشته | NOT_STARTED | معوق؛ دروازهٔ منبع رسمی برای هر رشته/دانشگاه |
+| DANA-VIDEO-LIB-21 | کتابخانهٔ ویدئو با دروازهٔ حق نشر | NOT_STARTED | معوق؛ دروازهٔ حق نشر و برچسب منبع |
+| DANA-VIDEO-AI-22 | تولید ویدئوی آموزشی با تأیید انسانی | NOT_STARTED | معوق؛ تأیید انسانی و سقف هزینه |
 | DANA-FAMILY-23 | خانواده و پیوند والد | TESTED | `modules/family.ts`، `/a/parent` |
 | DANA-HW-24 | تکلیف و کلاس معلم | TESTED | `modules/teacher.ts`، `/a/teacher` |
 | DANA-ADMIN-25 | پنل ادمین: کاربران، مالی، مدرسه، دفترچه | TESTED | `/admin?tab=notebook`، `SchoolPanel.tsx` |
@@ -52,10 +52,10 @@
 
 ## کار باقی‌مانده به ترتیب اجرا
 
-1. DANA-KONKUR-18 — برش جاری.
-2. DANA-COUNSEL-20 — دروازهٔ منبع رسمی برای هر رشته/دانشگاه.
-3. DANA-VIDEO-LIB-21 — دروازهٔ حق نشر و برچسب منبع.
-4. DANA-VIDEO-AI-22 — تأیید انسانی و سقف هزینه.
+1. DANA-KONKUR-18 — انجام شد و در محیط توسعه/تست `TESTED` است.
+2. DANA-COUNSEL-20 — معوق؛ نیازمند دروازهٔ منبع رسمی برای هر رشته/دانشگاه.
+3. DANA-VIDEO-LIB-21 — معوق؛ نیازمند دروازهٔ حق نشر و برچسب منبع.
+4. DANA-VIDEO-AI-22 — معوق؛ نیازمند تأیید انسانی و سقف هزینه.
 5. DANA-RELEASE-29 — فقط با تأیید مالک.
 
 ---
