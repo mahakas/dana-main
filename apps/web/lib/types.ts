@@ -1147,6 +1147,8 @@ export interface SupportRequest {
   contactEmail: string | null;
   status: SupportStatus;
   adminNote: string | null;
+  userReply: string | null;
+  userRepliedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

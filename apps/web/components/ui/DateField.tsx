@@ -40,6 +40,7 @@ export function DateField({
   locale,
   minJalaliYear = 1300,
   allowFuture = false,
+  compact = false,
 }: {
   label: string;
   hint?: string;
@@ -50,6 +51,8 @@ export function DateField({
   minJalaliYear?: number;
   /** برای تاریخ‌های آینده (مثل تاریخ امتحان) سقف «امروز» گذاشته نشود. */
   allowFuture?: boolean;
+  /** نمایش فشرده برای نوارهای فیلتر. */
+  compact?: boolean;
 }) {
   if (locale === "en") {
     return (
@@ -61,6 +64,7 @@ export function DateField({
         max={allowFuture ? undefined : todayIso()}
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        className={compact ? "h-9 text-xs" : undefined}
       />
     );
   }
@@ -71,6 +75,8 @@ export function DateField({
       value={value}
       onChange={onChange}
       minJalaliYear={minJalaliYear}
+      allowFuture={allowFuture}
+      compact={compact}
     />
   );
 }
@@ -96,12 +102,16 @@ function JalaliDateField({
   value,
   onChange,
   minJalaliYear,
+  allowFuture,
+  compact,
 }: {
   label: string;
   hint?: string;
   value: string;
   onChange: (iso: string) => void;
   minJalaliYear: number;
+  allowFuture: boolean;
+  compact: boolean;
 }) {
   const m = useMessages();
   const id = useId();
@@ -131,7 +141,8 @@ function JalaliDateField({
   }, [value]);
 
   const years: number[] = [];
-  for (let year = today.jy; year >= minJalaliYear; year -= 1) years.push(year);
+  const maxYear = today.jy + (allowFuture ? 3 : 0);
+  for (let year = maxYear; year >= minJalaliYear; year -= 1) years.push(year);
   const monthLength =
     parts.jy && parts.jm ? jalaliMonthLength(parts.jy, parts.jm) : 31;
   const days = Array.from({ length: monthLength }, (_, index) => index + 1);
@@ -146,15 +157,23 @@ function JalaliDateField({
     onChange(isoFromParts(merged));
   }
 
-  const selectClass =
-    "h-11 w-full rounded-[12px] border border-border bg-surface-2/45 px-2.5 text-sm text-text transition-all duration-200 hover:border-border-strong focus:border-primary focus:bg-surface focus:outline-none focus:ring-4 focus:ring-primary/12";
+  const selectClass = compact
+    ? "h-9 w-full rounded-md border border-border bg-surface px-1.5 text-xs text-text transition-all duration-200 hover:border-border-strong focus:border-primary focus:outline-none"
+    : "h-11 w-full rounded-[12px] border border-border bg-surface-2/45 px-2.5 text-sm text-text transition-all duration-200 hover:border-border-strong focus:border-primary focus:bg-surface focus:outline-none focus:ring-4 focus:ring-primary/12";
 
   return (
-    <div className="flex w-full flex-col gap-1.5">
-      <span className="text-sm font-semibold text-text" id={`${id}-label`}>
+    <div className={compact ? "flex w-full flex-col gap-1" : "flex w-full flex-col gap-1.5"}>
+      <span
+        className={compact ? "text-[11px] font-semibold text-text-muted" : "text-sm font-semibold text-text"}
+        id={`${id}-label`}
+      >
         {label}
       </span>
-      <div className="grid grid-cols-[1.1fr_1.3fr_1fr] gap-2" role="group" aria-labelledby={`${id}-label`}>
+      <div
+        className={compact ? "grid grid-cols-[1.1fr_1.3fr_1fr] gap-1.5" : "grid grid-cols-[1.1fr_1.3fr_1fr] gap-2"}
+        role="group"
+        aria-labelledby={`${id}-label`}
+      >
         <label className="flex flex-col gap-1">
           <span className="text-[10px] font-medium text-text-muted">{m.profile.dateYear}</span>
           <select

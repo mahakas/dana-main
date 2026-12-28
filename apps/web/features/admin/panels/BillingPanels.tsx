@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/Card";
+import { DateField } from "@/components/ui/DateField";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
 import { Input } from "@/components/ui/Input";
@@ -426,29 +427,11 @@ export function PaymentsPanel() {
             ))}
           </select>
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="payment-from" className="text-[11px] font-semibold text-text-muted">
-            {m.admin.paymentFromDate}
-          </label>
-          <input
-            id="payment-from"
-            type="date"
-            value={fromDate}
-            onChange={(event) => setFromDate(event.target.value)}
-            className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-text focus:border-primary focus:outline-none"
-          />
+        <div className="w-48">
+          <DateField compact label={m.admin.paymentFromDate} locale={locale} value={fromDate} onChange={setFromDate} />
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="payment-to" className="text-[11px] font-semibold text-text-muted">
-            {m.admin.paymentToDate}
-          </label>
-          <input
-            id="payment-to"
-            type="date"
-            value={toDate}
-            onChange={(event) => setToDate(event.target.value)}
-            className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-text focus:border-primary focus:outline-none"
-          />
+        <div className="w-48">
+          <DateField compact label={m.admin.paymentToDate} locale={locale} value={toDate} onChange={setToDate} />
         </div>
         <label className="flex h-9 items-center gap-1.5 text-xs text-text-muted">
           <input
@@ -1008,29 +991,11 @@ export function OrdersPanel() {
             ))}
           </select>
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="order-from" className="text-[11px] font-semibold text-text-muted">
-            {m.admin.paymentFromDate}
-          </label>
-          <input
-            id="order-from"
-            type="date"
-            value={fromDate}
-            onChange={(event) => setFromDate(event.target.value)}
-            className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-text focus:border-primary focus:outline-none"
-          />
+        <div className="w-48">
+          <DateField compact label={m.admin.paymentFromDate} locale={locale} value={fromDate} onChange={setFromDate} />
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="order-to" className="text-[11px] font-semibold text-text-muted">
-            {m.admin.paymentToDate}
-          </label>
-          <input
-            id="order-to"
-            type="date"
-            value={toDate}
-            onChange={(event) => setToDate(event.target.value)}
-            className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-text focus:border-primary focus:outline-none"
-          />
+        <div className="w-48">
+          <DateField compact label={m.admin.paymentToDate} locale={locale} value={toDate} onChange={setToDate} />
         </div>
       </div>
 
@@ -1546,18 +1511,13 @@ export function CouponsPanel() {
               inputMode="numeric"
               dir="ltr"
             />
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="coupon-expires" className="text-sm font-semibold text-text">
-                {m.admin.couponExpires}
-              </label>
-              <input
-                id="coupon-expires"
-                type="date"
-                value={expiresDate}
-                onChange={(event) => setExpiresDate(event.target.value)}
-                className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-text focus:border-primary focus:outline-none"
-              />
-            </div>
+            <DateField
+              label={m.admin.couponExpires}
+              allowFuture
+              locale={locale}
+              value={expiresDate}
+              onChange={setExpiresDate}
+            />
             <div className="sm:col-span-2">
               <Input
                 label={m.admin.settingsReason}
@@ -1760,18 +1720,13 @@ export function CouponsPanel() {
               inputMode="numeric"
               dir="ltr"
             />
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="coupon-edit-expires" className="text-sm font-semibold text-text">
-                {m.admin.couponExpires}
-              </label>
-              <input
-                id="coupon-edit-expires"
-                type="date"
-                value={editDraft.expiresDate}
-                onChange={(event) => setEditDraft({ ...editDraft, expiresDate: event.target.value })}
-                className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-text focus:border-primary focus:outline-none"
-              />
-            </div>
+            <DateField
+              label={m.admin.couponExpires}
+              allowFuture
+              locale={locale}
+              value={editDraft.expiresDate}
+              onChange={(iso) => setEditDraft({ ...editDraft, expiresDate: iso })}
+            />
             <div className="flex flex-col gap-1.5">
               <label htmlFor="coupon-edit-active" className="text-sm font-semibold text-text">
                 {m.admin.planActive}
@@ -2053,29 +2008,11 @@ export function RefundsPanel({ currentUserId }: { currentUserId: string | null }
             className="h-9 text-xs"
           />
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="refund-from" className="text-[11px] font-semibold text-text-muted">
-            {m.admin.paymentFromDate}
-          </label>
-          <input
-            id="refund-from"
-            type="date"
-            value={fromDate}
-            onChange={(event) => setFromDate(event.target.value)}
-            className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-text focus:border-primary focus:outline-none"
-          />
+        <div className="w-48">
+          <DateField compact label={m.admin.paymentFromDate} locale={locale} value={fromDate} onChange={setFromDate} />
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="refund-to" className="text-[11px] font-semibold text-text-muted">
-            {m.admin.paymentToDate}
-          </label>
-          <input
-            id="refund-to"
-            type="date"
-            value={toDate}
-            onChange={(event) => setToDate(event.target.value)}
-            className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-text focus:border-primary focus:outline-none"
-          />
+        <div className="w-48">
+          <DateField compact label={m.admin.paymentToDate} locale={locale} value={toDate} onChange={setToDate} />
         </div>
       </div>
 

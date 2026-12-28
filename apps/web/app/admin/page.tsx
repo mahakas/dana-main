@@ -34,7 +34,7 @@ import { subscribeSessionEvents } from "@/lib/session-channel";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/format";
 import { useMessages } from "@/lib/locale-context";
-import type { AdminMember } from "@/lib/types";
+import type { AdminMember, AdminOverview } from "@/lib/types";
 
 type AuthStage = "checking" | "guest" | "member" | "denied" | "error";
 
@@ -55,6 +55,7 @@ function AdminConsole() {
   const [member, setMember] = useState<AdminMember | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [tabBadges, setTabBadges] = useState<Partial<Record<AdminTab, number>>>({});
 
   async function checkAuth() {
     if (!readToken()) {
@@ -187,6 +188,27 @@ function AdminConsole() {
   const tab: AdminTab = adminTabs.some((item) => item.value === requestedTab)
     ? (requestedTab as AdminTab)
     : fallbackTab;
+
+  // شمار کارهای در انتظار کنار تب‌های سایدبار (پشتیبانی، درخواست نقش، بازپرداخت، سفارش).
+  // تب‌هایی که مجوزشان را نداریم یا خطا می‌دهند بی‌نشان می‌مانند.
+  useEffect(() => {
+    if (authStage !== "member") return;
+    let cancelled = false;
+    apiFetch<AdminOverview>("/admin/overview")
+      .then((data) => {
+        if (cancelled) return;
+        setTabBadges({
+          support: data.tasks.openSupport,
+          roleRequests: data.tasks.pendingRoleRequests,
+          refunds: data.tasks.pendingRefunds,
+          orders: data.tasks.pendingOrders,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [authStage, tab]);
 
   const tabHref = (value: AdminTab) => `/admin?tab=${value}`;
 
@@ -326,6 +348,7 @@ function AdminConsole() {
                 onNavigate={closeMenu}
                 member={member}
                 onLogout={() => void handleLogout()}
+                badges={tabBadges}
               />
             </aside>
 
@@ -350,6 +373,7 @@ function AdminConsole() {
                     onNavigate={closeMenu}
                     member={member}
                     onLogout={() => void handleLogout()}
+                    badges={tabBadges}
                   />
                 </aside>
               </div>

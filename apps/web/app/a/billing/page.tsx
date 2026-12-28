@@ -448,7 +448,8 @@ export default function BillingPage() {
           ) : (
             <div className="grid items-stretch gap-4 md:grid-cols-3">
               {plans.map((plan, index) => {
-                const highlighted = index === 1;
+                const isCurrent = (user?.plan ?? "free") === plan.code;
+                const highlighted = index === 1 && !isCurrent;
                 return (
                   <div
                     key={plan.id}
@@ -470,9 +471,14 @@ export default function BillingPage() {
                         {m.billing.popular}
                       </span>
                     ) : null}
-                    <h3 className="relative mt-2 flex items-center gap-2 text-base font-extrabold text-text">
+                    <h3 className="relative mt-2 flex flex-wrap items-center gap-2 text-base font-extrabold text-text">
                       {highlighted ? <Icon name="spark" size={16} className="text-link" /> : null}
                       {plan.title}
+                      {isCurrent ? (
+                        <span className="rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-[10px] font-bold text-success">
+                          {m.billing.currentPlanBadge}
+                        </span>
+                      ) : null}
                     </h3>
                     <p className="relative mt-2 text-2xl font-extrabold tabular-nums text-text">
                       {plan.priceRial === 0 ? m.common.free : formatToman(plan.priceRial, locale, m.common.toman)}
@@ -502,7 +508,11 @@ export default function BillingPage() {
                       disabled={plan.priceRial === 0}
                       onClick={() => void buyPlan(plan)}
                     >
-                      {plan.priceRial === 0 ? m.common.free : m.billing.choose}
+                      {plan.priceRial === 0
+                        ? m.common.free
+                        : isCurrent
+                          ? m.billing.renew
+                          : m.billing.choose}
                     </Button>
                   </div>
                 );
