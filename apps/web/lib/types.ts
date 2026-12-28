@@ -92,6 +92,8 @@ export interface ChatMessage {
   sources?: ChatSource[];
   /** فایل‌های پیوست‌شده به پیام کاربر (عکس/PDF مستقیم در چت). */
   materials?: { id: string; title: string }[];
+  /** بازخورد خود کاربر به این پاسخ معلم (مفید/نامفید و توضیح اختیاری). */
+  feedback?: { rating: number; comment: string | null };
 }
 
 export type ChatMode = "step" | "socratic";
@@ -872,10 +874,23 @@ export interface TeacherClassMember {
   lastQuizScore: number | null;
 }
 
+export interface TeacherWeakPoint {
+  prompt: string;
+  studentsCount: number;
+  wrongTotal: number;
+}
+
+export interface TeacherClassWeakPoints {
+  available: boolean;
+  minStudents: number;
+  items: TeacherWeakPoint[];
+}
+
 export interface TeacherClassDetail {
   id: string;
   name: string;
   createdAt: string | null;
+  weakPoints?: TeacherClassWeakPoints;
   members: TeacherClassMember[];
 }
 
@@ -1149,6 +1164,22 @@ export interface SupportRequest {
   adminNote: string | null;
   userReply: string | null;
   userRepliedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminFeedbackItem {
+  id: string;
+  messageId: string;
+  rating: number;
+  comment: string | null;
+  status: "new" | "reviewed" | "dismissed";
+  messageContent: string;
+  threadTitle: string | null;
+  userName: string | null;
+  userPhone: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

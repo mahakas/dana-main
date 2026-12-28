@@ -248,6 +248,9 @@ export interface MessageRow {
   tokens_out?: number | null;
   model?: string | null;
   created_at: string | Date;
+  /** فقط در فهرست پیام‌ها: بازخورد خود کاربر به این پیام. */
+  feedback_rating?: number | null;
+  feedback_comment?: string | null;
 }
 
 /** پاسخ ناتمام (قطع/خطای تولید) در attachments با { partial: true } علامت می‌خورد. */
@@ -328,6 +331,7 @@ export function toChatMessage(row: MessageRow): {
   partial: boolean;
   sources: ChatSource[];
   materials: ChatAttachmentMaterial[];
+  feedback?: { rating: number; comment: string | null };
 } {
   return {
     id: row.id,
@@ -337,6 +341,9 @@ export function toChatMessage(row: MessageRow): {
     partial: isPartialMessage(row.attachments),
     sources: parseChatSources(row.attachments),
     materials: parseChatAttachmentMaterials(row.attachments),
+    ...(row.feedback_rating != null
+      ? { feedback: { rating: row.feedback_rating, comment: row.feedback_comment ?? null } }
+      : {}),
   };
 }
 

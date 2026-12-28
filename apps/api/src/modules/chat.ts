@@ -17,6 +17,7 @@ import { PaginationSchema } from "@dana/shared";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import type { RouteDeps } from "../app.js";
+import { writeAudit } from "../lib/audit.js";
 import { currentUser } from "../lib/auth.js";
 import { audioExtensionFromMagic, MediaProcessingError } from "../lib/audio.js";
 import { decodeCursor, encodeCursor } from "../lib/pagination.js";
@@ -62,6 +63,44 @@ import { isPartialMessage, parseChatAttachmentMaterials, toChatMessage, toThread
 import { parseInput } from "../lib/validate.js";
 
 const IdParamsSchema = z.object({ id: z.string().uuid("شناسه گفتگو معتبر نیست") });
+const MessageIdParamsSchema = z.object({ id: z.string().uuid("شناسه پیام معتبر نیست") });
+const FeedbackIdParamsSchema = z.object({ id: z.string().uuid("شناسه بازخورد معتبر نیست") });
+
+const FeedbackSchema = z
+  .object({
+    rating: z.union([z.literal(1), z.literal(-1)]),
+    comment: z.string().trim().max(500, "توضیح حداکثر ۵۰۰ نویسه است").optional(),
+  })
+  .strict();
+
+const AdminFeedbackQuerySchema = z
+  .object({
+    status: z.enum(["new", "reviewed", "dismissed"]).optional(),
+    rating: z.enum(["up", "down"]).optional(),
+    limit: z.coerce.number().int().min(1).max(50).optional(),
+    offset: z.coerce.number().int().min(0).max(100000).optional(),
+  })
+  .strict();
+
+const AdminFeedbackUpdateSchema = z
+  .object({ status: z.enum(["reviewed", "dismissed"]) })
+  .strict();
+
+interface AdminFeedbackRow {
+  id: string;
+  message_id: string;
+  rating: number;
+  comment: string | null;
+  status: string;
+  created_at: string | Date;
+  updated_at: string | Date;
+  reviewed_at: string | Date | null;
+  message_content: string;
+  thread_title: string | null;
+  user_name: string | null;
+  user_phone: string | null;
+  reviewed_by_name: string | null;
+}
 
 const CreateThreadSchema = z.object({
   title: z.string().trim().max(120, "عنوان حداکثر ۱۲۰ نویسه است").optional(),
@@ -258,13 +297,17 @@ export async function registerChatRoutes(app: FastifyInstance, deps: RouteDeps):
     await loadOwnedThread(deps, id, user.id);
     const query = parseInput(PaginationSchema, request.query);
     const cursor = decodeCursor(query.cursor);
+    // بازخورد خود کاربر به هر پیام همراه فهرست می‌آید تا دکمه‌ها وضعیت درست را نشان دهند.
     const result = await db.query<MessageRow>(
-      `SELECT id, thread_id, role, content, attachments, created_at FROM chat_messages
-       WHERE thread_id = $1 AND role <> 'system'
-         AND ($2::timestamptz IS NULL OR (created_at, id) > ($2::timestamptz, $3::uuid))
-       ORDER BY created_at ASC, id ASC
-       LIMIT $4`,
-      [id, cursor?.createdAt ?? null, cursor?.id ?? null, query.limit],
+      `SELECT m.id, m.thread_id, m.role, m.content, m.attachments, m.created_at,
+              f.rating AS feedback_rating, f.comment AS feedback_comment
+         FROM chat_messages m
+         LEFT JOIN chat_message_feedback f ON f.message_id = m.id AND f.user_id = $5
+        WHERE m.thread_id = $1 AND m.role <> 'system'
+          AND ($2::timestamptz IS NULL OR (m.created_at, m.id) > ($2::timestamptz, $3::uuid))
+        ORDER BY m.created_at ASC, m.id ASC
+        LIMIT $4`,
+      [id, cursor?.createdAt ?? null, cursor?.id ?? null, query.limit, user.id],
     );
     const last = result.rows[result.rows.length - 1];
     return reply.send({
@@ -891,6 +934,145 @@ export async function registerChatRoutes(app: FastifyInstance, deps: RouteDeps):
     }
     return { text };
   });
+
+  /** ثبت/به‌روزرسانی بازخورد مفید/نامفید کاربر به یک پاسخ معلم در گفتگوی خودش. */
+  app.put(
+    "/v1/chat/messages/:id/feedback",
+    { preHandler: [app.authenticate] },
+    async (request, reply) => {
+      const user = currentUser(request);
+      const { id } = parseInput(MessageIdParamsSchema, request.params);
+      const body = parseInput(FeedbackSchema, request.body);
+      const owned = await db.query<{ id: string; role: string }>(
+        `SELECT m.id, m.role
+           FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id
+          WHERE m.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL AND t.context = 'general'`,
+        [id, user.id],
+      );
+      const message = owned.rows[0];
+      if (!message) throw notFound("پیام پیدا نشد.");
+      if (message.role !== "assistant") {
+        throw badRequest("بازخورد فقط برای پاسخ معلم ثبت می‌شود.");
+      }
+      const comment = body.comment && body.comment.length > 0 ? body.comment : null;
+      const saved = await db.query<{
+        message_id: string;
+        rating: number;
+        comment: string | null;
+        updated_at: string | Date;
+      }>(
+        `INSERT INTO chat_message_feedback (message_id, user_id, rating, comment)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (message_id, user_id)
+         DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, updated_at = now()
+         RETURNING message_id, rating, comment, updated_at`,
+        [id, user.id, body.rating, comment],
+      );
+      const row = saved.rows[0];
+      if (!row) {
+        throw problem({ status: 500, title: "خطای سرور", detail: "ثبت بازخورد ناموفق بود." });
+      }
+      return reply.send({
+        messageId: row.message_id,
+        rating: row.rating,
+        comment: row.comment,
+        updatedAt: toIsoString(row.updated_at) ?? new Date().toISOString(),
+      });
+    },
+  );
+
+  /** فهرست بازخورد پاسخ‌ها برای ادمین؛ فقط متن پاسخ و فراداده، بدون کل گفتگو. */
+  app.get(
+    "/v1/admin/feedback",
+    { preHandler: [app.authenticate, app.requireAdmin("content.read")] },
+    async (request, reply) => {
+      const query = parseInput(AdminFeedbackQuerySchema, request.query);
+      const status = query.status ?? null;
+      const rating = query.rating === "down" ? -1 : query.rating === "up" ? 1 : null;
+      const limit = query.limit ?? 20;
+      const offset = query.offset ?? 0;
+      const countsResult = await db.query<{ new: number | string; reviewed: number | string; dismissed: number | string }>(
+        `SELECT count(*) FILTER (WHERE status = 'new')::int AS new,
+                count(*) FILTER (WHERE status = 'reviewed')::int AS reviewed,
+                count(*) FILTER (WHERE status = 'dismissed')::int AS dismissed
+           FROM chat_message_feedback`,
+      );
+      const countsRow = countsResult.rows[0];
+      const counts = {
+        new: Number(countsRow?.new ?? 0),
+        reviewed: Number(countsRow?.reviewed ?? 0),
+        dismissed: Number(countsRow?.dismissed ?? 0),
+      };
+      const total = status ? counts[status] : counts.new + counts.reviewed + counts.dismissed;
+      const result = await db.query<AdminFeedbackRow>(
+        `SELECT f.id, f.message_id, f.rating, f.comment, f.status, f.created_at, f.updated_at,
+                f.reviewed_at, m.content AS message_content, t.title AS thread_title,
+                u.name AS user_name, u.phone AS user_phone, r.name AS reviewed_by_name
+           FROM chat_message_feedback f
+           JOIN chat_messages m ON m.id = f.message_id
+           JOIN chat_threads t ON t.id = m.thread_id
+           JOIN users u ON u.id = f.user_id
+           LEFT JOIN users r ON r.id = f.reviewed_by
+          WHERE ($1::text IS NULL OR f.status = $1)
+            AND ($2::int IS NULL OR f.rating = $2)
+          ORDER BY f.created_at DESC, f.id DESC
+          LIMIT $3 OFFSET $4`,
+        [status, rating, limit, offset],
+      );
+      return reply.send({
+        total,
+        counts,
+        items: result.rows.map((row) => ({
+          id: row.id,
+          messageId: row.message_id,
+          rating: row.rating,
+          comment: row.comment,
+          status: row.status,
+          messageContent: row.message_content,
+          threadTitle: row.thread_title,
+          userName: row.user_name,
+          userPhone: row.user_phone,
+          reviewedByName: row.reviewed_by_name ?? null,
+          reviewedAt: toIsoString(row.reviewed_at),
+          createdAt: toIsoString(row.created_at) ?? "",
+          updatedAt: toIsoString(row.updated_at) ?? "",
+        })),
+      });
+    },
+  );
+
+  /** تعیین وضعیت بازخورد توسط ادمین (بررسی‌شده یا ردشده) با ثبت در گزارش ممیزی. */
+  app.patch(
+    "/v1/admin/feedback/:id",
+    { preHandler: [app.authenticate, app.requireAdmin("content.write")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const { id } = parseInput(FeedbackIdParamsSchema, request.params);
+      const body = parseInput(AdminFeedbackUpdateSchema, request.body);
+      const result = await db.query<{ id: string; status: string; reviewed_at: string | Date | null }>(
+        `UPDATE chat_message_feedback
+            SET status = $2, reviewed_by = $3, reviewed_at = now(), updated_at = now()
+          WHERE id = $1
+          RETURNING id, status, reviewed_at`,
+        [id, body.status, actor.id],
+      );
+      const row = result.rows[0];
+      if (!row) throw notFound("بازخورد پیدا نشد.");
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "feedback.update",
+        entity: "chat_message_feedback",
+        entityId: row.id,
+        diff: { status: body.status, adminReason: request.adminReason },
+        ip: request.ip,
+      });
+      return reply.send({
+        id: row.id,
+        status: row.status,
+        reviewedAt: toIsoString(row.reviewed_at),
+      });
+    },
+  );
 }
 
 function readMaterialIds(attachments: unknown): string[] {

@@ -72,6 +72,12 @@ interface LessonRow {
   updated_at?: string | Date;
 }
 
+export interface WeakPointItem {
+  prompt: string;
+  studentsCount: number;
+  wrongTotal: number;
+}
+
 export interface LessonQuizItem {
   question: string;
   options: [string, string, string, string];
@@ -202,6 +208,39 @@ export async function registerTeacherRoutes(app: FastifyInstance, deps: RouteDep
     });
   };
 
+  /**
+   * نقاط ضعف تجمیعی کلاس از دفترچهٔ اشتباهات (فقط اشتباه‌های باز و حل‌نشده).
+   * برای حریم دانش‌آموز، گزارش فقط وقتی نمایش داده می‌شود که کلاس حداقل ۵ عضو
+   * داشته باشد و هر نقطهٔ ضعف دست‌کم بین ۲ دانش‌آموز مشترک باشد؛ هیچ شناسه یا
+   * نام دانش‌آموزی در خروجی نیست.
+   */
+  const loadWeakPoints = async (classId: string, memberCount: number) => {
+    if (memberCount < 5) return { available: false, minStudents: 5, items: [] as WeakPointItem[] };
+    const result = await db.query<{ prompt: string; students: number | string; wrong_total: number | string }>(
+      `SELECT me.prompt,
+              count(DISTINCT me.user_id)::int AS students,
+              sum(me.wrong_count)::int AS wrong_total
+         FROM mistake_entries me
+         JOIN class_members cm
+           ON cm.student_user_id = me.user_id AND cm.class_id = $1 AND cm.removed_at IS NULL
+        WHERE me.resolved_at IS NULL
+        GROUP BY me.prompt
+       HAVING count(DISTINCT me.user_id) >= 2
+        ORDER BY students DESC, wrong_total DESC, max(me.last_wrong_at) DESC
+        LIMIT 6`,
+      [classId],
+    );
+    return {
+      available: true,
+      minStudents: 5,
+      items: result.rows.map((row) => ({
+        prompt: row.prompt.slice(0, 300),
+        studentsCount: Number(row.students),
+        wrongTotal: Number(row.wrong_total),
+      })),
+    };
+  };
+
   const buildMemberSummaries = async (classId: string) => {
     const result = await db.query<MemberRow>(
       `SELECT cm.student_user_id, cm.joined_at, u.name, u.grade_level, u.role
@@ -285,10 +324,12 @@ export async function registerTeacherRoutes(app: FastifyInstance, deps: RouteDep
     requireTeacher(user.role);
     const klass = await loadOwnedClass(user.id, id);
     const members = await buildMemberSummaries(klass.id);
+    const weakPoints = await loadWeakPoints(klass.id, members.length);
     return reply.send({
       id: klass.id,
       name: klass.name,
       createdAt: toIso(klass.created_at),
+      weakPoints,
       members: members.map((member) => ({
         student: member.student,
         joinedAt: member.joinedAt,
@@ -366,6 +407,15 @@ export async function registerTeacherRoutes(app: FastifyInstance, deps: RouteDep
           `${member.masteredCount}/${member.totalTopics}`,
           member.lastQuizScore === null ? "—" : `${member.lastQuizScore}٪`,
         ]),
+      });
+    }
+    const weakPoints = await loadWeakPoints(klass.id, members.length);
+    if (weakPoints.available && weakPoints.items.length > 0) {
+      lines.push({ kind: "heading", text: "نقاط ضعف مشترک کلاس" });
+      lines.push({
+        kind: "table",
+        headers: ["نقطه ضعف مشترک", "تعداد دانش‌آموز", "بار خطا"],
+        rows: weakPoints.items.map((item) => [item.prompt, `${item.studentsCount}`, `${item.wrongTotal}`]),
       });
     }
     for (const member of members) {

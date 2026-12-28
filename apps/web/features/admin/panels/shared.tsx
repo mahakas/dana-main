@@ -42,6 +42,7 @@ export type AdminTab =
   | "overview"
   | "broadcast"
   | "audit"
+  | "feedback"
   | "users"
   | "paymentCards"
   | "payments"

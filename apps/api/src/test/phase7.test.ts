@@ -865,9 +865,74 @@ describe("نقش معلم و کلاس", () => {
       headers: bearer(ownerApp, TEACHER_ID),
     });
     expect(owned.statusCode).toBe(200);
-    const body = owned.json() as { members: Array<{ student: { id: string }; lastQuizScore: number | null }> };
+    const body = owned.json() as {
+      members: Array<{ student: { id: string }; lastQuizScore: number | null }>;
+      weakPoints: { available: boolean; minStudents: number; items: unknown[] };
+    };
     expect(body.members[0]?.student.id).toBe(TARGET_USER_ID);
     expect(body.members[0]?.lastQuizScore).toBe(80);
+    // با یک عضو، گزارش نقاط ضعف کلاس به‌دلیل حداقل ۵ دانش‌آموز نمایش داده نمی‌شود.
+    expect(body.weakPoints).toEqual({ available: false, minStudents: 5, items: [] });
     await ownerApp.close();
+  });
+
+  it("نقاط ضعف کلاس فقط برای کلاس با حداقل ۵ عضو به‌صورت تجمیعی برمی‌گردد", async () => {
+    const classRow = {
+      id: CLASS_ID,
+      teacher_user_id: TEACHER_ID,
+      name: "ریاضی نهم",
+      join_code_hash: hashOtp("ABC234"),
+      created_at: ISO_NOW,
+    };
+    const ownedHandler: FakeHandler = (sql) =>
+      sql.includes("SELECT * FROM teacher_classes WHERE id = $1 AND teacher_user_id = $2")
+        ? { rows: [classRow] }
+        : undefined;
+    const member = {
+      student_user_id: TARGET_USER_ID,
+      joined_at: ISO_NOW,
+      name: "دانش‌آموز",
+      grade_level: "نهم",
+      role: "student",
+    };
+    const membersHandler: FakeHandler = (sql) =>
+      sql.includes("FROM class_members cm JOIN users") ? { rows: [member, member, member, member, member] } : undefined;
+    const weakPointsHandler: FakeHandler = (sql, params) =>
+      sql.includes("FROM mistake_entries me") &&
+      sql.includes("HAVING count(DISTINCT me.user_id) >= 2") &&
+      params[0] === CLASS_ID
+        ? { rows: [{ prompt: "حل معادلهٔ درجه دو", students: 3, wrong_total: 7 }] }
+        : undefined;
+    const db = fakeDb(
+      ownedHandler,
+      membersHandler,
+      weakPointsHandler,
+      usersHandler,
+      ...gamificationHandlers(),
+      ...progressHandlers(),
+      catchAllHandler,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "GET",
+      url: `/v1/teacher/classes/${CLASS_ID}`,
+      headers: bearer(app, TEACHER_ID),
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as {
+      weakPoints: {
+        available: boolean;
+        minStudents: number;
+        items: Array<{ prompt: string; studentsCount: number; wrongTotal: number }>;
+      };
+    };
+    expect(body.weakPoints).toEqual({
+      available: true,
+      minStudents: 5,
+      items: [{ prompt: "حل معادلهٔ درجه دو", studentsCount: 3, wrongTotal: 7 }],
+    });
+    const aggregate = db.queries.find((query) => query.sql.includes("FROM mistake_entries me"));
+    expect(aggregate?.params).toEqual([CLASS_ID]);
+    await app.close();
   });
 });

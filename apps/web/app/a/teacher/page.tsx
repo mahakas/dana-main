@@ -13,6 +13,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Input } from "@/components/ui/Input";
 import { apiFetch, apiFetchBlob } from "@/lib/api";
 import { errorMessage, formatNumber, normalizeAlphanumericCode } from "@/lib/format";
+import { fill } from "@/lib/i18n";
 import { useLocale, useMessages } from "@/lib/locale-context";
 import type {
   Material,
@@ -539,6 +540,46 @@ export default function TeacherPage() {
               })}
             </ul>
           )}
+
+          <div className="mt-6 border-t border-border/70 pt-5">
+            <h3 className="flex items-center gap-2 text-sm font-extrabold text-text">
+              <Icon name="target" size={16} className="text-warning" />
+              {m.teacherSpace.weakPointsTitle}
+            </h3>
+            <p className="mt-1 text-xs leading-6 text-text-muted">{m.teacherSpace.weakPointsHint}</p>
+            {selected.weakPoints && !selected.weakPoints.available ? (
+              <p className="mt-3 rounded-[12px] border border-dashed border-border bg-surface-2/40 px-3 py-2.5 text-xs text-text-muted">
+                {fill(m.teacherSpace.weakPointsNeedMore, {
+                  count: formatNumber(selected.weakPoints.minStudents, locale),
+                })}
+              </p>
+            ) : selected.weakPoints && selected.weakPoints.items.length === 0 ? (
+              <p className="mt-3 text-xs text-text-muted">{m.teacherSpace.weakPointsEmpty}</p>
+            ) : selected.weakPoints ? (
+              <ul className="mt-3 space-y-2">
+                {selected.weakPoints.items.map((item, index) => (
+                  <li
+                    key={`weak-${index}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-border bg-surface-2/35 px-3 py-2.5 text-xs"
+                  >
+                    <span className="min-w-0 flex-1 font-semibold text-text">{item.prompt}</span>
+                    <span className="flex shrink-0 flex-wrap gap-1.5 text-[11px] text-text-muted">
+                      <span className="rounded-full border border-warning/25 bg-warning/10 px-2 py-0.5">
+                        {fill(m.teacherSpace.weakPointsStudents, {
+                          count: formatNumber(item.studentsCount, locale),
+                        })}
+                      </span>
+                      <span className="rounded-full border border-border px-2 py-0.5">
+                        {fill(m.teacherSpace.weakPointsWrongs, {
+                          count: formatNumber(item.wrongTotal, locale),
+                        })}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
         </Card>
         </Reveal>
       ) : isTeacher ? (

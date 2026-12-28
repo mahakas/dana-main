@@ -15,6 +15,12 @@ import { DateField } from "@/components/ui/DateField";
 import { Icon } from "@/components/ui/Icon";
 import { Input } from "@/components/ui/Input";
 import { apiFetch } from "@/lib/api";
+import {
+  DEFAULT_A11Y_SETTINGS,
+  loadA11ySettings,
+  saveA11ySettings,
+  type A11ySettings,
+} from "@/lib/a11y";
 import { deleteAccount, logoutAll } from "@/lib/auth";
 import { badgeLabel } from "@/lib/badges";
 import { cn } from "@/lib/cn";
@@ -60,6 +66,17 @@ export default function ProfilePage() {
   const [consentsError, setConsentsError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [a11y, setA11y] = useState<A11ySettings>(DEFAULT_A11Y_SETTINGS);
+
+  useEffect(() => {
+    if (hydrated) setA11y(loadA11ySettings());
+  }, [hydrated]);
+
+  function toggleA11y(key: keyof A11ySettings) {
+    const next = { ...a11y, [key]: !a11y[key] };
+    setA11y(next);
+    saveA11ySettings(next);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -575,6 +592,66 @@ export default function ProfilePage() {
           </Reveal>
 
           <Reveal y={10} delay={0.055}>
+            <Card>
+              <CardTitle className="flex items-center gap-2">
+                <Icon name="settings" size={17} className="text-iris" />
+                {m.profile.a11yTitle}
+              </CardTitle>
+              <CardDescription>{m.profile.a11yBody}</CardDescription>
+              <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    ["reduceMotion", m.profile.a11yReduceMotion, m.profile.a11yReduceMotionHint],
+                    ["highContrast", m.profile.a11yHighContrast, m.profile.a11yHighContrastHint],
+                    [
+                      "comfortableReading",
+                      m.profile.a11yComfortableReading,
+                      m.profile.a11yComfortableReadingHint,
+                    ],
+                    ["focusMode", m.profile.a11yFocusMode, m.profile.a11yFocusModeHint],
+                  ] as Array<[keyof A11ySettings, string, string]>
+                ).map(([key, label, hint]) => {
+                  const active = a11y[key];
+                  return (
+                    <li key={key}>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={active}
+                        disabled={!hydrated}
+                        onClick={() => toggleA11y(key)}
+                        className={cn(
+                          "flex w-full items-start justify-between gap-3 rounded-[14px] border p-3 text-start transition-colors disabled:opacity-60",
+                          active
+                            ? "border-primary/35 bg-primary-soft/60"
+                            : "border-border hover:bg-surface-2",
+                        )}
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-xs font-extrabold text-text">{label}</span>
+                          <span className="mt-0.5 block text-[11px] leading-5 text-text-muted">{hint}</span>
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "mt-0.5 flex h-5 w-9 shrink-0 items-center rounded-full border p-0.5 transition-colors",
+                            active
+                              ? "justify-end border-primary bg-primary"
+                              : "justify-start border-border-strong bg-surface-2",
+                          )}
+                        >
+                          <span className="h-3.5 w-3.5 rounded-full bg-white shadow-sm" />
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-3 text-[11px] leading-5 text-text-muted">{m.profile.a11yLocalNote}</p>
+            </Card>
+          </Reveal>
+
+          <Reveal y={10} delay={0.06}>
             <Card>
               <CardTitle className="flex items-center gap-2">
                 <Icon name="lock" size={17} className="text-aqua" />

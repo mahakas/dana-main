@@ -112,3 +112,16 @@
 | DANA-MISTAKE-23 | دفترچهٔ اشتباهات و تمرین هدفمند (برش اول نسل بعدی) | TESTED (واحد + typecheck + Dry-Run مهاجرت؛ E2E/UI نه) | `0039_mistake_notebook.sql`، `modules/mistakes.ts`، `/a/mistakes`، گواهی در `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-mistake-notebook/` |
 | WP-MISTAKE-P1-REST | بقیهٔ موارد P1/P2 Roadmap: ارزیابی تشخیصی، بازخورد مرحله‌ای، بستهٔ آفلاین، گزارش کلاس، نقشهٔ مفهومی، حلقهٔ بازخورد | NOT_STARTED (باقی‌مانده) | `FEATURE_RESEARCH.md` |
 | WP-MISTAKE-E2E | E2E مرورگر و مشاهدهٔ UI صفحهٔ `/a/mistakes` | NOT_STARTED | نیازمند اجرای سرویس‌های زنده و اجرای `scripts/migrate.sh` |
+
+---
+
+## به‌روزرسانی نسل بعدی — بستهٔ ۱ (۲۰۲۶-۱۲-۲۸)
+
+| شناسه | موضوع | وضعیت | شاهد |
+| --- | --- | --- | --- |
+| DANA-FEEDBACK-26 | بازخورد مفید/نامفید به پاسخ معلم + زبانهٔ بازبینی ادمین | TESTED (واحد + Playwright روی UI و ادمین) | `0042_chat_feedback.sql`، `modules/chat.ts`، `MessageFeedback.tsx`، `FeedbackPanel.tsx`، `feedback.test.ts` (۵ تست)، شواهد در `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-nextgen-batch/` |
+| DANA-CLASS-WEAKPOINTS-27 | نقاط ضعف مشترک کلاس (حداقل ۵ عضو، تجمیعی، بدون شناسه) در API/گزارش/صفحهٔ معلم | TESTED در API (تست واحد + typecheck)؛ UI مرورگر دیده نشد | `modules/teacher.ts`، تست phase7 (۱۸ تست)، `weakPoints` در `types.ts` و `/a/teacher` |
+| DANA-A11Y-28 | تنظیمات محلی دسترس‌پذیری و تمرکز (کاهش حرکت، کنتراست، متن راحت‌خوان، حالت تمرکز) | TESTED (typecheck + Playwright: ماندگاری پس از reload) | `lib/a11y.ts`، `layout.tsx`، `globals.css`، `/a/profile`، `use-reduced-motion-safe.ts` |
+| WP-NEXTGEN-BLOCKED | پیامک واقعی و درگاه پرداخت واقعی | BLOCKED (عدم دسترسی مالک به پنل‌ها) | طبق درخواست مالک انجام نشد |
+| WP-NEXTGEN-ROADMAP-REST | ارزیابی تشخیصی، بازخورد مرحله‌ای، بستهٔ آفلاین، نقشهٔ مفهومی، push، همگام‌سازی آفلاین، نوشتار فارسی | NOT_STARTED (باقی‌مانده) | `FEATURE_RESEARCH.md` |
+| WP-NEXTGEN-VERIFY | typecheck وب/API، تست‌های واحد، buildها، Playwright چت/ادمین/پروفایل | PASSED | `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-nextgen-batch/README.md` |

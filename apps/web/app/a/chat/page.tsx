@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/Toast";
 import { ChatActionButton, ChatBubble } from "@/components/chat/ChatBubble";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { Composer } from "@/components/chat/Composer";
+import { MessageFeedback } from "@/components/chat/MessageFeedback";
 import { ThreadsPanel } from "@/components/chat/ThreadsPanel";
 import { WelcomePanel } from "@/components/chat/WelcomePanel";
 import { ApiError, apiFetch, apiStream, apiUploadForm, uploadMaterialFile, type UploadProgress } from "@/lib/api";
@@ -701,6 +702,11 @@ export default function ChatPage() {
                               >
                                 {m.chat.similarExample}
                               </ChatActionButton>
+                              <MessageFeedback
+                                messageId={message.id}
+                                initial={message.feedback ?? null}
+                                disabled={streaming || creatingThread}
+                              />
                             </>
                           ) : undefined
                         }

@@ -489,3 +489,65 @@
     scroll-behavior: auto;
   }
 }
+
+/*
+ * تنظیمات دسترس‌پذیری از پروفایل (فقط روی همین مرورگر).
+ * data-a11y-* روی <html> پیش از اولین رنگ‌آمیزی اعمال می‌شود.
+ */
+html[data-a11y-motion="reduce"] *,
+html[data-a11y-motion="reduce"] *::before,
+html[data-a11y-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-a11y-motion="reduce"] {
+  scroll-behavior: auto;
+}
+
+html[data-a11y-contrast="high"] {
+  --text-muted: 55 68 92;
+  --border: 150 164 188;
+  --border-strong: 90 106 134;
+}
+
+html[data-a11y-contrast="high"][data-theme="dark"] {
+  --text-muted: 203 214 235;
+  --border: 92 112 150;
+  --border-strong: 134 154 192;
+}
+
+html[data-a11y-contrast="high"] :focus-visible {
+  outline-width: 3px;
+  outline-offset: 3px;
+}
+
+html[data-a11y-reading="comfortable"] {
+  font-size: 106.25%;
+}
+
+html[data-a11y-reading="comfortable"] body {
+  line-height: 2.05;
+  letter-spacing: 0.01em;
+}
+
+html[data-a11y-reading="comfortable"][lang="en"] body {
+  line-height: 1.9;
+}
+
+html[data-a11y-focus="mode"] .marquee,
+html[data-a11y-focus="mode"] .orbit-spin,
+html[data-a11y-focus="mode"] .animate-dana-float,
+html[data-a11y-focus="mode"] .animate-dana-orb {
+  display: none !important;
+}
+
+html[data-a11y-focus="mode"] * {
+  backdrop-filter: none !important;
+}
+
+html[data-a11y-focus="mode"] body {
+  background-image: none !important;
+}

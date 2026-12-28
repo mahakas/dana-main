@@ -29,7 +29,7 @@ export function buildAdminGroups(
       .map((value) => tabs.find((tab) => tab.value === value))
       .filter((item): item is AdminTabItem => Boolean(item));
   return [
-    { id: "general", label: labels.general, items: pick(["overview", "broadcast", "audit"]) },
+    { id: "general", label: labels.general, items: pick(["overview", "broadcast", "audit", "feedback"]) },
     {
       id: "people",
       label: labels.people,

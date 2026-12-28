@@ -14,6 +14,9 @@ import { getServerLocale } from "@/lib/locale-server";
 
 const themeScript = `(function(){try{var t=localStorage.getItem("dana.theme");if(t==="light"||t==="dark"){document.documentElement.dataset.theme=t}}catch(e){}})();`;
 
+// تنظیمات دسترس‌پذیری پیش از رنگ‌آمیزی اولین فریم اعمال می‌شوند تا صفحه نلرزد.
+const a11yScript = `(function(){try{var raw=localStorage.getItem("dana.a11y");if(!raw)return;var s=JSON.parse(raw);if(!s||typeof s!=="object")return;var d=document.documentElement;if(s.reduceMotion===true)d.dataset.a11yMotion="reduce";if(s.highContrast===true)d.dataset.a11yContrast="high";if(s.comfortableReading===true)d.dataset.a11yReading="comfortable";if(s.focusMode===true)d.dataset.a11yFocus="mode"}catch(e){}})();`;
+
 // رویداد beforeinstallprompt ممکن است پیش از hydration React برسد؛ همان‌جا
 // نگه داشته می‌شود تا دکمهٔ نصب سفارشی از دست نرود (الگوی رسمی PWA).
 const installPromptScript = `(function(){window.__danaInstallPrompt=null;window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__danaInstallPrompt=e;try{window.dispatchEvent(new Event("dana:installprompt"))}catch(_){}});})();`;
@@ -64,6 +67,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <script dangerouslySetInnerHTML={{ __html: installPromptScript }} />
+        <script dangerouslySetInnerHTML={{ __html: a11yScript }} />
+        <script dangerouslySetInnerHTML={{ __html: a11yScript }} />
       </head>
       <body className="min-h-dvh bg-bg text-text">
         <ServiceWorkerRegister />
