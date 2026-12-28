@@ -34,6 +34,7 @@ export function buildNavGroups(m: Messages): NavGroup[] {
         { href: "/a/flashcards", label: m.nav.flashcards, icon: "layers" },
         { href: "/a/podcasts", label: m.nav.podcasts, icon: "podcast" },
         { href: "/a/whiteboard", label: m.nav.whiteboard, icon: "board" },
+        { href: "/a/videos", label: m.nav.videos, icon: "play" },
       ],
     },
     {
@@ -44,6 +45,7 @@ export function buildNavGroups(m: Messages): NavGroup[] {
         { href: "/a/exam-prep", label: m.nav.examPrep, icon: "calendar" },
         { href: "/a/mock-exam", label: m.nav.mockExam, icon: "clock" },
         { href: "/a/konkur", label: m.nav.konkur, icon: "target" },
+        { href: "/a/counsel", label: m.nav.counsel, icon: "compass" },
         { href: "/a/exam-archive", label: m.nav.examArchive, icon: "award" },
         { href: "/a/oral-exam", label: m.oralExam.title, icon: "mic" },
       ],

@@ -1393,3 +1393,389 @@ export interface KonkurAdminStats {
   openAnomalies: number;
   answerItems: number;
 }
+
+/* ===== DANA-COUNSEL-20 ===== */
+
+export interface CounselSource {
+  id: string;
+  code: string;
+  title: string;
+  publisher: string;
+  sourceUrl: string;
+  sourceKind: "official" | "demo" | "secondary";
+  label: "OFFICIAL" | "DEMO" | "SECONDARY";
+  version: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  status: "draft" | "approved" | "retired";
+  verificationNote: string;
+  verifiedAt: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CounselProgram {
+  id: string;
+  sourceId: string;
+  source: {
+    id: string;
+    code: string;
+    title: string;
+    publisher: string;
+    sourceUrl: string;
+    sourceKind: "official" | "demo" | "secondary";
+    version: string;
+    effectiveFrom: string;
+    effectiveTo: string | null;
+    verifiedAt: string | null;
+    status: "draft" | "approved" | "retired";
+    label: "OFFICIAL" | "DEMO" | "SECONDARY";
+  } | null;
+  slug: string;
+  titleFa: string;
+  titleEn: string;
+  degreeLevel: string;
+  examGroup: string;
+  studyField: string;
+  university: string;
+  city: string;
+  province: string;
+  capacity: number | null;
+  cutoffRankMin: number | null;
+  cutoffRankMax: number | null;
+  prerequisites: string[];
+  notes: string;
+  status: "draft" | "published" | "retired";
+  version: number;
+  provisional: boolean;
+  publishedAt: string | null;
+  retiredAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CounselProfile {
+  consent: boolean;
+  consentVersion?: string;
+  interests: string[];
+  preferredFields: string[];
+  preferredCities: string[];
+  selfReported: { rankEstimate?: number | null; examPercent?: number | null; gpa?: number | null };
+  priorities: { field?: number; city?: number; university?: number; cost?: number; prestige?: number };
+  constraints: {
+    province?: string | null;
+    allowedDegreeLevels?: string[];
+    maxTuitionRial?: number | null;
+    onlyWithDorm?: boolean;
+  };
+  updatedAt: string | null;
+}
+
+export interface CounselRecommendationOption {
+  programId: string;
+  slug: string;
+  titleFa: string;
+  titleEn: string;
+  university: string;
+  city: string;
+  province: string;
+  degreeLevel: string;
+  studyField: string;
+  capacity?: number | null;
+  cutoffRankMin?: number | null;
+  cutoffRankMax?: number | null;
+  score: number;
+  reasons: string[];
+  strengths: string[];
+  weaknesses: string[];
+  tradeoffs: string[];
+  uncertainty: string;
+  source: {
+    id: string;
+    code: string;
+    title: string;
+    publisher?: string;
+    sourceUrl?: string;
+    sourceKind?: string;
+    version?: string;
+    verifiedAt?: string | null;
+    effectiveFrom?: string;
+    effectiveTo?: string | null;
+    label: "OFFICIAL" | "DEMO" | "SECONDARY";
+  };
+  effectiveFrom?: string;
+  validUntil: string | null;
+  provisional: boolean;
+}
+
+export interface CounselRecommendation {
+  id: string;
+  userId?: string;
+  dataQuality: "verified" | "demo" | "insufficient";
+  provisional: boolean;
+  label: "VERIFIED_SOURCE" | "DEMO_PROVISIONAL" | "INSUFFICIENT_DATA";
+  algorithmVersion: string;
+  profileSnapshot?: Record<string, unknown>;
+  options: CounselRecommendationOption[];
+  uncertainty?: Record<string, unknown>;
+  disclaimerFa: string;
+  disclaimerEn: string;
+  createdAt: string;
+}
+
+export interface CounselDispute {
+  id: string;
+  userId?: string;
+  programId: string | null;
+  sourceId: string | null;
+  kind: string;
+  message: string;
+  status: "open" | "resolved" | "rejected";
+  resolution: string;
+  resolvedBy?: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+export interface CounselAdminStats {
+  sources: number;
+  approvedSources: number;
+  demoSources: number;
+  programs: number;
+  publishedPrograms: number;
+  consentedProfiles: number;
+  recommendations: number;
+  provisionalRecommendations: number;
+  openDisputes: number;
+}
+
+/* ===== DANA-VIDEO-LIB-21 ===== */
+
+export interface VideoTranscriptSegment {
+  id: string;
+  videoId: string;
+  startSeconds: number;
+  endSeconds: number;
+  text: string;
+  orderIdx: number;
+  video?: {
+    id: string;
+    slug: string | null;
+    titleFa: string;
+    titleEn: string;
+    durationSeconds: number;
+  };
+}
+
+export interface VideoProgress {
+  positionSeconds: number;
+  watchedSeconds: number;
+  completed: boolean;
+  lastWatchedAt: string | null;
+  updatedAt?: string | null;
+  countsTowardMastery: boolean;
+}
+
+export interface LibraryVideo {
+  id: string;
+  slug: string;
+  titleFa: string;
+  titleEn: string;
+  description: string;
+  provider: "embed" | "mp4" | "hls" | "youtube" | "aparat" | "local";
+  sourceUrl: string;
+  embedUrl: string | null;
+  thumbnailUrl: string | null;
+  durationSeconds: number;
+  language: "fa" | "en" | "other";
+  subjectSlug: string | null;
+  gradeLevel: string | null;
+  curriculum: {
+    bookId: string | null;
+    chapterId: string | null;
+    lessonId: string | null;
+    curriculumNode: string;
+    bookTitle: string | null;
+    chapterTitle: string | null;
+    lessonTitle: string | null;
+  };
+  topic: string;
+  level: "intro" | "practice" | "review" | "advanced";
+  ageMin: number | null;
+  ageMax: number | null;
+  rightsStatus: "pending" | "verified" | "expired" | "revoked";
+  rightsType: "licensed" | "creative_commons" | "public_domain" | "embed_allowed" | "ai_generated";
+  rightsLicense: string;
+  rightsHolder: string;
+  rightsExpiresAt: string | null;
+  attributionText: string;
+  status: "draft" | "in_review" | "published" | "unpublished" | "withdrawn";
+  version: number;
+  qualityStatus: "unreviewed" | "approved" | "needs_fix" | "rejected";
+  isAiGenerated: boolean;
+  aiLabel: "AI_GENERATED" | null;
+  publishedAt: string | null;
+  withdrawnAt: string | null;
+  transcriptCount: number;
+  matchedTranscriptCount?: number;
+  progress?: VideoProgress;
+  rightsEvidenceUrl?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  aiJobId?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface LibraryVideoDetail {
+  video: LibraryVideo;
+  transcript: VideoTranscriptSegment[];
+  progress: VideoProgress;
+}
+
+export interface VideoLibraryStats {
+  total: number;
+  published: number;
+  publishedWithValidRights: number;
+  pendingRights: number;
+  revokedOrExpired: number;
+  withdrawn: number;
+  aiGenerated: number;
+  transcriptSegments: number;
+  progressRows: number;
+}
+
+/* ===== DANA-VIDEO-AI-22 ===== */
+
+export interface VideoAiConfig {
+  enabled: boolean;
+  maxCostPerJobRial: number;
+  dailyBudgetRial: number;
+  maxDailyJobsPerUser: number;
+  maxConcurrentJobs: number;
+  providers: string[];
+  models: string[];
+  humanReviewRequired: boolean;
+}
+
+export interface VideoAiSourceOption {
+  id: string;
+  kind: "book_lesson" | "official_exam_question" | "video_item";
+  title: string;
+  subtitle: string;
+  curriculumNode: string;
+}
+
+export interface VideoAiSources {
+  bookLessons: VideoAiSourceOption[];
+  officialQuestions: VideoAiSourceOption[];
+  videos: VideoAiSourceOption[];
+}
+
+export type VideoAiJobStatus =
+  | "queued"
+  | "script_ready"
+  | "storyboard_ready"
+  | "preview_ready"
+  | "checks_passed"
+  | "in_review"
+  | "approved"
+  | "rejected"
+  | "published"
+  | "cancelled"
+  | "failed";
+
+export interface VideoAiStoryboardScene {
+  index: number;
+  startSec: number;
+  endSec: number;
+  scene: string;
+  narration: string;
+  visualPrompt: string;
+  assetRefs: string[];
+}
+
+export interface VideoAiAsset {
+  id: string;
+  kind: string;
+  label: string;
+  provenance: string;
+}
+
+export interface VideoAiChecks {
+  passed?: boolean;
+  sourceAttached?: boolean;
+  scriptNonEmpty?: boolean;
+  storyboardHasScenes?: boolean;
+  durationAligned?: boolean;
+  attributionIncluded?: boolean;
+  aiDisclosureIncluded?: boolean;
+  costWithinBudget?: boolean;
+  notes?: string[];
+}
+
+export interface VideoAiJob {
+  id: string;
+  title: string;
+  brief: string;
+  language: "fa" | "en";
+  targetDurationSec: number;
+  sourceKind: "book_lesson" | "official_exam_question" | "video_item";
+  sourceId: string;
+  sourceTitle: string;
+  sourceProvenance: Record<string, unknown>;
+  curriculumNode: string;
+  status: VideoAiJobStatus;
+  script: string;
+  storyboard: VideoAiStoryboardScene[];
+  assets: VideoAiAsset[];
+  previewMarkup: string;
+  checks: VideoAiChecks;
+  checksPassed: boolean;
+  provider: string;
+  model: string;
+  promptVersion: string;
+  estimatedCostRial: number;
+  actualCostRial: number;
+  budgetCapRial: number;
+  idempotencyKey: string | null;
+  createdBy: string;
+  reviewedBy: string | null;
+  reviewNotes: string;
+  reviewedAt: string | null;
+  publishedVideoId: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  errorMessage: string | null;
+  attemptCount: number;
+  isAiGenerated: true;
+  aiLabel: "AI_GENERATED";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VideoAiJobEvent {
+  id: string;
+  jobId: string;
+  fromStatus: string | null;
+  toStatus: string;
+  actorId: string | null;
+  note: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface VideoAiStats {
+  jobs: number;
+  queued: number;
+  inReview: number;
+  approved: number;
+  published: number;
+  cancelled: number;
+  failed: number;
+  estimatedCostRial: number;
+  actualCostRial: number;
+  actualCostTodayRial: number;
+}

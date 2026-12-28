@@ -21,6 +21,9 @@ import { SupportRequestsPanel } from "@/features/admin/panels/SupportPanels";
 import { AiGatewayPanel } from "@/features/admin/panels/AiGatewayPanels";
 import { SchoolPanel } from "@/features/admin/panels/SchoolPanel";
 import { KonkurPanel } from "@/features/admin/panels/KonkurPanel";
+import { CounselPanel } from "@/features/admin/panels/CounselPanel";
+import { VideoLibraryPanel } from "@/features/admin/panels/VideoLibraryPanel";
+import { VideoAiPanel } from "@/features/admin/panels/VideoAiPanel";
 import { NotebookPanel } from "@/features/admin/panels/NotebookPanel";
 import { UsersPanels } from "@/features/admin/UsersPanels";
 import type { AdminTab } from "@/features/admin/panels/shared";
@@ -129,6 +132,9 @@ function AdminConsole() {
     { value: "school", label: m.admin.tabs.school, icon: "school" },
     { value: "notebook", label: m.admin.tabs.notebook, icon: "bookmark" },
     { value: "konkur", label: m.admin.tabs.konkur, icon: "quiz" },
+    { value: "counsel", label: m.admin.tabs.counsel, icon: "compass" },
+    { value: "videos", label: m.admin.tabs.videos, icon: "play" },
+    { value: "videoAi", label: m.admin.tabs.videoAi, icon: "spark" },
     { value: "ai", label: m.admin.tabs.ai, icon: "spark" },
     { value: "family", label: m.admin.tabs.family, icon: "home" },
     { value: "team", label: m.admin.tabs.team, icon: "user" },
@@ -152,6 +158,9 @@ function AdminConsole() {
     support: "support.read",
     ai: "ai.read",
     school: "school.read",
+    counsel: "content.read",
+    videos: "content.read",
+    videoAi: "content.read",
     family: "users.read",
     team: "admins.read",
     payments: "payments.read",
@@ -418,6 +427,9 @@ function AdminConsole() {
                   {tab === "school" ? <SchoolPanel /> : null}
                   {tab === "notebook" ? <NotebookPanel /> : null}
                   {tab === "konkur" ? <KonkurPanel /> : null}
+                  {tab === "counsel" ? <CounselPanel /> : null}
+                  {tab === "videos" ? <VideoLibraryPanel /> : null}
+                  {tab === "videoAi" ? <VideoAiPanel /> : null}
                   {tab === "ai" ? <AiGatewayPanel /> : null}
                   <SystemPanels
                     tab={tab}

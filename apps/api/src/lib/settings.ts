@@ -1134,6 +1134,146 @@ export const RUNTIME_SETTINGS = {
     descriptionEn:
       "Allow exporting notes as Markdown. The export contains only the requesting user's own notes, never another user's data.",
   },
+  counsel_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "مشاوره و انتخاب رشته",
+    descriptionFa:
+      "دستیار تصمیم‌یار انتخاب رشته برای دانش‌آموزان. با خاموش‌کردن، مسیرهای دانش‌آموز بسته می‌شود ولی داده‌ها و مسیرهای ادمین محتوا باقی می‌مانند.",
+    labelEn: "Admission counselling",
+    descriptionEn:
+      "Decision-support counselling for students. When off, student routes are closed while existing data and content-admin routes remain.",
+  },
+  counsel_demo_data_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: false,
+    labelFa: "اجازهٔ دادهٔ نمونه در مشاوره",
+    descriptionFa:
+      "اجازهٔ ساخت منبع نمونه با برچسب DEMO برای نمایش گردش‌کار. خروجی مبتنی بر دادهٔ نمونه همیشه provisional است و هیچ منبع رسمی ساختگی ساخته نمی‌شود.",
+    labelEn: "Allow demo counselling data",
+    descriptionEn:
+      "Allow creating DEMO-labelled sample sources for workflow preview. Recommendations based on demo data stay provisional and no fake official source can be created.",
+  },
+  counsel_max_recommendations: {
+    group: "learning",
+    type: "number",
+    defaultValue: 5,
+    min: 1,
+    max: 10,
+    labelFa: "سقف گزینه‌های مشاوره",
+    descriptionFa: "بیشترین تعداد گزینه‌ای که در هر خروجی تصمیم‌یار انتخاب رشته نمایش داده می‌شود.",
+    labelEn: "Counselling option limit",
+    descriptionEn: "Maximum number of options returned by each admission decision-support result.",
+  },
+  video_library_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "کتابخانهٔ ویدئوی آموزشی",
+    descriptionFa:
+      "کتابخانهٔ ویدئو با دروازهٔ حق نشر و جست‌وجوی زیرنویس. با خاموش‌کردن، فهرست و پخش برای دانش‌آموزان بسته می‌شود و مسیرهای ادمین باقی می‌مانند.",
+    labelEn: "Educational video library",
+    descriptionEn:
+      "Video library with rights gating and transcript search. When off, browsing and playback are closed to students while admin routes remain.",
+  },
+  video_library_search_limit: {
+    group: "learning",
+    type: "number",
+    defaultValue: 50,
+    min: 10,
+    max: 100,
+    labelFa: "سقف نتایج جست‌وجوی زیرنویس ویدئو",
+    descriptionFa: "بیشینه تعداد قطعه‌های زیرنویس برگشتی در هر جست‌وجوی متنی کتابخانهٔ ویدئو.",
+    labelEn: "Video transcript search limit",
+    descriptionEn: "Maximum transcript segments returned by a single video library text search.",
+  },
+  video_ai_enabled: {
+    group: "content",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "تولید ویدئوی آموزشی با هوش مصنوعی",
+    descriptionFa:
+      "خط تولید ویدئوی AI با بازبینی انسانی و سقف هزینه. خاموش‌کردن آن کلید قطع (kill switch) است: ساخت و پردازش کار جدید متوقف می‌شود ولی لغو/بازبینی/انتشار کارهای موجود و داده‌ها حفظ می‌شوند.",
+    labelEn: "AI educational video production",
+    descriptionEn:
+      "AI video pipeline with human review and cost caps. Turning it off is the kill switch: creating and processing new jobs stops while cancelling/reviewing existing jobs and data remain available.",
+  },
+  video_ai_max_cost_per_job_rial: {
+    group: "content",
+    type: "number",
+    defaultValue: 20_000_000,
+    min: 0,
+    max: 500_000_000,
+    labelFa: "سقف هزینهٔ هر کار ویدئوی AI (ریال)",
+    descriptionFa:
+      "بیشینه بودجهٔ مجاز هر کار تولید ویدئو به ریال. برآورد هزینه پیش از ساخت محاسبه و سقف کار از این مقدار بیشتر نمی‌شود؛ مقدار در BIGINT ذخیره می‌شود.",
+    labelEn: "Per-job AI video cost cap (rial)",
+    descriptionEn:
+      "Maximum allowed budget per AI video job in rial. Estimated cost is checked before creation and each job budget cap cannot exceed this value; stored as BIGINT.",
+  },
+  video_ai_daily_budget_rial: {
+    group: "content",
+    type: "number",
+    defaultValue: 100_000_000,
+    min: 0,
+    max: 2_000_000_000,
+    labelFa: "سقف بودجهٔ روزانهٔ ویدئوی AI (ریال)",
+    descriptionFa:
+      "جمع هزینهٔ قابل‌تعهد کارهای تولید ویدئوی AI در هر روز به ریال؛ ساخت کار تازه‌ای که از این سقف بگذرد رد می‌شود.",
+    labelEn: "Daily AI video budget cap (rial)",
+    descriptionEn:
+      "Total committable cost of AI video jobs per day in rial; creating a job that exceeds this cap is rejected.",
+  },
+  video_ai_max_daily_jobs_per_user: {
+    group: "content",
+    type: "number",
+    defaultValue: 5,
+    min: 1,
+    max: 50,
+    labelFa: "سقف کار روزانهٔ هر کاربر ویدئوی AI",
+    descriptionFa: "بیشترین تعداد کار تولید ویدئوی AI که هر کاربر در یک روز می‌تواند بسازد.",
+    labelEn: "Daily AI video jobs per user",
+    descriptionEn: "Maximum number of AI video jobs a user may create in one day.",
+  },
+  video_ai_max_concurrent_jobs: {
+    group: "content",
+    type: "number",
+    defaultValue: 2,
+    min: 1,
+    max: 20,
+    labelFa: "سقف کارهای هم‌زمان ویدئوی AI",
+    descriptionFa:
+      "بیشترین تعداد کار فعال (از صف تا تأیید) که هم‌زمان می‌توانند در خط تولید ویدئوی AI باشند؛ از هدررفت بودجه و بار اضافه جلوگیری می‌کند.",
+    labelEn: "Concurrent AI video job limit",
+    descriptionEn:
+      "Maximum active jobs (queued through approved) allowed in the AI video pipeline at once; prevents wasted budget and overload.",
+  },
+  video_ai_provider_allowlist: {
+    group: "content",
+    type: "text",
+    defaultValue: "local",
+    maxLength: 200,
+    labelFa: "فهرست مجاز ارائه‌دهندهٔ ویدئوی AI",
+    descriptionFa:
+      "نام ارائه‌دهنده‌های مجاز جداشده با ویرگول (پیش‌فرض local). درخواست کار با ارائه‌دهندهٔ خارج از این فهرست رد می‌شود.",
+    labelEn: "AI video provider allowlist",
+    descriptionEn:
+      "Comma-separated allowed video providers (default local). A job using a provider outside this list is rejected.",
+  },
+  video_ai_model_allowlist: {
+    group: "content",
+    type: "text",
+    defaultValue: "template-v1",
+    maxLength: 200,
+    labelFa: "فهرست مجاز مدل ویدئوی AI",
+    descriptionFa:
+      "نام مدل‌های مجاز جداشده با ویرگول (پیش‌فرض template-v1). درخواست کار با مدل خارج از این فهرست رد می‌شود.",
+    labelEn: "AI video model allowlist",
+    descriptionEn:
+      "Comma-separated allowed video models (default template-v1). A job using a model outside this list is rejected.",
+  },
 } as const satisfies Record<string, RuntimeSettingDefinition>;
 
 export type RuntimeSettingKey = keyof typeof RUNTIME_SETTINGS;

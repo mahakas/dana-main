@@ -92,3 +92,76 @@
 - بازمحاسبهٔ هش گزارش‌های جدید: `cd /data/workspace/dana && sha256sum docs/DANA_SCHOOL_*_2026-12-27.md docs/FINAL_VERIFICATION_REPORT_FA.md`
 - بازمحاسبهٔ هش کد/مایگریشن: `sha256sum db/migrations/0026_school_learning.sql apps/api/src/modules/school.ts ...`
 - اسکن اسرار: الگوهای JWT (`eyJ...`)، کلیدهای `ibp_...`/`sk-...`، `PRIVATE KEY` و `DATABASE_URL` در گزارش‌ها و شواهد School یافت نشد. توکن‌های زنده و URL دارای توکن در مخزن/گزارش‌ها ثبت نشده‌اند.
+
+---
+
+## به‌روزرسانی 2026-12-28 — هش اسناد، کد و شواهد فازهای ۲۰ تا ۲۲
+
+- محدوده: سه قابلیت `DANA-COUNSEL-20`، `DANA-VIDEO-LIB-21` و `DANA-VIDEO-AI-22` و شواهد اجرا در `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/`.
+- قاعده: رکوردهای تاریخی بالا بازنویسی نشدند؛ این بخش فقط افزوده شده است. هش خود این سند (Provenance) طبق قاعده در خودش ثبت نمی‌شود.
+- هیچ راز، توکن یا URL دارای توکن در این بخش یا شواهد ثبت نشده است.
+
+### اسناد الزامی v2
+
+| فایل | SHA-256 |
+| --- | --- |
+| `docs/DANA_MASTER_IMPLEMENTATION_MANIFEST.md` | `a52a584e0c28aa75f9fc472e7e715db977219c43474859a4cdd767dbb40279fd` |
+| `docs/DANA_CAPABILITY_TRACEABILITY_MATRIX.csv` | `dfb18da76c15e955a4f13c04c36d29e7446a2e51db17849838e7d14e82985590` |
+| `docs/DANA_WORK_PACKAGE_BACKLOG.md` | `218c35ef5d8e376912431bea96e0fdc023a8535a7eeb616ab695babe2915f625` |
+| `docs/DANA_DECISION_REGISTER.md` | `27cc9b8379b1722963b952cc4944fa5ecf3de586e1eb9cb6462e4cc1f2bcc601` |
+| `docs/DANA_DOCUMENT_REGISTRY.md` | `97a80d26e5fd05825dcb8e956876e63982fa1e7625ee4d818a1e5c3241263d2f` |
+| `docs/DANA_RESEARCH_LOG.md` | `650d50a0e427b931d831c1f56ce033cd02505b7eb5a7ece3d7cbf272e729a802` |
+| `docs/DANA_TEST_EVIDENCE_REGISTER.md` | `1220f276c934efd1a6eccbeff727c3a7625a66c71afdfcb2206c616ec97d4575` |
+| `docs/DANA_MIGRATION_ROLLBACK_REGISTER.md` | `a6475488be24be9cdebe5bfedd26f0dab9f3706cffb2e031108f8493d89209d8` |
+| `docs/DANA_RELEASE_ACCEPTANCE_REPORT.md` | `dde60599b3f787b292514019d5921af81ff01646ad612373b920add264435c72` |
+
+### کد، مهاجرت‌ها و تست‌های اصلی
+
+| فایل | SHA-256 |
+| --- | --- |
+| `db/migrations/0036_counsel_admission_support.sql` | `1da4538fe90da51b73f65fdef7e6d4e9affda2a1472eb3e000db09c78cab08fa` |
+| `db/migrations/0037_video_library.sql` | `fb9a0dbed4eded56573fa6fb6acea2bc160025513e099c9c1c0cfd8a1bff771f` |
+| `db/migrations/0038_video_ai_generation.sql` | `2872c01d126f1387bc695260fb8eaffb85616d25c55f5940743a576d863f1d3c` |
+| `apps/api/src/modules/counsel.ts` | `1d59e164bc612e30d265632676e5504d7de8a0fb50ab04f6c26c410e78cf88a2` |
+| `apps/api/src/modules/videoLibrary.ts` | `d50c0507709ce02b9147faab365f96b33cb605b4aadbebd6673a3baa9f689a6b` |
+| `apps/api/src/modules/videoAi.ts` | `7a213aa25af2190bb2a08bcfc1dfc0635ca7a52c32569fb40e7c4d738b7ec548` |
+| `apps/api/src/lib/videoAiPipeline.ts` | `43304b17e0a9068c2221bfd451edc5f0f9c98eb2d87259ece74ddcd6fb4b4506` |
+| `apps/api/src/lib/settings.ts` | `347cc21c224e4106a99c3f3e13951b1d3cfef5590ffbacc99fc6dafb6ce51289` |
+| `apps/api/src/app.ts` | `5128dc2ab1b2ab5c169c7733697a0a8d95cdb4dd06cf82415f238e9738144769` |
+| `apps/api/src/test/phase20_22.pg.test.ts` | `9cce1274155656f41033dea92d5bfa7432e5bc97d1c4d2817802ddaa6404ec09` |
+| `apps/api/src/test/phase20_22.unit.test.ts` | `09a3d1b7b907c70a92cc264c68a9b74ce4f0039c94b991fd95f231c61f28954a` |
+| `apps/web/features/admin/panels/CounselPanel.tsx` | `bb7b74e5a0818d45f85eb1e2595d9db920902f0c3dcc665d2b812848ac293cf4` |
+| `apps/web/features/admin/panels/VideoLibraryPanel.tsx` | `0cc12222438faab944b24883e957afcf815de74782f882ccb33231b42b965d53` |
+| `apps/web/features/admin/panels/VideoAiPanel.tsx` | `47c8bdabba810032fe7eda4f64ae1b09ba7d68bca5b2bdecf6f15cc37396d70d` |
+| `apps/web/app/a/counsel/page.tsx` | `5633e752b1b7576e7b028b92acaa4136a41f9e46d1474ff54d7de58f766519bd` |
+| `apps/web/app/a/videos/page.tsx` | `9f7bde6cb89e5a78a94bbba1f9f31b818daaa52e46bc7676ce6ecb49807e82f5` |
+| `apps/web/e2e/phase20_22.spec.ts` | `41d782bd0df24497951deaf944ccf8db9f858821bdffa4fc7c8511fa6c194569` |
+
+### شواهد خام اجرا
+
+| شاهد | SHA-256 |
+| --- | --- |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/build-api.log` | `0f3820f6ee1d45378b38dcceb1063b41150ac14bec9792fab73334078fc2c203` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/build-web.log` | `27b0bafd6f17f5089b9fd240fa0ba36fe64528254c949a21bcbc39db450106c8` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/e2e-konkur-regression.log` | `959940ddd6847aba0d7813bb9ab94e66e9b017732bcdfca71f89c14a63377a23` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/e2e-phase20-22.log` | `899ba66a04e9ccbe69419b8d792e2a060c98ad94137e8ddd472b4ab1eabb27fd` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/live-verification.md` | `220d51cceeff70c637abca237f7c706fe4a05a9a536774ddd1d68b53b35dc4c6` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/migration-rollback.log` | `3388d433befe6356bda6f8ace39dd027a4a1643f0d647ff4a02c63df11ca5f36` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/pg-test.log` | `d4cf8a2ba540873f1e626e77ac55ad468d2936a8708673e2da833e2df14e198a` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/phase2022-counsel-admin.png` | `83422f8a831e20ea9fe10654c029f132d879db4952cf2eb3b693eb50b21f4a7c` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/phase2022-counsel-student.png` | `2f9c53bc9be42b3471e0843d57865afee92127fb3509b98e3424d95cba09f784` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/phase2022-video-ai-admin.png` | `b5626967e2b1bef384d9662ebd1cde0dfec6124f76e4b69372a12775242a2569` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/phase2022-videos-admin.png` | `38c96d2db9cf3ba7e35b11bac0ab0c8c5077b7a22e05c50cd82d8412a7af5b67` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/phase2022-videos-student.png` | `a4eaa3d7e52f72d6fd01e8d88f57756f89ace007ba2d1e772399d0ec96c32c14` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/typecheck-api.log` | `bde294368bfed77c2cddf8cec271d398aee9cdbab3b26e1059281bd33adb0120` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/typecheck-web.log` | `bde294368bfed77c2cddf8cec271d398aee9cdbab3b26e1059281bd33adb0120` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/unit-api-full.log` | `ea9d1331dfc5c4b68509cabc5983322f17d2d6ca39b333a8adc24c879b2c6339` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/unit-api-rerun-materials.log` | `d56d0c44ff6f54122bd88fb2a701ea01be7eaca2310d650f2fb1e7aea9240566` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/unit-api.log` | `e1bfddf469dc1c42e1e17538766483c8d53b12a9eb005cef4c2eb061898a8d79` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/unit-web-full.log` | `5ed0c7f343b01e2b9421a81bf005f7b05dc79d6ce28760412d7679bca0afb8d8` |
+| `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/unit-web.log` | `11db388421ec4ad0d13394983198b3465787e9125dfef73bf1a97bd522a7456f` |
+
+### روش بازبینی
+
+- بازمحاسبهٔ هش: `cd /data/workspace/dana && sha256sum <فایل>`
+- بازتولید: `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/live-verification.md` روش اجرای هر مجموعه را ثبت کرده است.

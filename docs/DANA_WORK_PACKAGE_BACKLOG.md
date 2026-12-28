@@ -39,9 +39,9 @@
 | DANA-EXAM-17 | آزمون شبیه‌سازی و آرشیو آزمون | TESTED | `mock_exams`, `mock_attempts`, `official_exam_*` |
 | DANA-KONKUR-18 | کنکور: شبیه‌ساز، کارنامه، پیش‌نمایش رشته/دانشگاه | TESTED (محیط توسعه/تست) | `0028`–`0035`، `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-27-konkur/` |
 | DANA-NOTE-19 | دفترچهٔ شخصی خصوصی | TESTED | `0027_personal_notebook.sql`، `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-27-notebook/` |
-| DANA-COUNSEL-20 | مشاورهٔ انتخاب رشته | NOT_STARTED | معوق؛ دروازهٔ منبع رسمی برای هر رشته/دانشگاه |
-| DANA-VIDEO-LIB-21 | کتابخانهٔ ویدئو با دروازهٔ حق نشر | NOT_STARTED | معوق؛ دروازهٔ حق نشر و برچسب منبع |
-| DANA-VIDEO-AI-22 | تولید ویدئوی آموزشی با تأیید انسانی | NOT_STARTED | معوق؛ تأیید انسانی و سقف هزینه |
+| DANA-COUNSEL-20 | مشاورهٔ انتخاب رشته | TESTED (محیط توسعه/تست) | `0036`، `modules/counsel.ts`، `/a/counsel`، `?tab=counsel`، `phase20_22.pg.test.ts`، `e2e/phase20_22.spec.ts`، `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/` |
+| DANA-VIDEO-LIB-21 | کتابخانهٔ ویدئو با دروازهٔ حق نشر | TESTED (محیط توسعه/تست) | `0037`، `modules/videoLibrary.ts`، `/a/videos`، `?tab=videos`، تست PG/E2E فازهای ۲۰–۲۲ |
+| DANA-VIDEO-AI-22 | تولید ویدئوی آموزشی با تأیید انسانی | TESTED (محیط توسعه/تست) | `0038`، `modules/videoAi.ts`، `lib/videoAiPipeline.ts`، `?tab=videoAi`، تست PG/E2E فازهای ۲۰–۲۲ |
 | DANA-FAMILY-23 | خانواده و پیوند والد | TESTED | `modules/family.ts`، `/a/parent` |
 | DANA-HW-24 | تکلیف و کلاس معلم | TESTED | `modules/teacher.ts`، `/a/teacher` |
 | DANA-ADMIN-25 | پنل ادمین: کاربران، مالی، مدرسه، دفترچه | TESTED | `/admin?tab=notebook`، `SchoolPanel.tsx` |
@@ -53,10 +53,10 @@
 ## کار باقی‌مانده به ترتیب اجرا
 
 1. DANA-KONKUR-18 — انجام شد و در محیط توسعه/تست `TESTED` است.
-2. DANA-COUNSEL-20 — معوق؛ نیازمند دروازهٔ منبع رسمی برای هر رشته/دانشگاه.
-3. DANA-VIDEO-LIB-21 — معوق؛ نیازمند دروازهٔ حق نشر و برچسب منبع.
-4. DANA-VIDEO-AI-22 — معوق؛ نیازمند تأیید انسانی و سقف هزینه.
-5. DANA-RELEASE-29 — فقط با تأیید مالک.
+2. DANA-COUNSEL-20 — انجام شد؛ در محیط توسعه/تست `TESTED` (دادهٔ رسمی واقعی وارد نشده؛ منبع DEMO با پرچم مدیریتی و خروجی provisional).
+3. DANA-VIDEO-LIB-21 — انجام شد؛ در محیط توسعه/تست `TESTED`.
+4. DANA-VIDEO-AI-22 — انجام شد؛ در محیط توسعه/تست `TESTED`.
+5. DANA-RELEASE-29 — فقط با تأیید مالک (انتشار Production، دامنه/TLS، رازها، پیامک واقعی، پشتیبان‌گیری، RBAC enforcement، پرداخت واقعی و بررسی نهایی حقوق نشر).
 
 ---
 
@@ -74,3 +74,18 @@
 | WP-KONKUR-LEGACY-IMPORT-0035 | بازسازی محدود اقلام نسخهٔ میراثی با پرچم تراکنشی | IMPLEMENTED_AND_VERIFIED | مهاجرت ۰۰۳۵ + `seedLegacyPublished` + تست هم‌زمانی |
 | WP-KONKUR-E2E-01 | E2E مرورگر کنکور | IMPLEMENTED_AND_VERIFIED | `apps/web/e2e/konkur.spec.ts` ۳/۳ سبز؛ اسکرین‌شات‌ها ثبت شد |
 | WP-KONKUR-CI-01 | jobهای CI تست PG و E2E کنکور | IMPLEMENTED | `.github/workflows/ci.yml`: `konkur-pg16`، `e2e-konkur`؛ اجرای واقعی پس از push در Actions |
+
+
+---
+
+## به‌روزرسانی WP-COUNSEL-20 / VIDEO-LIB-21 / VIDEO-AI-22 (2026-12-28)
+
+| شناسه | موضوع | وضعیت | شاهد |
+| --- | --- | --- | --- |
+| DANA-COUNSEL-20 | مشاوره و انتخاب رشته به‌عنوان تصمیم‌یار با دروازهٔ منبع، رضایت، نسخه‌دار و اعتراض | TESTED (محیط توسعه/تست) | `0036_counsel_admission_support.sql`، `modules/counsel.ts`، `CounselPanel.tsx`، `/a/counsel`، `phase20_22.pg.test.ts` (۲ تست)، `phase20_22.unit.test.ts` (۳ تست)، E2E مرورگر |
+| WP-COUNSEL-20-DATA | ورود دادهٔ رسمی واقعی | NOT_APPLICABLE / نیازمند منبع رسمی مالک | هیچ دادهٔ رسمی ساختگی درج نشد؛ مدل داده، مسیر ادمین، برچسب DEMO و خروجی provisional آماده است |
+| DANA-VIDEO-LIB-21 | کتابخانهٔ ویدئوی آموزشی با دروازهٔ حقوق/کیفیت، زیرنویس زمان‌دار، ادامهٔ تماشا و برداشت | TESTED (محیط توسعه/تست) | `0037_video_library.sql`، `modules/videoLibrary.ts`، `VideoLibraryPanel.tsx`، `/a/videos`، `phase20_22.pg.test.ts` (۲ تست)، E2E مرورگر |
+| DANA-VIDEO-AI-22 | خط تولید ویدئوی AI با منبع تأییدشده، سقف هزینه، بررسی خودکار، بازبینی انسانی و انتشار برچسب‌دار | TESTED (محیط توسعه/تست) | `0038_video_ai_generation.sql`، `modules/videoAi.ts`، `lib/videoAiPipeline.ts`، `VideoAiPanel.tsx`، `phase20_22.pg.test.ts`، `phase20_22.unit.test.ts` (۴ تست)، E2E مرورگر |
+| WP-PHASE20-22-MIGRATION | مهاجرت‌های ۰۰۳۶–۰۰۳۸ و Rollback | IMPLEMENTED_AND_VERIFIED | اعمال روی `dana_konkur_pg_test` و `dana` (با backup)؛ `migration-rollback.log` |
+| WP-PHASE20-22-CI | افزودن تست PG و E2E فازهای ۲۰–۲۲ به CI | IMPLEMENTED | `.github/workflows/ci.yml`؛ اجرای واقعی Actions پس از push خوانده می‌شود |
+| DANA-RELEASE-29 | انتشار Production | BLOCKED_BY_OWNER_APPROVAL | چک‌لیست ده‌گانه در `DANA_RELEASE_ACCEPTANCE_REPORT.md` |

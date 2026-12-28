@@ -88,3 +88,18 @@
 - CI: دو job تازهٔ `konkur-pg16` و `e2e-konkur` در `.github/workflows/ci.yml` بدون هیچ Secret واقعی.
 - دیتابیس `dana` همچنان روی مهاجرت `0030` است و پیش از استقرار باید `bash scripts/migrate.sh` روی آن اجرا شود.
 - وضعیت: `TESTED` در محیط توسعه/تست (شواهد اجراشده)؛ انتشار Production همچنان `BLOCKED_BY_OWNER_APPROVAL`.
+
+
+---
+
+## به‌روزرسانی فازهای ۲۰ تا ۲۲ — مشاوره، کتابخانهٔ ویدئو، ویدئوی AI و آماده‌سازی انتشار (2026-12-28)
+
+- مهاجرت‌های افزایشی تازه: `0036_counsel_admission_support.sql`، `0037_video_library.sql`، `0038_video_ai_generation.sql` (کل مهاجرت‌ها: ۳۸). روی `dana_konkur_pg_test` و پس از پشتیبان‌گیری خارج از مخزن (`/data/tmp/opencode/dana-dev-pre-0038.sql`) روی دیتابیس توسعهٔ `dana` نیز اعمال شدند؛ Rollback و اعمال دوباره روی دیتابیس موقت آزمایش شد.
+- API: `apps/api/src/modules/counsel.ts`، `videoLibrary.ts`، `videoAi.ts` و `apps/api/src/lib/videoAiPipeline.ts` (ثبت‌شده در `app.ts`).
+- تنظیمات زمان‌اجرا: ۱۲ کلید تازه در `apps/api/src/lib/settings.ts` (kill switchها، سقف هزینه/بودجه/کار روزانه/هم‌زمانی و allowlist ارائه‌دهنده/مدل) با تست رجیستری.
+- وب: صفحات دانش‌آموز `/a/counsel` و `/a/videos`؛ پنل‌های ادمین `CounselPanel.tsx`، `VideoLibraryPanel.tsx`، `VideoAiPanel.tsx` متصل به تب‌های `counsel`، `videos` و `videoAi`؛ پیام‌های دوزبانه و تایپ‌ها.
+- شواهد اجراشده: PG واقعی ۵/۵ (`phase20_22.pg.test.ts`)، واحد API ۱۷/۱۷ (`phase20_22.unit.test.ts` + `settings.test.ts`)، واحد وب ۳/۳ (`messages.test.ts`) و کل وب ۵۳/۵۳، E2E مرورگر فازهای ۲۰–۲۲ سبز و E2E رگرسیون کنکور ۳/۳، typecheck API/Web و build هر دو سبز. جزئیات در `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/live-verification.md`.
+- نتیجهٔ تست کامل API: ۵۳۰ قبول، ۱ ناموفق (timeout تست قدیمی OCR در `materials.test.ts` در این میزبان، بی‌ارتباط با این فازها و بدون تغییر تست/کد آن)، ۴۱ اسکیپ.
+- اندازه‌گیری تازه: ۳۲ ماژول API، ۵۶ فایل تست API، ۳۲ صفحهٔ وب، ۳۸ مهاجرت. دیتابیس توسعه `dana` اکنون روی `0038` است.
+- CI: `konkur-pg16` تست PG فازهای ۲۰–۲۲ و `e2e-konkur` گام E2E تازه را اجرا می‌کند؛ اجرای واقعی Actions پس از push خوانده می‌شود.
+- وضعیت: `DANA-COUNSEL-20`، `DANA-VIDEO-LIB-21` و `DANA-VIDEO-AI-22` در محیط توسعه/تست `TESTED` (نه `RELEASED`/`LIVE_VERIFIED`)؛ `DANA-RELEASE-29` همچنان `BLOCKED_BY_OWNER_APPROVAL` است.

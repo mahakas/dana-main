@@ -24,6 +24,8 @@
 | پوشه | موضوع | تاریخ |
 | --- | --- | --- |
 | `2026-12-27-notebook/` | تأیید زندهٔ دفترچه و آمار ادمین روی لینک عمومی | 2026-12-27 |
+| `2026-12-27-konkur/` | تأیید کنکور: PG واقعی، E2E مرورگر، اسکرین‌شات‌ها | 2026-12-27 |
+| `2026-12-28-phase20-22/` | تأیید فازهای ۲۰–۲۲: PG واقعی ۵/۵، واحد، E2E مرورگر، Rollback مهاجرت‌ها و CI | 2026-12-28 |
 
 ## اسناد تاریخی (بدون تغییر)
 
@@ -42,3 +44,22 @@
 ## قاعدهٔ provenance
 
 برای هر سند v2، هش SHA-256 در `docs/DANA_DOCUMENT_PROVENANCE_AND_HASH_REGISTRY_FA_2026-12-27.md` فقط با افزودن رکورد تازه ثبت می‌شود، نه با تغییر رکوردهای قبلی.
+
+
+---
+
+## به‌روزرسانی 2026-12-28 (فازهای ۲۰ تا ۲۲)
+
+هر نُه سند الزامی v2 با بخش تاریخ‌دار تازه به‌روزرسانی شدند (بخش‌های تاریخی بازنویسی نشدند):
+
+- `docs/DANA_MASTER_IMPLEMENTATION_MANIFEST.md`
+- `docs/DANA_CAPABILITY_TRACEABILITY_MATRIX.csv` (وضعیت `CAP-COUNSEL`، `CAP-VIDEO-LIB`، `CAP-VIDEO-AI` و ردیف مشاورهٔ `CAP-KONKUR` به `TESTED` رسید)
+- `docs/DANA_WORK_PACKAGE_BACKLOG.md`
+- `docs/DANA_DECISION_REGISTER.md` (تصمیم‌های D-035 تا D-040)
+- `docs/DANA_DOCUMENT_REGISTRY.md` (همین فایل)
+- `docs/DANA_RESEARCH_LOG.md` (یافته‌های R-007 تا R-010)
+- `docs/DANA_TEST_EVIDENCE_REGISTER.md`
+- `docs/DANA_MIGRATION_ROLLBACK_REGISTER.md`
+- `docs/DANA_RELEASE_ACCEPTANCE_REPORT.md`
+
+شاهدهای خام تازه در `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/` ثبت شدند.

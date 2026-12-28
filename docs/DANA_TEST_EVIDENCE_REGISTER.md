@@ -208,3 +208,35 @@ npx vitest run src/test/konkur.pg.test.ts --reporter=verbose
 - E2E روی دیتابیسی با هر ۳۵ مهاجرت روی این میزبان اجرا نشد؛ E2E روی `dana` با ۳۰ مهاجرت اجرا شد. رفتار محافظ‌ها روی هر ۳۵ مهاجرت با تست PG پوشش داده شده است.
 - تست بارگذاری و تأیید دامنهٔ Production همچنان انجام نشده است.
 - دیتابیس اصلی/توسعه `dana` همچنان روی مهاجرت `0030` است و دست‌نخورده از مهاجرت‌های تازه مانده.
+
+
+---
+
+## به‌روزرسانی فازهای ۲۰ تا ۲۲ — DANA-COUNSEL-20 / DANA-VIDEO-LIB-21 / DANA-VIDEO-AI-22 (2026-12-28)
+
+> شاهد خام: `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/` و گزارش `live-verification.md`.
+
+| مجموعه | فایل | Passed | Failed | Skipped | شاهد |
+| --- | --- | --- | --- | --- | --- |
+| یکپارچهٔ PostgreSQL واقعی (PG 16.16، دیتابیس `dana_konkur_pg_test`) | `apps/api/src/test/phase20_22.pg.test.ts` | ۵ | ۰ | ۰ | `pg-test.log` |
+| واحد فازهای ۲۰–۲۲ + تنظیمات | `phase20_22.unit.test.ts` + `settings.test.ts` | ۱۷ | ۰ | ۰ | `unit-api.log` |
+| واحد وب (پیام‌های دوزبانه) | `lib/messages/messages.test.ts` | ۳ | ۰ | ۰ | `unit-web.log` |
+| کل تست وب | `pnpm --filter @dana/web test` | ۵۳ (۱۳ فایل) | ۰ | ۰ | `unit-web-full.log` |
+| E2E مرورگر فازهای ۲۰–۲۲ | `apps/web/e2e/phase20_22.spec.ts` | ۱ سناریوی کامل | ۰ | ۰ | `e2e-phase20-22.log` + ۵ PNG |
+| E2E رگرسیون کنکور | `apps/web/e2e/konkur.spec.ts` | ۳ | ۰ | ۰ | `e2e-konkur-regression.log` |
+| Typecheck API و Web | `tsc --noEmit` | exit 0 | — | — | `typecheck-api.log`, `typecheck-web.log` |
+| Rollback/اعمال دوبارهٔ ۰۰۳۶–۰۰۳۸ | دیتابیس موقت | ۱۱/۵ → ۰/۰ → ۱۱/۵ | — | — | `migration-rollback.log` |
+| کل تست API | `pnpm --filter @dana/api test` | ۵۳۰ | ۱ (timeout OCR در `materials.test.ts`) | ۴۱ | `unit-api-full.log`, `unit-api-rerun-materials.log` |
+
+### پوشش سناریوها
+
+- **مشاوره**: رضایت اجباری، منبع DEMO با پرچم مدیریتی، خروجی `DEMO_PROVISIONAL` با دلیل/قوت/ضعف/بده‌بستان/عدم‌قطعیت/منبع/اعتبار، جداسازی مالکیت (`404` برای دانش‌آموز دیگر)، اعتراض و حل آن، تغییرناپذیری منبع/برنامه (`DC001/DC002`)، منبع official → `VERIFIED_SOURCE`، kill switch.
+- **کتابخانهٔ ویدئو**: دروازهٔ حقوق/کیفیت/بازبین، جست‌وجوی زیرنویس با timestamp، ادامهٔ تماشا بدون mastery، برداشت و خروج فوری از فهرست، انقضای خودکار حقوق، تغییرناپذیری (`DV001/DV002`)، kill switch.
+- **ویدئوی AI**: منبع تأییدشده (درس کتاب/سؤال آزمون رسمی/ویدئوی معتبر)، allowlist ارائه‌دهنده/مدل، idempotency با advisory lock، سقف هزینه/بودجه/کار روزانه/هم‌زمانی، پردازش قطعی، بررسی‌های خودکار، بازبینی انسانی با یادداشت، انتشار اتمیک با برچسب AI و watermark، replay idempotent انتشار، لغو ترمینال، kill switch.
+- **E2E مرورگر**: پنل‌های `/admin?tab=counsel`، `/admin?tab=videos`، `/admin?tab=videoAi`؛ صفحات `/a/counsel` و `/a/videos`؛ جست‌وجوی زیرنویس UI و دیدن «لحظهٔ 0:10»؛ نمایش برچسب «دادهٔ نمونه — آزمایشی» و «دلایل پیشنهاد»؛ ۵ اسکرین‌شات.
+
+### آنچه این رجیستر ادعا نمی‌کند
+
+- اجرای واقعی jobهای CI روی GitHub Actions پس از push باید از خود Actions خوانده شود.
+- تست OCR در `materials.test.ts` در این میزبان ناموفق بود؛ برای سبزکردن آن محافظی حذف/تضعیف نشد.
+- Releasable/LIVE_VERIFIED برای Production ادعا نمی‌شود؛ فقط محیط توسعه/تست.

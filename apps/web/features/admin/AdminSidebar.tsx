@@ -31,7 +31,7 @@ export function buildAdminGroups(tabs: AdminTabItem[]): Array<{ id: string; labe
       items: pick(["users", "roleRequests", "family", "team", "support"]),
     },
     { id: "finance", label: "مالی و فروش", items: pick(["payments", "orders", "refunds", "plans", "coupons"]) },
-    { id: "system", label: "سیستم و محتوا", items: pick(["school", "ai", "flags", "settings"]) },
+    { id: "system", label: "سیستم و محتوا", items: pick(["school", "konkur", "notebook", "counsel", "videos", "videoAi", "ai", "flags", "settings"]) },
   ];
 }
 

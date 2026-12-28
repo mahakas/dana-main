@@ -132,6 +132,18 @@ describe("تنظیم‌های زمان‌اجرای ادمین", () => {
       "notebook_enabled",
       "notebook_max_notes",
       "notebook_export_enabled",
+      "counsel_enabled",
+      "counsel_demo_data_enabled",
+      "counsel_max_recommendations",
+      "video_library_enabled",
+      "video_library_search_limit",
+      "video_ai_enabled",
+      "video_ai_max_cost_per_job_rial",
+      "video_ai_daily_budget_rial",
+      "video_ai_max_daily_jobs_per_user",
+      "video_ai_max_concurrent_jobs",
+      "video_ai_provider_allowlist",
+      "video_ai_model_allowlist",
     ]);
     expect(items.find((item) => item.key === "chat_max_tokens")?.value).toBe(1500);
     expect(items.find((item) => item.key === "quiz_max_tokens")?.value).toBe(2000);

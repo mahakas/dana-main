@@ -161,6 +161,7 @@ jobs:
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SHOW server_version; SHOW server_version_num;"
           pnpm --filter @dana/api exec vitest run src/test/konkur.pg.test.ts --reporter=verbose
+          pnpm --filter @dana/api exec vitest run src/test/phase20_22.pg.test.ts --reporter=verbose
 
   # DANA-KONKUR-18: E2E مرورگر کنکور روی API و وب واقعی (بدون Mock).
   # متغیرهای JWT_SECRET پایین فقط مقدار آزمایشی CI هستند، نه Secret واقعی؛
@@ -235,6 +236,24 @@ jobs:
           curl -fsS http://127.0.0.1:3001/v1/health
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(node -e "console.log(require('@playwright/test').chromium.executablePath())")"
           pnpm exec playwright test e2e/konkur.spec.ts --project=auth --reporter=list
+      - name: اجرای E2E فازهای ۲۰ تا ۲۲ (مشاوره، کتابخانهٔ ویدئو، استودیوی AI) روی سرویس‌های واقعی
+        working-directory: apps/web
+        run: |
+          node ../../apps/api/dist/index.js > /tmp/dana-api.log 2>&1 &
+          API_PID=$!
+          pnpm exec next start -p 3000 > /tmp/dana-web.log 2>&1 &
+          WEB_PID=$!
+          trap 'kill $API_PID $WEB_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3001/v1/health >/dev/null 2>&1 \
+              && curl -fsS http://127.0.0.1:3000/login >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3001/v1/health
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(node -e "console.log(require('@playwright/test').chromium.executablePath())")"
+          pnpm exec playwright test e2e/phase20_22.spec.ts --project=auth --reporter=list
       - name: بارگذاری خروجی و لاگ‌ها در صورت شکست
         if: failure()
         uses: actions/upload-artifact@v4

@@ -71,6 +71,9 @@ import { registerSchoolAdminRoutes } from "./modules/schoolAdmin.js";
 import { registerTeacherRoutes } from "./modules/teacher.js";
 import { registerSupportRoutes } from "./modules/support.js";
 import { registerWhiteboardRoutes } from "./modules/whiteboards.js";
+import { registerCounselRoutes } from "./modules/counsel.js";
+import { registerVideoLibraryRoutes } from "./modules/videoLibrary.js";
+import { registerVideoAiRoutes } from "./modules/videoAi.js";
 
 /** وابستگی‌های مسیرها؛ در تست‌ها با نسخه‌های ساختگی جایگزین می‌شوند. */
 export interface RouteDeps {
@@ -422,6 +425,9 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   await registerAdminAiRoutes(app, deps);
   await registerAdminContentRoutes(app, deps);
   await registerSchoolAdminRoutes(app, deps);
+  await registerCounselRoutes(app, deps);
+  await registerVideoLibraryRoutes(app, deps);
+  await registerVideoAiRoutes(app, deps);
 
   return app;
 }
