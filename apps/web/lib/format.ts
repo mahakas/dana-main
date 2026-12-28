@@ -63,6 +63,22 @@ export function formatDateTime(iso: string | null | undefined, locale: Locale = 
   }
 }
 
+/** تاریخ کوتاه (ماه و روز) برای محور نمودارها و برچسب‌های فشرده. */
+export function formatShortDate(iso: string | null | undefined, locale: Locale = "fa"): string {
+  if (!iso) return FALLBACK_DATE;
+  const date = new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso);
+  if (Number.isNaN(date.getTime())) return FALLBACK_DATE;
+  try {
+    return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "fa-IR-u-ca-persian", {
+      month: "short",
+      day: "numeric",
+      timeZone: "Asia/Tehran",
+    }).format(date);
+  } catch {
+    return iso;
+  }
+}
+
 /** ساعت محلی تهران (برای زمان پیام‌ها و رویدادهای کوتاه همان روز). */
 export function formatTime(iso: string | null | undefined, locale: Locale = "fa"): string {
   if (!iso) return FALLBACK_DATE;

@@ -5,6 +5,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/Card";
+import { DateField } from "@/components/ui/DateField";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
 import { Input } from "@/components/ui/Input";
@@ -391,17 +392,19 @@ export function CounselPanel() {
                 <option value="demo">{t.demo}</option>
               </select>
             </label>
-            <Input
+            <DateField
               label={t.effectiveFrom}
-              type="date"
+              allowFuture
+              locale={locale}
               value={sourceForm.effectiveFrom}
-              onChange={(event) => setSourceForm({ ...sourceForm, effectiveFrom: event.target.value })}
+              onChange={(iso) => setSourceForm({ ...sourceForm, effectiveFrom: iso })}
             />
-            <Input
+            <DateField
               label={`${t.effectiveTo} (${t.optional})`}
-              type="date"
+              allowFuture
+              locale={locale}
               value={sourceForm.effectiveTo}
-              onChange={(event) => setSourceForm({ ...sourceForm, effectiveTo: event.target.value })}
+              onChange={(iso) => setSourceForm({ ...sourceForm, effectiveTo: iso })}
             />
           </div>
           <div className="mt-3">

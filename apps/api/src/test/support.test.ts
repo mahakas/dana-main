@@ -16,6 +16,8 @@ function supportRow(overrides: Record<string, unknown> = {}): Record<string, unk
     contact_email: null,
     status: "open",
     admin_note: null,
+    user_reply: null,
+    user_replied_at: null,
     created_at: "2026-12-20T10:00:00.000Z",
     updated_at: "2026-12-20T10:00:00.000Z",
     ...overrides,
@@ -114,6 +116,54 @@ describe("پشتیبانی: درخواست کاربر و صندوق ادمین",
     const item = (response.json() as { items: Array<{ userPhone: string; userEmail: string }> }).items[0];
     expect(item?.userPhone).toBe("09999000001");
     expect(item?.userEmail).toBe("sara@example.com");
+    await app.close();
+  });
+
+  it("کاربر به درخواست خودش پاسخ می‌دهد و وضعیت به open برمی‌گردد", async () => {
+    const db = fakeDb(usersHandler, (sql) =>
+      sql.includes("UPDATE support_requests") && sql.includes("user_reply")
+        ? {
+            rows: [
+              supportRow({
+                status: "open",
+                user_reply: "لینک صفحه و ساعت خطا: /a/materials ساعت ۱۰",
+                user_replied_at: "2026-12-21T08:00:00.000Z",
+              }),
+            ],
+          }
+        : undefined,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "PATCH",
+      url: `/v1/support/requests/${REQUEST_ID}/reply`,
+      headers: bearer(app),
+      payload: { message: "لینک صفحه و ساعت خطا: /a/materials ساعت ۱۰" },
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as { status: string; userReply: string | null };
+    expect(body.status).toBe("open");
+    expect(body.userReply).toContain("/a/materials");
+    const update = db.queries.find(
+      (query) => query.sql.includes("UPDATE support_requests") && query.sql.includes("user_reply"),
+    );
+    expect(update?.params[0]).toBe(REQUEST_ID);
+    expect(update?.params[1]).toBe(USER_ID);
+    expect(update?.sql).toContain("status <> 'closed'");
+    await app.close();
+  });
+
+  it("پاسخ کوتاه کاربر ۴۲۲ می‌گیرد", async () => {
+    const db = fakeDb(usersHandler);
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "PATCH",
+      url: `/v1/support/requests/${REQUEST_ID}/reply`,
+      headers: bearer(app),
+      payload: { message: "کم" },
+    });
+    expect(response.statusCode).toBe(422);
+    expect(db.queries.some((query) => query.sql.includes("user_reply"))).toBe(false);
     await app.close();
   });
 

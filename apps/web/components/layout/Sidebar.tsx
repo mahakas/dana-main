@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import type { User } from "@/lib/types";
 import { useMessages, useLocale } from "@/lib/locale-context";
-import { iconForPlan } from "@/lib/plan";
+import { iconForPlan, planDisplayName } from "@/lib/plan";
 import { cn } from "@/lib/cn";
 import { buildNavGroups, isNavActive } from "./nav";
 import { Icon } from "@/components/ui/Icon";
@@ -33,7 +33,7 @@ export function SidebarContent({
   const activeGroupId = groups.find((group) =>
     group.items.some((item) => isNavActive(pathname, item.href)),
   )?.id ?? (isNavActive(pathname, "/admin") ? "admin" : undefined);
-  const planLabel = user?.plan && user.plan !== "free" ? user.plan : m.shell.planFree;
+  const planLabel = planDisplayName(user?.plan, m.shell);
 
   useEffect(() => {
     if (!activeGroupId) return;

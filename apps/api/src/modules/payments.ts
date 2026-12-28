@@ -16,7 +16,7 @@ const IdParamsSchema = z.object({ id: z.string().uuid("شناسه پرداخت �
 
 const InitiateSchema = z.object({
   orderId: z.string().uuid("شناسه سفارش معتبر نیست"),
-  gateway: z.enum(["zarinpal", "zibal"]).optional(),
+  gateway: z.enum(["zarinpal", "zibal", "card"]).optional(),
 });
 
 const CallbackSchema = z.object({
@@ -25,6 +25,44 @@ const CallbackSchema = z.object({
   status: z.string().optional(),
   success: z.union([z.string(), z.number()]).optional(),
 });
+
+const CardReceiptSchema = z.object({
+  trackingRef: z
+    .string()
+    .trim()
+    .min(3, "شماره پیگیری باید حداقل ۳ نویسه باشد")
+    .max(60, "شماره پیگیری حداکثر ۶۰ نویسه است"),
+  payerCardLast4: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, "چهار رقم آخر کارت مبدأ باید ۴ رقم باشد")
+    .optional(),
+  note: z.string().trim().max(300, "یادداشت حداکثر ۳۰۰ نویسه است").optional(),
+});
+
+export interface PaymentCardRow {
+  id: string;
+  card_number: string;
+  holder_name: string;
+  bank_name: string | null;
+  iban: string | null;
+  active: boolean;
+  sort_order: number;
+  created_at: string | Date;
+  updated_at?: string | Date;
+}
+
+export function toPaymentCard(row: PaymentCardRow) {
+  return {
+    id: row.id,
+    cardNumber: row.card_number,
+    holderName: row.holder_name,
+    bankName: row.bank_name ?? null,
+    iban: row.iban ?? null,
+    active: row.active,
+    sortOrder: row.sort_order,
+  };
+}
 
 interface PaymentWithOwnerRow extends PaymentRow {
   user_id?: string;
@@ -126,6 +164,21 @@ async function verifyAndFulfill(
 export async function registerPaymentRoutes(app: FastifyInstance, deps: RouteDeps): Promise<void> {
   const { db, env } = deps;
 
+  // کارت‌های فعال کارت‌به‌کارت برای نمایش به مشتری (شماره کامل لازم است تا واریز کند).
+  app.get("/v1/payments/card-to-card", { preHandler: [app.authenticate] }, async (_request, reply) => {
+    const enabled =
+      (await readSettingValue(db, "payments_enabled")) &&
+      (await readSettingValue(db, "card_to_card_enabled"));
+    if (!enabled) return reply.send({ enabled: false, cards: [] });
+    const cards = await db.query<PaymentCardRow>(
+      `SELECT * FROM payment_cards WHERE active = true ORDER BY sort_order ASC, created_at ASC`,
+    );
+    return reply.send({
+      enabled: true,
+      cards: cards.rows.map(toPaymentCard),
+    });
+  });
+
   app.post("/v1/payments/initiate", { preHandler: [app.authenticate] }, async (request, reply) => {
     const user = currentUser(request);
     const body = parseInput(InitiateSchema, request.body);
@@ -133,6 +186,25 @@ export async function registerPaymentRoutes(app: FastifyInstance, deps: RouteDep
 
     if (!(await readSettingValue(db, "payments_enabled"))) {
       throw conflict("خرید و پرداخت در حال حاضر بسته است؛ کمی بعد دوباره تلاش کنید.");
+    }
+
+    const registry = deps.paymentProviders;
+    const requestedCode: GatewayCode | "card" =
+      body.gateway ?? (registry.defaultCode !== "mock" ? registry.defaultCode : "zarinpal");
+
+    if (requestedCode === "card") {
+      if (!(await readSettingValue(db, "card_to_card_enabled"))) {
+        throw conflict("پرداخت کارت‌به‌کارت در حال حاضر بسته است؛ از درگاه دیگر استفاده کنید.");
+      }
+    } else {
+      const provider = registry.get(requestedCode);
+      if (!provider) {
+        throw problem({
+          status: 422,
+          title: "درگاه تنظیم نشده است",
+          detail: "این درگاه در این محیط فعال نیست؛ درگاه پیش‌فرض را انتخاب کنید یا با پشتیبانی تماس بگیرید.",
+        });
+      }
     }
 
     const orderResult = await db.query<OrderRow>(`SELECT * FROM orders WHERE id = $1 AND user_id = $2`, [
@@ -145,23 +217,18 @@ export async function registerPaymentRoutes(app: FastifyInstance, deps: RouteDep
       throw conflict("این سفارش در وضعیت قابل پرداخت نیست.");
     }
 
-    const registry = deps.paymentProviders;
-    const requestedCode: GatewayCode =
-      body.gateway ?? (registry.defaultCode !== "mock" ? registry.defaultCode : "zarinpal");
-    const provider = registry.get(requestedCode);
-    if (!provider) {
-      throw problem({
-        status: 422,
-        title: "درگاه تنظیم نشده است",
-        detail: "این درگاه در این محیط فعال نیست؛ درگاه پیش‌فرض را انتخاب کنید یا با پشتیبانی تماس بگیرید.",
-      });
-    }
+    const loadActiveCards = async (): Promise<PaymentCardRow[]> => {
+      const cards = await db.query<PaymentCardRow>(
+        `SELECT * FROM payment_cards WHERE active = true ORDER BY sort_order ASC, created_at ASC`,
+      );
+      return cards.rows;
+    };
 
-    // اگر پرداخت فعالی برای سفارش وجود دارد، همان را برگردان (ایدمپوتنسی طبیعی).
+    // اگر پرداخت فعالی برای سفارش با همین روش وجود دارد، همان را برگردان (ایدمپوتنسی طبیعی).
     const activeResult = await db.query<PaymentRow>(
-      `SELECT * FROM payments WHERE order_id = $1 AND status IN ('created', 'redirected')
+      `SELECT * FROM payments WHERE order_id = $1 AND status IN ('created', 'redirected') AND provider = $2
        ORDER BY created_at DESC LIMIT 1`,
-      [order.id],
+      [order.id, requestedCode],
     );
     let payment: PaymentRow | undefined = activeResult.rows[0];
 
@@ -181,6 +248,14 @@ export async function registerPaymentRoutes(app: FastifyInstance, deps: RouteDep
       payment = await findOwnedPaymentByKey();
     }
 
+    let activeCards: PaymentCardRow[] | null = null;
+    if (!payment && requestedCode === "card") {
+      activeCards = await loadActiveCards();
+      if (activeCards.length === 0) {
+        throw conflict("هنوز هیچ کارت فعالی برای کارت‌به‌کارت ثبت نشده است؛ کمی بعد دوباره تلاش کنید.");
+      }
+    }
+
     if (!payment) {
       try {
         const inserted = await db.query<PaymentRow>(
@@ -196,15 +271,44 @@ export async function registerPaymentRoutes(app: FastifyInstance, deps: RouteDep
         } else {
           // مسابقهٔ دو initiate هم‌زمان برای یک سفارش: همان پرداخت فعال برگردانده می‌شود.
           const active = await db.query<PaymentRow>(
-            `SELECT * FROM payments WHERE order_id = $1 AND status IN ('created', 'redirected')
+            `SELECT * FROM payments WHERE order_id = $1 AND status IN ('created', 'redirected') AND provider = $2
              ORDER BY created_at DESC LIMIT 1`,
-            [order.id],
+            [order.id, requestedCode],
           );
           payment = active.rows[0];
         }
         if (!payment) throw conflict("ساخت پرداخت هم‌زمان بود؛ دوباره تلاش کنید.");
       }
       if (!payment) throw problem({ status: 500, title: "خطای سرور", detail: "ساخت پرداخت ناموفق بود." });
+    }
+
+    if (requestedCode === "card") {
+      const cards = activeCards ?? (await loadActiveCards());
+      if (cards.length === 0) {
+        throw conflict("هنوز هیچ کارت فعالی برای کارت‌به‌کارت ثبت نشده است؛ کمی بعد دوباره تلاش کنید.");
+      }
+      if (payment.provider !== "card") {
+        throw conflict("این سفارش پرداخت فعال از روش دیگری دارد؛ کمی بعد دوباره تلاش کنید.");
+      }
+      const existingCard = payment.card_id ? cards.find((card) => card.id === payment.card_id) : undefined;
+      const chosen = existingCard ?? cards[0]!;
+      if (!payment.authority || payment.card_id !== chosen.id) {
+        await db.query(
+          `UPDATE payments SET authority = COALESCE(authority, $2), card_id = $3, status = 'redirected'
+           WHERE id = $1 RETURNING *`,
+          [payment.id, `card-${payment.id}`, chosen.id],
+        );
+        await db.query(`UPDATE orders SET status = 'pending' WHERE id = $1 AND status = 'created'`, [order.id]);
+      }
+      const fresh = await db.query<PaymentRow>(`SELECT * FROM payments WHERE id = $1`, [payment.id]);
+      return reply.code(201).send({
+        paymentId: payment.id,
+        redirectUrl: null,
+        amountRial: Number(toBigInt(order.total_rial)),
+        card: toPaymentCard(chosen),
+        cards: cards.map(toPaymentCard),
+        payment: toPayment(fresh.rows[0] ?? payment),
+      });
     }
 
     if (payment.authority) {
@@ -215,6 +319,7 @@ export async function registerPaymentRoutes(app: FastifyInstance, deps: RouteDep
       });
     }
 
+    const provider = registry.get(requestedCode)!;
     const requested = await provider.request({
       paymentId: payment.id,
       orderId: order.id,
@@ -233,6 +338,43 @@ export async function registerPaymentRoutes(app: FastifyInstance, deps: RouteDep
       paymentId: updated.rows[0]?.id ?? payment.id,
       redirectUrl: requested.redirectUrl,
     });
+  });
+
+  // ثبت مشخصات واریز کارت‌به‌کارت توسط مشتری: سفارش در انتظار بررسی ادمین می‌ماند.
+  app.post("/v1/payments/:id/card-receipt", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    const { id } = parseInput(IdParamsSchema, request.params);
+    const body = parseInput(CardReceiptSchema, request.body);
+    const payment = await loadOwnedPayment(deps, id, user.id);
+    if (payment.provider !== "card") {
+      throw conflict("این پرداخت کارت‌به‌کارت نیست.");
+    }
+    if (payment.status === "verified") return reply.send(toPayment(payment));
+    if (["failed", "expired", "refunded"].includes(payment.status)) {
+      throw conflict("این پرداخت بسته شده است و ثبت واریز روی آن ممکن نیست.");
+    }
+    if (payment.status === "callback_received") return reply.send(toPayment(payment));
+
+    const receipt = {
+      trackingRef: body.trackingRef,
+      payerCardLast4: body.payerCardLast4 ?? null,
+      note: body.note ?? null,
+      submittedAt: new Date().toISOString(),
+    };
+    const updated = await db.query<PaymentRow>(
+      `UPDATE payments SET status = 'callback_received', receipt_ref = $2, payer_card_last4 = $3,
+         receipt_note = $4, receipt_submitted_at = now(), raw_callback = $5::jsonb
+       WHERE id = $1 AND status IN ('created', 'redirected')
+       RETURNING *`,
+      [
+        payment.id,
+        body.trackingRef,
+        body.payerCardLast4 ?? null,
+        body.note ?? null,
+        JSON.stringify({ cardReceipt: receipt }),
+      ],
+    );
+    return reply.send(toPayment(updated.rows[0] ?? { ...payment, status: "callback_received" }));
   });
 
   // callback درگاه: هرگز به Status اعتماد نمی‌شود؛ فقط verify سروری با مبلغ DB
@@ -289,6 +431,10 @@ export async function registerPaymentRoutes(app: FastifyInstance, deps: RouteDep
     const { id } = parseInput(IdParamsSchema, request.params);
     const payment = await loadOwnedPayment(deps, id, user.id);
 
+    if (payment.provider === "card") {
+      throw conflict("تأیید کارت‌به‌کارت فقط پس از بررسی واریز توسط ادمین انجام می‌شود.");
+    }
+
     // ایدمپوتنت: نتیجه قبلی برگردانده می‌شود.
     if (payment.status === "verified") return reply.send(toPayment(payment));
     if (["failed", "expired", "refunded"].includes(payment.status)) {
@@ -321,6 +467,12 @@ export async function registerPaymentRoutes(app: FastifyInstance, deps: RouteDep
     const user = currentUser(request);
     const { id } = parseInput(IdParamsSchema, request.params);
     const payment = await loadOwnedPayment(deps, id, user.id);
+
+    if (payment.provider === "card") {
+      const gatewayStatus =
+        payment.status === "verified" ? "paid" : ["failed", "expired"].includes(payment.status) ? "failed" : "pending";
+      return reply.send({ ...toPayment(payment), gatewayStatus });
+    }
 
     if (!payment.authority) {
       return reply.send({ ...toPayment(payment), gatewayStatus: "pending" });

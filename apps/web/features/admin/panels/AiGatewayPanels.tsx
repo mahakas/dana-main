@@ -11,7 +11,7 @@ import { SkeletonRows } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { apiFetch, encodeHeaderValue } from "@/lib/api";
 import { errorMessage, formatDateTime, formatNumber } from "@/lib/format";
-import { useMessages } from "@/lib/locale-context";
+import { useLocale, useMessages } from "@/lib/locale-context";
 import type { AdminAiKey, AdminAiModel, AdminAiStatus, AdminAiUsage } from "@/lib/types";
 
 type PendingAction = { id: string; kind: "block" | "unblock" | "delete" } | null;
@@ -52,6 +52,7 @@ function SummaryTile({ label, value, tone }: { label: string; value: string; ton
 /** تب «هوش مصنوعی»: مدیریت دروازهٔ LiteLLM بدون نمایش کلید اصلی به مرورگر. */
 export function AiGatewayPanel() {
   const m = useMessages();
+  const locale = useLocale();
   const { toast } = useToast();
   const [status, setStatus] = useState<AdminAiStatus | null>(null);
   const [keys, setKeys] = useState<AdminAiKey[]>([]);
@@ -452,7 +453,7 @@ export function AiGatewayPanel() {
                     </p>
                     {model.inputCostPerToken || model.outputCostPerToken ? (
                       <p className="mt-0.5 text-xs text-text-muted" dir="ltr">
-                        {`$${((model.inputCostPerToken ?? 0) * 1_000_000).toFixed(2)} / 1M in · $${((model.outputCostPerToken ?? 0) * 1_000_000).toFixed(2)} / 1M out`}
+                        {`$${((model.inputCostPerToken ?? 0) * 1_000_000).toLocaleString(locale === "en" ? "en-US" : "fa-IR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / 1M in · $${((model.outputCostPerToken ?? 0) * 1_000_000).toLocaleString(locale === "en" ? "en-US" : "fa-IR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / 1M out`}
                       </p>
                     ) : null}
                     <p className="mt-0.5 text-xs text-text-muted">
@@ -781,15 +782,15 @@ export function AiGatewayPanel() {
                 </div>
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-muted">
                   <span>
-                    {m.admin.aiKeySpend}: {formatNumber(key.spendUsd)}
+                    {m.admin.aiKeySpend}: {formatNumber(key.spendUsd, locale)}
                   </span>
                   <span>
-                    {m.admin.aiBudgetUsd}: {key.maxBudgetUsd === null ? m.admin.aiNoLimit : formatNumber(key.maxBudgetUsd)}
+                    {m.admin.aiBudgetUsd}: {key.maxBudgetUsd === null ? m.admin.aiNoLimit : formatNumber(key.maxBudgetUsd, locale)}
                   </span>
                   <span>
-                    {m.admin.aiRpm}: {key.rpmLimit ?? m.admin.aiNoLimit}
+                    {m.admin.aiRpm}: {key.rpmLimit === null ? m.admin.aiNoLimit : formatNumber(key.rpmLimit, locale)}
                   </span>
-                  {key.createdAt ? <span>{formatDateTime(key.createdAt)}</span> : null}
+                  {key.createdAt ? <span>{formatDateTime(key.createdAt, locale)}</span> : null}
                 </div>
 
                 {pending?.id === key.id ? (

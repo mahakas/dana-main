@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/Card";
+import { DateField } from "@/components/ui/DateField";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
 import { Input } from "@/components/ui/Input";
@@ -62,7 +63,7 @@ interface PaymentPage {
   summary: PaymentSummary;
 }
 
-type PaymentActionKind = "inquiry" | "manual";
+type PaymentActionKind = "inquiry" | "manual" | "reject";
 
 const GATEWAY_OPTIONS: Gateway[] = [
   "zarinpal",
@@ -72,6 +73,7 @@ const GATEWAY_OPTIONS: Gateway[] = [
   "wallet",
   "bazaar",
   "myket",
+  "card",
 ];
 
 function SummaryTile({
@@ -211,7 +213,9 @@ export function PaymentsPanel() {
     setActionResult(null);
     try {
       const response = await apiFetch<{ gatewayStatus?: string }>(
-        `/admin/payments/${action.payment.id}/${action.kind === "inquiry" ? "inquiry" : "manual-verify"}`,
+        `/admin/payments/${action.payment.id}/${
+          action.kind === "inquiry" ? "inquiry" : action.kind === "reject" ? "reject" : "manual-verify"
+        }`,
         {
           method: "POST",
           headers: { "X-Admin-Reason": encodeHeaderValue(actionReason.trim()) },
@@ -222,7 +226,7 @@ export function PaymentsPanel() {
           m.admin.paymentInquiryResult.replace("{status}", response.gatewayStatus ?? "—"),
         );
       } else {
-        toast(m.admin.paymentActionDone, "success");
+        toast(action.kind === "reject" ? m.admin.paymentRejectDone : m.admin.paymentActionDone, "success");
         setAction(null);
         setSelectedId(null);
         await load(true);
@@ -423,29 +427,11 @@ export function PaymentsPanel() {
             ))}
           </select>
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="payment-from" className="text-[11px] font-semibold text-text-muted">
-            {m.admin.paymentFromDate}
-          </label>
-          <input
-            id="payment-from"
-            type="date"
-            value={fromDate}
-            onChange={(event) => setFromDate(event.target.value)}
-            className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-text focus:border-primary focus:outline-none"
-          />
+        <div className="w-48">
+          <DateField compact label={m.admin.paymentFromDate} locale={locale} value={fromDate} onChange={setFromDate} />
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="payment-to" className="text-[11px] font-semibold text-text-muted">
-            {m.admin.paymentToDate}
-          </label>
-          <input
-            id="payment-to"
-            type="date"
-            value={toDate}
-            onChange={(event) => setToDate(event.target.value)}
-            className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-text focus:border-primary focus:outline-none"
-          />
+        <div className="w-48">
+          <DateField compact label={m.admin.paymentToDate} locale={locale} value={toDate} onChange={setToDate} />
         </div>
         <label className="flex h-9 items-center gap-1.5 text-xs text-text-muted">
           <input
@@ -645,15 +631,33 @@ export function PaymentsPanel() {
               label={m.admin.gatewayCol}
               value={m.labels.gateway[selected.gateway] ?? selected.gateway}
             />
+            {selected.gateway === "card" ? (
+              <>
+                <DetailField label={m.admin.paymentReceiptRef} value={selected.receiptRef ?? "—"} mono />
+                <DetailField label={m.admin.paymentPayerCard} value={selected.payerCardLast4 ?? "—"} mono />
+                <DetailField label={m.admin.paymentReceiptNote} value={selected.receiptNote ?? "—"} />
+              </>
+            ) : null}
           </dl>
 
+          {selected.gateway === "card" ? (
+            <p className="mt-3 text-[11px] text-text-muted">{m.admin.paymentCardVerifyHint}</p>
+          ) : null}
+
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" onClick={() => openAction(selected, "inquiry")}>
-              {m.admin.paymentInquiry}
-            </Button>
+            {selected.gateway !== "card" ? (
+              <Button size="sm" variant="secondary" onClick={() => openAction(selected, "inquiry")}>
+                {m.admin.paymentInquiry}
+              </Button>
+            ) : null}
             {!["failed", "expired", "refunded", "verified"].includes(selected.status) ? (
               <Button size="sm" variant="secondary" onClick={() => openAction(selected, "manual")}>
                 {m.admin.paymentManualVerify}
+              </Button>
+            ) : null}
+            {selected.gateway === "card" && !["failed", "expired", "refunded", "verified"].includes(selected.status) ? (
+              <Button size="sm" variant="ghost" onClick={() => openAction(selected, "reject")}>
+                {m.admin.paymentReject}
               </Button>
             ) : null}
             {selected.status === "verified" ? (
@@ -666,17 +670,25 @@ export function PaymentsPanel() {
           {action ? (
             <div className="mt-3 rounded-[12px] border border-border bg-surface-2/40 p-3">
               <p className="text-xs font-bold text-text">
-                {action.kind === "inquiry" ? m.admin.paymentInquiry : m.admin.paymentManualVerify}
+                {action.kind === "inquiry"
+                  ? m.admin.paymentInquiry
+                  : action.kind === "reject"
+                    ? m.admin.paymentReject
+                    : m.admin.paymentManualVerify}
               </p>
               <p className="mt-1 text-[11px] leading-6 text-text-muted">
                 {action.kind === "inquiry"
                   ? m.admin.paymentInquiryConfirm
-                  : m.admin.paymentManualConfirm
-                      .replace(
-                        "{amount}",
-                        formatToman(action.payment.amountRial, locale, m.common.toman),
-                      )
-                      .replace("{order}", action.payment.orderId)}
+                  : action.kind === "reject"
+                    ? m.admin.paymentActionRejectConfirm
+                    : action.payment.gateway === "card"
+                      ? m.admin.paymentCardVerifyHint
+                      : m.admin.paymentManualConfirm
+                          .replace(
+                            "{amount}",
+                            formatToman(action.payment.amountRial, locale, m.common.toman),
+                          )
+                          .replace("{order}", action.payment.orderId)}
               </p>
               <div className="mt-2 max-w-md">
                 <Input
@@ -979,29 +991,11 @@ export function OrdersPanel() {
             ))}
           </select>
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="order-from" className="text-[11px] font-semibold text-text-muted">
-            {m.admin.paymentFromDate}
-          </label>
-          <input
-            id="order-from"
-            type="date"
-            value={fromDate}
-            onChange={(event) => setFromDate(event.target.value)}
-            className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-text focus:border-primary focus:outline-none"
-          />
+        <div className="w-48">
+          <DateField compact label={m.admin.paymentFromDate} locale={locale} value={fromDate} onChange={setFromDate} />
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="order-to" className="text-[11px] font-semibold text-text-muted">
-            {m.admin.paymentToDate}
-          </label>
-          <input
-            id="order-to"
-            type="date"
-            value={toDate}
-            onChange={(event) => setToDate(event.target.value)}
-            className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-text focus:border-primary focus:outline-none"
-          />
+        <div className="w-48">
+          <DateField compact label={m.admin.paymentToDate} locale={locale} value={toDate} onChange={setToDate} />
         </div>
       </div>
 
@@ -1517,18 +1511,13 @@ export function CouponsPanel() {
               inputMode="numeric"
               dir="ltr"
             />
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="coupon-expires" className="text-sm font-semibold text-text">
-                {m.admin.couponExpires}
-              </label>
-              <input
-                id="coupon-expires"
-                type="date"
-                value={expiresDate}
-                onChange={(event) => setExpiresDate(event.target.value)}
-                className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-text focus:border-primary focus:outline-none"
-              />
-            </div>
+            <DateField
+              label={m.admin.couponExpires}
+              allowFuture
+              locale={locale}
+              value={expiresDate}
+              onChange={setExpiresDate}
+            />
             <div className="sm:col-span-2">
               <Input
                 label={m.admin.settingsReason}
@@ -1731,18 +1720,13 @@ export function CouponsPanel() {
               inputMode="numeric"
               dir="ltr"
             />
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="coupon-edit-expires" className="text-sm font-semibold text-text">
-                {m.admin.couponExpires}
-              </label>
-              <input
-                id="coupon-edit-expires"
-                type="date"
-                value={editDraft.expiresDate}
-                onChange={(event) => setEditDraft({ ...editDraft, expiresDate: event.target.value })}
-                className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-text focus:border-primary focus:outline-none"
-              />
-            </div>
+            <DateField
+              label={m.admin.couponExpires}
+              allowFuture
+              locale={locale}
+              value={editDraft.expiresDate}
+              onChange={(iso) => setEditDraft({ ...editDraft, expiresDate: iso })}
+            />
             <div className="flex flex-col gap-1.5">
               <label htmlFor="coupon-edit-active" className="text-sm font-semibold text-text">
                 {m.admin.planActive}
@@ -2024,29 +2008,11 @@ export function RefundsPanel({ currentUserId }: { currentUserId: string | null }
             className="h-9 text-xs"
           />
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="refund-from" className="text-[11px] font-semibold text-text-muted">
-            {m.admin.paymentFromDate}
-          </label>
-          <input
-            id="refund-from"
-            type="date"
-            value={fromDate}
-            onChange={(event) => setFromDate(event.target.value)}
-            className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-text focus:border-primary focus:outline-none"
-          />
+        <div className="w-48">
+          <DateField compact label={m.admin.paymentFromDate} locale={locale} value={fromDate} onChange={setFromDate} />
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="refund-to" className="text-[11px] font-semibold text-text-muted">
-            {m.admin.paymentToDate}
-          </label>
-          <input
-            id="refund-to"
-            type="date"
-            value={toDate}
-            onChange={(event) => setToDate(event.target.value)}
-            className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-text focus:border-primary focus:outline-none"
-          />
+        <div className="w-48">
+          <DateField compact label={m.admin.paymentToDate} locale={locale} value={toDate} onChange={setToDate} />
         </div>
       </div>
 

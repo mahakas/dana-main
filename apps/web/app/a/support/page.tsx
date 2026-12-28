@@ -58,6 +58,10 @@ export default function SupportPage() {
   const [items, setItems] = useState<SupportRequest[]>([]);
   const [itemsLoading, setItemsLoading] = useState(true);
   const [itemsError, setItemsError] = useState<string | null>(null);
+  const [replyOpenId, setReplyOpenId] = useState<string | null>(null);
+  const [replyTexts, setReplyTexts] = useState<Record<string, string>>({});
+  const [replyBusyId, setReplyBusyId] = useState<string | null>(null);
+  const [replyError, setReplyError] = useState<string | null>(null);
 
   const faqs = useMemo(
     () =>
@@ -112,6 +116,29 @@ export default function SupportPage() {
     // یک‌بار در mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function handleReply(item: SupportRequest) {
+    const text = (replyTexts[item.id] ?? "").trim();
+    if (text.length < 5) {
+      setReplyError(s.userReplyRequired);
+      return;
+    }
+    setReplyBusyId(item.id);
+    setReplyError(null);
+    try {
+      const updated = await apiFetch<SupportRequest>(`/support/requests/${item.id}/reply`, {
+        method: "PATCH",
+        body: { message: text },
+      });
+      setItems((current) => current.map((row) => (row.id === item.id ? updated : row)));
+      setReplyTexts((current) => ({ ...current, [item.id]: "" }));
+      setReplyOpenId(null);
+    } catch (replyFailure) {
+      setReplyError(errorMessage(replyFailure, s.userReplyError));
+    } finally {
+      setReplyBusyId(null);
+    }
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -366,12 +393,74 @@ export default function SupportPage() {
                         </div>
                         <Badge tone={STATUS_TONE[item.status]}>{statusLabel(item.status)}</Badge>
                       </div>
+                      {item.userReply ? (
+                        <div className="mt-2.5 rounded-[12px] border border-aqua/25 bg-aqua-soft/40 p-3">
+                          <p className="text-[11px] font-bold text-aqua">
+                            {s.userReplyTitle}
+                            {item.userRepliedAt ? ` · ${formatDateTime(item.userRepliedAt, locale)}` : ""}
+                          </p>
+                          <p className="mt-1 whitespace-pre-line text-sm leading-6 text-text">{item.userReply}</p>
+                        </div>
+                      ) : null}
                       {item.adminNote ? (
                         <div className="mt-2.5 rounded-[12px] border border-primary/20 bg-primary-soft/40 p-3">
                           <p className="text-[11px] font-bold text-link">{s.adminNoteLabel}</p>
-                          <p className="mt-1 text-sm leading-6 text-text">{item.adminNote}</p>
+                          <p className="mt-1 whitespace-pre-line text-sm leading-6 text-text">{item.adminNote}</p>
                         </div>
                       ) : null}
+                      {item.status !== "closed" ? (
+                        <div className="mt-3">
+                          {replyOpenId === item.id ? (
+                            <div className="space-y-2">
+                              <Textarea
+                                aria-label={s.userReplyLabel}
+                                placeholder={s.userReplyPlaceholder}
+                                hint={s.userReplyHint}
+                                rows={3}
+                                maxLength={2000}
+                                value={replyTexts[item.id] ?? ""}
+                                onChange={(event) =>
+                                  setReplyTexts((current) => ({ ...current, [item.id]: event.target.value }))
+                                }
+                              />
+                              {replyError ? <Alert tone="error">{replyError}</Alert> : null}
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  size="sm"
+                                  loading={replyBusyId === item.id}
+                                  onClick={() => void handleReply(item)}
+                                >
+                                  {s.userReplySend}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setReplyOpenId(null);
+                                    setReplyError(null);
+                                  }}
+                                >
+                                  {m.common.cancel}
+                                </Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              icon={<Icon name="edit" size={14} />}
+                              onClick={() => {
+                                setReplyOpenId(item.id);
+                                setReplyError(null);
+                              }}
+                            >
+                              {s.userReplyOpen}
+                            </Button>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="mt-2.5 text-[11px] text-text-muted">{s.userReplyClosed}</p>
+                      )}
                     </li>
                   ))}
                 </ul>

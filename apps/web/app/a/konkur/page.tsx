@@ -223,6 +223,10 @@ export default function KonkurPage() {
   const question = questions[index];
   const lowTime = remainingSec <= 60 && stage === "playing";
   const answeredCount = Object.keys(answers).length;
+  const groupLabels: Record<string, string> = t.groupNames;
+  const activeBlueprint = blueprints.find((blueprint) => blueprint.id === attempt?.blueprintId);
+  const sectionLabel = (key: string) =>
+    activeBlueprint?.sections.find((section) => section.key === key)?.titleFa ?? key;
 
   return (
     <div className="page-container">
@@ -289,7 +293,7 @@ export default function KonkurPage() {
                         </h3>
                         <p className="mt-1 text-[11px] text-text-muted">
                           {t.version.replace("{version}", formatNumber(blueprint.version, locale))} ·{" "}
-                          {t.group.replace("{group}", blueprint.examGroup)}
+                          {t.group.replace("{group}", groupLabels[blueprint.examGroup] ?? blueprint.examGroup)}
                         </p>
                       </div>
                       <Badge tone="primary">
@@ -394,8 +398,8 @@ export default function KonkurPage() {
             className="surface-card p-5 sm:p-6"
           >
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <Badge tone="primary">{question.sectionKey}</Badge>
-              <Badge tone="neutral">{question.difficulty}</Badge>
+              <Badge tone="primary">{sectionLabel(question.sectionKey)}</Badge>
+              <Badge tone="neutral">{t.difficultyNames[question.difficulty] ?? question.difficulty}</Badge>
               <Badge tone="gold">{formatNumber(question.scoreMax, locale)}</Badge>
             </div>
             <p className="text-sm font-bold leading-7 text-text">{question.prompt}</p>
@@ -520,7 +524,7 @@ export default function KonkurPage() {
                 <p className="text-[11px] font-bold text-text-muted">{t.scoreLabel}</p>
                 <p className="tabular mt-1 text-3xl font-extrabold text-text">
                   {formatNumber(result.result.score, locale)}
-                  <span className="text-base text-text-muted"> / 100</span>
+                  <span className="text-base text-text-muted"> / {formatNumber(100, locale)}</span>
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 text-xs">

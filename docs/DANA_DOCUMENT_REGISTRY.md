@@ -63,3 +63,17 @@
 - `docs/DANA_RELEASE_ACCEPTANCE_REPORT.md`
 
 شاهدهای خام تازه در `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-phase20-22/` ثبت شدند.
+
+---
+
+## به‌روزرسانی 2026-12-28 (DANA-FINAL-VERIFY-30)
+
+- پوشهٔ شاهد تازه: `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-final-verification/` — شامل `README.md` (گزارش، نتیجهٔ CI، نتیجهٔ OCR، دادهٔ باقی‌مانده، گیت‌های Release-29)، ۳۵ فایل شاهد خام با SHA-256.
+- هر ۹ سند الزامی v2 با بخش تاریخ‌دار تازه به‌روز شدند؛ بخش‌های قبلی بازنویسی نشدند.
+- وضعیت مأموریت: `FINAL_VERIFICATION_PASSED_WITH_LIMITATIONS`؛ `DANA-RELEASE-29` همچنان `BLOCKED_BY_OWNER_APPROVAL`.
+
+## به‌روزرسانی 2026-12-28 (نسل بعدی — DANA-MISTAKE-23)
+
+- پوشهٔ شاهد تازه: `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-mistake-notebook/` — لاگ تست‌ها، typecheck و Dry-Run مهاجرت ۰۰۳۹.
+- هر ۹ سند الزامی با بخش تاریخ‌دار نسل بعدی به‌روز شد؛ بخش‌های قبلی بازنویسی نشدند.
+- بقیهٔ Roadmap (ارزیابی تشخیصی، بازخورد مرحله‌ای، بستهٔ آفلاین، گزارش کلاس) همچنان `NOT_STARTED`.

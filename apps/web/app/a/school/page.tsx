@@ -9,6 +9,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/Card";
+import { DateField } from "@/components/ui/DateField";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
 import { Input } from "@/components/ui/Input";
@@ -316,7 +317,8 @@ export default function SchoolPage() {
                   <Badge>{profile.city}</Badge>
                   {profile.schoolName ? <Badge>{profile.schoolName}</Badge> : null}
                   <Badge>
-                    {t.grade} {profile.gradeLevel} · {periodLabel(profile.educationPeriod)}
+                    {t.grade} {profile.gradeLevel && Number.isFinite(Number(profile.gradeLevel)) ? formatNumber(Number(profile.gradeLevel), locale) : profile.gradeLevel ?? "—"} ·{" "}
+                    {periodLabel(profile.educationPeriod)}
                   </Badge>
                   {profile.studyBranch ? (
                     <Badge>
@@ -352,7 +354,7 @@ export default function SchoolPage() {
                   { label: t.statsEvidence, value: dashboard.stats.evidenceCount, tone: "text-text" },
                   { label: t.statsSecure, value: dashboard.stats.secureLessons, tone: "text-success" },
                   { label: t.statsWeak, value: dashboard.stats.weakLessons, tone: "text-warning" },
-                  { label: t.statsToday, value: `${dashboard.stats.todayDone}/${dashboard.stats.todayTasks}`, tone: "text-text" },
+                  { label: t.statsToday, value: `${formatNumber(dashboard.stats.todayDone, locale)}/${formatNumber(dashboard.stats.todayTasks, locale)}`, tone: "text-text" },
                 ].map((item) => (
                   <Card key={item.label} className="p-4">
                     <p className="text-xs text-text-muted">{item.label}</p>
@@ -512,7 +514,7 @@ export default function SchoolPage() {
                     </CardTitle>
                     <div className="mt-3 grid gap-2 sm:grid-cols-2">
                       <select
-                        aria-label={t.calendarTitleLabel}
+                        aria-label={t.calendarKind}
                         value={calKind}
                         onChange={(event) => setCalKind(event.target.value as typeof calKind)}
                         className={selectClass}
@@ -528,30 +530,55 @@ export default function SchoolPage() {
                         onChange={(event) => setCalTitle(event.target.value)}
                         className="!h-11"
                       />
-                      <Input
-                        type="date"
-                        aria-label={t.dueDate}
+                      <DateField
+                        label={t.dueDate}
                         value={calDate}
-                        onChange={(event) => setCalDate(event.target.value)}
-                        className="!h-11"
+                        onChange={setCalDate}
+                        locale={locale}
+                        allowFuture
                       />
-                      <div className="flex gap-2">
-                        <Input
-                          type="time"
-                          aria-label={t.dueTime}
-                          value={calTime}
-                          onChange={(event) => setCalTime(event.target.value)}
-                          className="!h-11 min-w-0"
-                        />
-                        <Input
-                          type="number"
-                          min={5}
-                          max={600}
-                          aria-label={t.minutes}
-                          value={calMinutes}
-                          onChange={(event) => setCalMinutes(event.target.value)}
-                          className="!h-11 min-w-0"
-                        />
+                      <div className="flex gap-2 sm:col-span-2">
+                        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                          <span className="text-xs font-semibold text-text-muted">{t.dueTime}</span>
+                          <div className="flex gap-1.5">
+                            <select
+                              aria-label={t.dueTime}
+                              value={calTime.split(":")[0]}
+                              onChange={(event) => setCalTime(`${event.target.value}:${calTime.split(":")[1] ?? "00"}`)}
+                              className={cn(selectClass, "min-w-0 flex-1 px-2")}
+                            >
+                              {Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, "0")).map((hour) => (
+                                <option key={hour} value={hour}>
+                                  {formatNumber(Number(hour), locale)}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              aria-label={t.timeMinute}
+                              value={calTime.split(":")[1] ?? "00"}
+                              onChange={(event) => setCalTime(`${calTime.split(":")[0] ?? "00"}:${event.target.value}`)}
+                              className={cn(selectClass, "min-w-0 flex-1 px-2")}
+                            >
+                              {["00", "15", "30", "45"].map((minute) => (
+                                <option key={minute} value={minute}>
+                                  {formatNumber(Number(minute), locale)}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                        <label className="flex w-24 shrink-0 flex-col gap-1.5">
+                          <span className="text-xs font-semibold text-text-muted">{t.minutes}</span>
+                          <Input
+                            type="number"
+                            min={5}
+                            max={600}
+                            aria-label={t.minutes}
+                            value={calMinutes}
+                            onChange={(event) => setCalMinutes(event.target.value)}
+                            className="!h-11 min-w-0"
+                          />
+                        </label>
                       </div>
                     </div>
                     <Button className="mt-2" size="sm" loading={calBusy} onClick={() => void addCalendarItem()}>

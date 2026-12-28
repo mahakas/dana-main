@@ -12,7 +12,7 @@ import { useToast } from "@/components/ui/Toast";
 import { apiFetch, encodeHeaderValue } from "@/lib/api";
 import { auditActionLabel } from "@/lib/audit";
 import { cn } from "@/lib/cn";
-import { errorMessage, formatDateTime, formatNumber, formatToman } from "@/lib/format";
+import { errorMessage, formatDateTime, formatNumber, formatShortDate, formatToman } from "@/lib/format";
 import { fill } from "@/lib/i18n";
 import { useLocale, useMessages } from "@/lib/locale-context";
 import type { AdminOverview, BroadcastResult } from "@/lib/types";
@@ -173,18 +173,18 @@ export function AdminOverviewPanel({ tabHref }: { tabHref: (tab: AdminTab) => st
                       <div
                         className="w-1/2 max-w-2.5 rounded-t-[3px] bg-primary/70 transition-colors hover:bg-primary"
                         style={{ height: `${Math.max(2, (entry.messages / maxSeries) * 100)}%` }}
-                        title={`${entry.day} · ${m.admin.overviewMessages}: ${formatNumber(entry.messages, locale)}`}
+                        title={`${formatShortDate(entry.day, locale)} · ${m.admin.overviewMessages}: ${formatNumber(entry.messages, locale)}`}
                       />
                       <div
                         className="w-1/2 max-w-2.5 rounded-t-[3px] bg-aqua/70 transition-colors hover:bg-aqua"
                         style={{ height: `${Math.max(2, (entry.signups / maxSeries) * 100)}%` }}
-                        title={`${entry.day} · ${m.admin.overviewSignups}: ${formatNumber(entry.signups, locale)}`}
+                        title={`${formatShortDate(entry.day, locale)} · ${m.admin.overviewSignups}: ${formatNumber(entry.signups, locale)}`}
                       />
                     </div>
                   ))}
                 </div>
                 <div className="mt-2 flex items-center justify-between text-[10px] text-text-muted">
-                  <span>{data.series[0]?.day.slice(5) ?? ""}</span>
+                  <span>{formatShortDate(data.series[0]?.day, locale)}</span>
                   <span className="flex items-center gap-3">
                     <span className="inline-flex items-center gap-1">
                       <span className="h-2 w-2 rounded-full bg-primary" /> {m.admin.overviewMessages}
@@ -193,7 +193,7 @@ export function AdminOverviewPanel({ tabHref }: { tabHref: (tab: AdminTab) => st
                       <span className="h-2 w-2 rounded-full bg-aqua" /> {m.admin.overviewSignups}
                     </span>
                   </span>
-                  <span>{data.series[data.series.length - 1]?.day.slice(5) ?? ""}</span>
+                  <span>{formatShortDate(data.series[data.series.length - 1]?.day, locale)}</span>
                 </div>
               </section>
 

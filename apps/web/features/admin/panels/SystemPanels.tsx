@@ -948,6 +948,7 @@ export function TeamPanel({ canManage, currentUserId }: { canManage: boolean; cu
 const SETTING_GROUP_ORDER = [
   "platform",
   "security",
+  "auth",
   "chat",
   "materials",
   "learning",

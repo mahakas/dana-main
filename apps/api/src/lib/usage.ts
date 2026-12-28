@@ -80,7 +80,7 @@ export async function getQuizQuota(db: Db, userId: string): Promise<QuizQuota> {
           WHERE code = 'free' AND active = true
           ORDER BY interval LIMIT 1) AS free_limit,
        ((SELECT count(*)::int FROM quizzes
-          WHERE user_id = $1
+          WHERE user_id = $1 AND source = 'ai'
             AND created_at >= date_trunc('day', now(), 'Asia/Tehran'))
         +
         (SELECT count(*)::int FROM ai_quota_reservations

@@ -2,7 +2,7 @@ import { AdminRoleSchema } from "@dana/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { RouteDeps } from "../app.js";
-import type { Db } from "../db.js";
+import { isUniqueViolation, type Db } from "../db.js";
 import {
   assertNotLastActiveOwner,
   countActiveOwners,
@@ -43,6 +43,7 @@ import {
   RUNTIME_SETTINGS,
 } from "../lib/settings.js";
 import { parseInput } from "../lib/validate.js";
+import { toPaymentCard, type PaymentCardRow } from "./payments.js";
 
 const IdParamsSchema = z.object({ id: z.string().uuid("شناسه معتبر نیست") });
 const KeyParamsSchema = z.object({ key: z.string().min(1).max(100) });
@@ -65,7 +66,7 @@ const PaymentsQuerySchema = ListQuerySchema.extend({
   status: z
     .enum(["created", "redirected", "callback_received", "verified", "failed", "expired", "refunded"])
     .optional(),
-  gateway: z.enum(["zarinpal", "zibal", "idpay", "nextpay", "bazaar", "myket", "wallet"]).optional(),
+  gateway: z.enum(["zarinpal", "zibal", "idpay", "nextpay", "bazaar", "myket", "wallet", "card"]).optional(),
   q: z.string().trim().max(200).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
@@ -127,6 +128,47 @@ const AuditQuerySchema = ListQuerySchema.extend({
   entity: z.string().trim().max(60).optional(),
   q: z.string().trim().max(200).optional(),
 });
+
+const CardNumberField = z
+  .string()
+  .trim()
+  .transform((value) =>
+    value
+      .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+      .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
+      .replace(/[\s-]/g, ""),
+  )
+  .refine((value) => /^\d{16}$/.test(value), "شماره کارت باید ۱۶ رقم باشد");
+
+const PaymentCardCreateSchema = z.object({
+  cardNumber: CardNumberField,
+  holderName: z.string().trim().min(2, "نام دارنده کارت حداقل ۲ نویسه است").max(80),
+  bankName: z.string().trim().max(80).nullable().optional(),
+  iban: z.string().trim().max(40).nullable().optional(),
+  active: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).max(10_000).optional(),
+});
+
+const PaymentCardPatchSchema = z
+  .object({
+    cardNumber: CardNumberField.optional(),
+    holderName: z.string().trim().min(2, "نام دارنده کارت حداقل ۲ نویسه است").max(80).optional(),
+    bankName: z.string().trim().max(80).nullable().optional(),
+    iban: z.string().trim().max(40).nullable().optional(),
+    active: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(10_000).optional(),
+  })
+  .refine((value) => Object.values(value).some((item) => item !== undefined), {
+    message: "حداقل یکی از فیلدهای کارت لازم است",
+  });
+
+function toAdminPaymentCard(row: PaymentCardRow) {
+  return {
+    ...toPaymentCard(row),
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
+  };
+}
 
 const SuspendSchema = z.object({
   reason: z.string().trim().min(5, "دلیل حداقل ۵ نویسه است").max(500),
@@ -1353,6 +1395,137 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
     },
   );
 
+  // مدیریت کارت‌های کارت‌به‌کارت (چند کارت، فعال/غیرفعال و ترتیب نمایش).
+  app.get(
+    "/v1/admin/payment-cards",
+    { preHandler: [app.authenticate, app.requireAdmin("payments.read")] },
+    async (_request, reply) => {
+      const result = await db.query<PaymentCardRow>(
+        `SELECT * FROM payment_cards ORDER BY active DESC, sort_order ASC, created_at ASC`,
+      );
+      return reply.send(result.rows.map(toAdminPaymentCard));
+    },
+  );
+
+  app.post(
+    "/v1/admin/payment-cards",
+    { preHandler: [app.authenticate, app.requireAdmin("settings.write")] },
+    async (request, reply) => {
+      const body = parseInput(PaymentCardCreateSchema, request.body);
+      const actor = currentUser(request);
+      let row: PaymentCardRow | undefined;
+      try {
+        const result = await db.query<PaymentCardRow>(
+          `INSERT INTO payment_cards (card_number, holder_name, bank_name, iban, active, sort_order, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+          [
+            body.cardNumber,
+            body.holderName,
+            body.bankName ?? null,
+            body.iban ?? null,
+            body.active ?? true,
+            body.sortOrder ?? 0,
+            actor.id,
+          ],
+        );
+        row = result.rows[0];
+      } catch (error) {
+        if (isUniqueViolation(error)) throw conflict("این شماره کارت قبلاً ثبت شده است.");
+        throw error;
+      }
+      if (!row) throw problem({ status: 500, title: "خطای سرور", detail: "ثبت کارت ناموفق بود." });
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "admin.payment_card.create",
+        entity: "payment_card",
+        entityId: row.id,
+        diff: {
+          holderName: row.holder_name,
+          cardLast4: row.card_number.slice(-4),
+          active: row.active,
+          adminReason: request.adminReason,
+        },
+        ip: clientIp(request.headers, request.ip),
+      });
+      return reply.code(201).send(toAdminPaymentCard(row));
+    },
+  );
+
+  app.patch(
+    "/v1/admin/payment-cards/:id",
+    { preHandler: [app.authenticate, app.requireAdmin("settings.write")] },
+    async (request, reply) => {
+      const { id } = parseInput(IdParamsSchema, request.params);
+      const body = parseInput(PaymentCardPatchSchema, request.body);
+      const actor = currentUser(request);
+      const found = await db.query<PaymentCardRow>(`SELECT * FROM payment_cards WHERE id = $1 LIMIT 1`, [id]);
+      const current = found.rows[0];
+      if (!current) throw notFound("کارت پیدا نشد.");
+      let row: PaymentCardRow | undefined;
+      try {
+        const result = await db.query<PaymentCardRow>(
+          `UPDATE payment_cards SET
+             card_number = $2, holder_name = $3, bank_name = $4, iban = $5,
+             active = $6, sort_order = $7, updated_at = now()
+           WHERE id = $1 RETURNING *`,
+          [
+            id,
+            body.cardNumber ?? current.card_number,
+            body.holderName ?? current.holder_name,
+            body.bankName !== undefined ? body.bankName : current.bank_name,
+            body.iban !== undefined ? body.iban : current.iban,
+            body.active ?? current.active,
+            body.sortOrder ?? current.sort_order,
+          ],
+        );
+        row = result.rows[0];
+      } catch (error) {
+        if (isUniqueViolation(error)) throw conflict("این شماره کارت قبلاً ثبت شده است.");
+        throw error;
+      }
+      if (!row) throw notFound("کارت پیدا نشد.");
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "admin.payment_card.update",
+        entity: "payment_card",
+        entityId: id,
+        diff: {
+          holderName: row.holder_name,
+          cardLast4: row.card_number.slice(-4),
+          active: row.active,
+          sortOrder: row.sort_order,
+          adminReason: request.adminReason,
+        },
+        ip: clientIp(request.headers, request.ip),
+      });
+      return reply.send(toAdminPaymentCard(row));
+    },
+  );
+
+  // غیرفعال‌سازی کارت (حذف نرم) تا سابقه پرداخت‌های ارجاع‌داده به آن حفظ شود.
+  app.delete(
+    "/v1/admin/payment-cards/:id",
+    { preHandler: [app.authenticate, app.requireAdmin("settings.write")] },
+    async (request, reply) => {
+      const { id } = parseInput(IdParamsSchema, request.params);
+      const actor = currentUser(request);
+      const result = await db.query<{ id: string }>(
+        `UPDATE payment_cards SET active = false, updated_at = now() WHERE id = $1 RETURNING id`,
+        [id],
+      );
+      if (!result.rows[0]) throw notFound("کارت پیدا نشد.");
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "admin.payment_card.deactivate",
+        entity: "payment_card",
+        entityId: id,
+        diff: { adminReason: request.adminReason },
+        ip: clientIp(request.headers, request.ip),
+      });
+      return reply.code(204).send();
+    },
+  );
+
   app.get(
     "/v1/admin/payments",
     { preHandler: [app.authenticate, app.requireAdmin("payments.read")] },
@@ -1443,6 +1616,11 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
       const result = await db.query<PaymentRow>(`SELECT * FROM payments WHERE id = $1`, [id]);
       const payment = result.rows[0];
       if (!payment) throw notFound("پرداخت پیدا نشد.");
+      if (payment.provider === "card") {
+        const status =
+          payment.status === "verified" ? "paid" : ["failed", "expired"].includes(payment.status) ? "failed" : "pending";
+        return reply.send({ ...toPayment(payment), gatewayStatus: status });
+      }
       if (!payment.authority) {
         return reply.send({ ...toPayment(payment), gatewayStatus: "pending" });
       }
@@ -1476,6 +1654,40 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
       if (payment.status === "verified") return reply.send(toPayment(payment));
       if (["failed", "expired", "refunded"].includes(payment.status)) {
         throw conflict("این پرداخت بسته شده است و تأیید دستی روی آن ممکن نیست.");
+      }
+      // کارت‌به‌کارت دستی: ادمین پس از بررسی گردش حساب، واریز را تأیید می‌کند.
+      if (payment.provider === "card") {
+        if (!payment.receipt_ref && !payment.receipt_submitted_at && payment.status !== "callback_received") {
+          throw conflict("کاربر هنوز مشخصات واریز کارت‌به‌کارت را ثبت نکرده است؛ تأیید ممکن نیست.");
+        }
+        const refId = payment.receipt_ref ?? `CARD-${payment.id.slice(0, 8).toUpperCase()}`;
+        const maskedCard = payment.payer_card_last4 ? `****${payment.payer_card_last4}` : null;
+        await db.query(
+          `UPDATE payments SET status = 'verified', ref_id = COALESCE(ref_id, $2),
+             card_pan = COALESCE(card_pan, $3), verified_at = now()
+           WHERE id = $1 AND status <> 'verified'`,
+          [payment.id, refId, maskedCard],
+        );
+        const orderResult = await db.query<OrderRow>(`SELECT * FROM orders WHERE id = $1`, [payment.order_id]);
+        const order = orderResult.rows[0];
+        if (order) await fulfillOrder(db, order, payment.provider);
+        await writeAudit(db, {
+          actorId: actor.id,
+          action: "admin.payment.card_verify",
+          entity: "payment",
+          entityId: payment.id,
+          diff: { receiptRef: payment.receipt_ref ?? null, adminReason: request.adminReason },
+          ip: clientIp(request.headers, request.ip),
+        });
+        return reply.send(
+          toPayment({
+            ...payment,
+            status: "verified",
+            ref_id: payment.ref_id ?? refId,
+            card_pan: payment.card_pan ?? maskedCard,
+            verified_at: new Date().toISOString(),
+          }),
+        );
       }
       if (!payment.authority) throw conflict("این پرداخت هنوز به درگاه هدایت نشده است.");
 
@@ -1516,6 +1728,41 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
           verified_at: new Date().toISOString(),
         }),
       );
+    },
+  );
+
+  // رد پرداخت معلق (مثلاً واریز کارت‌به‌کارت تأییدنشده) با ثبت دلیل در audit.
+  app.post(
+    "/v1/admin/payments/:id/reject",
+    { preHandler: [app.authenticate, app.requireAdmin("payments.verify")] },
+    async (request, reply) => {
+      const { id } = parseInput(IdParamsSchema, request.params);
+      const actor = currentUser(request);
+      const result = await db.query<PaymentRow>(`SELECT * FROM payments WHERE id = $1`, [id]);
+      const payment = result.rows[0];
+      if (!payment) throw notFound("پرداخت پیدا نشد.");
+      if (payment.status === "verified") {
+        throw conflict("پرداخت تأییدشده را نمی‌توان رد کرد؛ برای برگشت وجه درخواست بازپرداخت ثبت کنید.");
+      }
+      if (payment.status === "failed") return reply.send(toPayment(payment));
+      if (payment.status === "refunded") throw conflict("این پرداخت بازپرداخت شده است.");
+      const updated = await db.query<PaymentRow>(
+        `UPDATE payments SET status = 'failed' WHERE id = $1 RETURNING *`,
+        [payment.id],
+      );
+      await db.query(
+        `UPDATE orders SET status = 'failed' WHERE id = $1 AND status IN ('created', 'pending')`,
+        [payment.order_id],
+      );
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "admin.payment.reject",
+        entity: "payment",
+        entityId: payment.id,
+        diff: { previousStatus: payment.status, adminReason: request.adminReason },
+        ip: clientIp(request.headers, request.ip),
+      });
+      return reply.send(toPayment(updated.rows[0] ?? { ...payment, status: "failed" }));
     },
   );
 
@@ -1898,6 +2145,20 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
                 ? `مقدار تنظیم باید متنی حداکثر ${definition.maxLength} نویسه باشد.`
                 : `مقدار تنظیم باید عدد صحیح بین ${definition.min} و ${definition.max} باشد.`,
         });
+      }
+      // حداقل یکی از روش‌های ورود باید فعال بماند تا کاربران قفل نشوند.
+      if (
+        body.value === false &&
+        (key === "auth_sms_enabled" || key === "auth_email_enabled")
+      ) {
+        const otherKey = key === "auth_sms_enabled" ? "auth_email_enabled" : "auth_sms_enabled";
+        if (!(await readSettingValue(db, otherKey))) {
+          throw problem({
+            status: 422,
+            title: "درخواست نامعتبر",
+            detail: "حداقل یکی از روش‌های ورود (پیامکی یا ایمیل) باید فعال بماند.",
+          });
+        }
       }
       const actor = currentUser(request);
       // مقدار قبلی برای diff در audit؛ اگر خواندن ممکن نباشد پیش‌فرض رجیستری ثبت می‌شود.

@@ -13,6 +13,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Input } from "@/components/ui/Input";
 import { apiFetch, apiFetchBlob } from "@/lib/api";
 import { errorMessage, formatDateTime, formatNumber, initialOf, normalizeDigits } from "@/lib/format";
+import { planDisplayName } from "@/lib/plan";
 import { useLocale, useMessages } from "@/lib/locale-context";
 import type {
   LinkedParent,
@@ -351,7 +352,7 @@ export default function ParentPage() {
             <div>
               <dt className="text-xs text-text-muted">{m.parentDash.planLabel}</dt>
               <dd className="mt-1">
-                <Badge tone="primary">{selected.progress.plan ?? m.parentDash.planFree}</Badge>
+                <Badge tone="primary">{planDisplayName(selected.progress.plan, { planFree: m.parentDash.planFree, planPlus: m.shell.planPlus, planPro: m.shell.planPro })}</Badge>
               </dd>
             </div>
           </dl>

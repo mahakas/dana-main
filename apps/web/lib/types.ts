@@ -393,7 +393,20 @@ export type PaymentStatus =
   | "expired"
   | "refunded";
 
-export type Gateway = "zarinpal" | "zibal" | "idpay" | "nextpay" | "wallet" | "bazaar" | "myket";
+export type Gateway = "zarinpal" | "zibal" | "idpay" | "nextpay" | "wallet" | "bazaar" | "myket" | "card";
+
+/** کارت کارت‌به‌کارت که ادمین ثبت می‌کند. */
+export interface PaymentCard {
+  id: string;
+  cardNumber: string;
+  holderName: string;
+  bankName: string | null;
+  iban: string | null;
+  active: boolean;
+  sortOrder: number;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
 
 export interface Payment {
   id: string;
@@ -409,11 +422,19 @@ export interface Payment {
   userId?: string;
   phone?: string | null;
   email?: string | null;
+  cardId?: string | null;
+  receiptRef?: string | null;
+  payerCardLast4?: string | null;
+  receiptNote?: string | null;
+  receiptSubmittedAt?: string | null;
 }
 
 export interface PaymentInitResponse {
   paymentId: string;
-  redirectUrl: string;
+  redirectUrl: string | null;
+  amountRial?: number;
+  card?: PaymentCard;
+  cards?: PaymentCard[];
 }
 
 export type AdminRole =
@@ -1126,6 +1147,8 @@ export interface SupportRequest {
   contactEmail: string | null;
   status: SupportStatus;
   adminNote: string | null;
+  userReply: string | null;
+  userRepliedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1765,6 +1788,32 @@ export interface VideoAiJobEvent {
   note: string;
   metadata: Record<string, unknown>;
   createdAt: string;
+}
+
+export interface MistakeEntry {
+  id: string;
+  quizId: string;
+  questionId: string;
+  topicId: string | null;
+  questionType: string;
+  prompt: string;
+  options: unknown;
+  explanation: string | null;
+  wrongCount: number;
+  correctStreak: number;
+  resolvedAt: string | null;
+  lastWrongAt: string;
+}
+
+export interface MistakesStats {
+  open: number;
+  resolved: number;
+  totalWrong: number;
+}
+
+export interface MistakePracticeResponse {
+  quizId: string;
+  questionCount: number;
 }
 
 export interface VideoAiStats {

@@ -32,6 +32,37 @@ export async function verifyOtp(phone: string, code: string): Promise<AuthRespon
   return response;
 }
 
+/** روش‌های ورود فعال (پیامکی/ایمیل) که ادمین از پنل تنظیم می‌کند. */
+export async function getAuthMethods(): Promise<{ sms: boolean; email: boolean }> {
+  return apiFetch<{ sms: boolean; email: boolean }>("/auth/methods", { auth: false });
+}
+
+/** ورود با ایمیل و رمز عبور؛ نشست مرورگر ذخیره می‌شود. */
+export async function loginWithEmail(email: string, password: string): Promise<AuthResponse> {
+  const response = await apiFetch<AuthResponse>("/auth/email/login", {
+    method: "POST",
+    auth: false,
+    body: { email, password },
+  });
+  saveSession(response.accessToken, response.user);
+  return response;
+}
+
+/** ثبت‌نام با ایمیل و رمز عبور و ورود خودکار. */
+export async function registerWithEmail(
+  name: string,
+  email: string,
+  password: string,
+): Promise<AuthResponse> {
+  const response = await apiFetch<AuthResponse>("/auth/email/register", {
+    method: "POST",
+    auth: false,
+    body: { name, email, password },
+  });
+  saveSession(response.accessToken, response.user);
+  return response;
+}
+
 /** خروج از حساب؛ حتی اگر سرور در دسترس نباشد نشست محلی پاک می‌شود. */
 export async function logout(): Promise<void> {
   try {

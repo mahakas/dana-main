@@ -134,7 +134,12 @@ describe("auth: توکن و OTP", () => {
           ? {
               rows: [
                 {
-                  value: String(params[0]) === "otp_max_attempts" ? 3 : false,
+                  value:
+                    String(params[0]) === "otp_max_attempts"
+                      ? 3
+                      : String(params[0]) === "auth_sms_enabled"
+                        ? true
+                        : false,
                   updated_by: null,
                   updated_at: null,
                 },

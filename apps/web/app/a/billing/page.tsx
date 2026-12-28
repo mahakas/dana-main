@@ -16,12 +16,15 @@ import { Table, Td, Th } from "@/components/ui/Table";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { readUser } from "@/lib/auth";
+import { saveUser } from "@/lib/session";
 import { errorMessage, formatDate, formatToman } from "@/lib/format";
+import { planDisplayName } from "@/lib/plan";
 import { useMessages, useLocale } from "@/lib/locale-context";
 import type {
   Invoice,
   Order,
   OrderStatus,
+  PaymentCard,
   PaymentInitResponse,
   Plan,
   User,
@@ -43,7 +46,15 @@ export default function BillingPage() {
   const [user, setUser] = useState<User | null>(null);
   const [buyingId, setBuyingId] = useState<string | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
-  const [gateway, setGateway] = useState<"zarinpal" | "zibal">("zarinpal");
+  const [gateway, setGateway] = useState<"zarinpal" | "zibal" | "card">("zarinpal");
+  const [cardInfo, setCardInfo] = useState<{ enabled: boolean; cards: PaymentCard[] } | null>(null);
+  const [cardPayment, setCardPayment] = useState<{ paymentId: string; amountRial: number } | null>(null);
+  const [trackingRef, setTrackingRef] = useState("");
+  const [payerLast4, setPayerLast4] = useState("");
+  const [cardNote, setCardNote] = useState("");
+  const [cardBusy, setCardBusy] = useState(false);
+  const [cardError, setCardError] = useState<string | null>(null);
+  const [cardSuccess, setCardSuccess] = useState(false);
   const [topupToman, setTopupToman] = useState("");
   const [topupBusy, setTopupBusy] = useState(false);
   const [topupError, setTopupError] = useState<string | null>(null);
@@ -93,9 +104,19 @@ export default function BillingPage() {
 
   useEffect(() => {
     setUser(readUser());
+    // پلن نمایشی در نسخهٔ ذخیره‌شده ممکن است قدیمی باشد؛ تازه‌سازی از سرور.
+    apiFetch<User>("/me")
+      .then((fresh) => {
+        setUser(fresh);
+        saveUser(fresh);
+      })
+      .catch(() => undefined);
     void loadPlans();
     void loadWallet();
     void loadInvoices();
+    apiFetch<{ enabled: boolean; cards: PaymentCard[] }>("/payments/card-to-card")
+      .then((result) => setCardInfo(result))
+      .catch(() => setCardInfo({ enabled: false, cards: [] }));
 
     const params = new URLSearchParams(window.location.search);
     const orderId = params.get("order");
@@ -144,6 +165,10 @@ export default function BillingPage() {
       });
       if (payment.redirectUrl) {
         window.location.assign(payment.redirectUrl);
+      } else if (gateway === "card") {
+        setCardPayment({ paymentId: payment.paymentId, amountRial: payment.amountRial ?? order.amountRial });
+        setCardSuccess(false);
+        setCardError(null);
       }
     } catch (buyError) {
       setPayError(errorMessage(buyError, m.billing.payError));
@@ -177,11 +202,46 @@ export default function BillingPage() {
       });
       if (payment.redirectUrl) {
         window.location.assign(payment.redirectUrl);
+      } else if (gateway === "card") {
+        setCardPayment({
+          paymentId: payment.paymentId,
+          amountRial: payment.amountRial ?? Math.round(toman * 10),
+        });
+        setCardSuccess(false);
+        setCardError(null);
       }
     } catch (topupFailure) {
       setTopupError(errorMessage(topupFailure, m.billing.topupError));
     } finally {
       setTopupBusy(false);
+    }
+  }
+
+  async function submitCardReceipt() {
+    if (!cardPayment) return;
+    setCardError(null);
+    if (trackingRef.trim().length < 3) {
+      setCardError(m.billing.cardTrackingRequired);
+      return;
+    }
+    setCardBusy(true);
+    try {
+      await apiFetch(`/payments/${cardPayment.paymentId}/card-receipt`, {
+        method: "POST",
+        body: {
+          trackingRef: trackingRef.trim(),
+          ...(payerLast4.trim() ? { payerCardLast4: payerLast4.trim() } : {}),
+          ...(cardNote.trim() ? { note: cardNote.trim() } : {}),
+        },
+      });
+      setCardSuccess(true);
+      setTrackingRef("");
+      setPayerLast4("");
+      setCardNote("");
+    } catch (receiptError) {
+      setCardError(errorMessage(receiptError, m.common.error));
+    } finally {
+      setCardBusy(false);
     }
   }
 
@@ -236,7 +296,7 @@ export default function BillingPage() {
       <div className="grid gap-3 sm:grid-cols-2">
         <StatCard
           label={m.billing.currentPlan}
-          value={user?.plan ?? m.billing.currentPlanFree}
+          value={planDisplayName(user?.plan, { planFree: m.billing.currentPlanFree, planPlus: m.shell.planPlus, planPro: m.shell.planPro })}
           hint={user?.name ?? undefined}
           icon="spark"
         />
@@ -269,13 +329,96 @@ export default function BillingPage() {
           <select
             id="billing-gateway"
             value={gateway}
-            onChange={(event) => setGateway(event.target.value as "zarinpal" | "zibal")}
+            onChange={(event) => setGateway(event.target.value as "zarinpal" | "zibal" | "card")}
             className="h-9 rounded-[10px] border border-border bg-surface-2/50 px-3 text-xs text-text focus:border-primary focus:outline-none"
           >
             <option value="zarinpal">{m.labels.gateway.zarinpal}</option>
             <option value="zibal">{m.labels.gateway.zibal}</option>
+            <option value="card">{m.labels.gateway.card}</option>
           </select>
         </div>
+        {gateway === "card" ? (
+          <Card className="mt-4">
+            <CardTitle as="h3" className="text-sm">
+              {m.billing.cardTitle}
+            </CardTitle>
+            <p className="mt-1 text-xs leading-6 text-text-muted">{m.billing.cardSubtitle}</p>
+            {cardInfo === null ? (
+              <SkeletonRows rows={2} />
+            ) : !cardInfo.enabled || cardInfo.cards.length === 0 ? (
+              <Alert tone="warning" className="mt-3">
+                {m.billing.cardNoCards}
+              </Alert>
+            ) : (
+              <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+                {cardInfo.cards.map((card) => (
+                  <li key={card.id} className="rounded-[12px] border border-border bg-surface-2/40 p-3 text-xs">
+                    <bdi dir="ltr" className="block font-mono text-sm font-bold tracking-wider text-text">
+                      {card.cardNumber.replace(/(\d{4})(?=\d)/g, "$1 ")}
+                    </bdi>
+                    <span className="mt-1 block text-text-muted">
+                      {m.billing.cardHolder}: <b className="text-text">{card.holderName}</b>
+                    </span>
+                    {card.bankName ? (
+                      <span className="mt-0.5 block text-text-muted">
+                        {m.billing.cardBank}: <b className="text-text">{card.bankName}</b>
+                      </span>
+                    ) : null}
+                    {card.iban ? (
+                      <span className="mt-0.5 block text-text-muted">
+                        {m.billing.cardIban}: <bdi dir="ltr" className="font-mono text-text">{card.iban}</bdi>
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {cardPayment ? (
+              <form
+                className="mt-4 flex flex-col gap-3 border-t border-border/70 pt-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submitCardReceipt();
+                }}
+              >
+                <p className="text-xs font-bold text-text">
+                  {m.billing.cardPaymentHint.replace(
+                    "{amount}",
+                    formatToman(cardPayment.amountRial, locale, m.common.toman),
+                  )}
+                </p>
+                <Input
+                  label={m.billing.cardTrackingLabel}
+                  value={trackingRef}
+                  onChange={(event) => setTrackingRef(event.target.value)}
+                  placeholder={m.billing.cardTrackingPlaceholder}
+                  dir="ltr"
+                  maxLength={60}
+                />
+                <Input
+                  label={m.billing.cardLast4Label}
+                  value={payerLast4}
+                  onChange={(event) => setPayerLast4(event.target.value.replace(/[^\d]/g, "").slice(0, 4))}
+                  inputMode="numeric"
+                  dir="ltr"
+                  maxLength={4}
+                />
+                <Input
+                  label={m.billing.cardNoteLabel}
+                  value={cardNote}
+                  onChange={(event) => setCardNote(event.target.value)}
+                  placeholder={m.billing.cardNotePlaceholder}
+                  maxLength={300}
+                />
+                {cardError ? <Alert tone="error">{cardError}</Alert> : null}
+                {cardSuccess ? <Alert tone="success">{m.billing.cardSubmitted}</Alert> : null}
+                <Button type="submit" size="sm" loading={cardBusy}>
+                  {cardBusy ? m.billing.cardSubmitting : m.billing.cardSubmit}
+                </Button>
+              </form>
+            ) : null}
+          </Card>
+        ) : null}
         <div className="mt-3">
           {plansLoading ? (
             <div className="grid gap-4 md:grid-cols-3">
@@ -305,7 +448,8 @@ export default function BillingPage() {
           ) : (
             <div className="grid items-stretch gap-4 md:grid-cols-3">
               {plans.map((plan, index) => {
-                const highlighted = index === 1;
+                const isCurrent = (user?.plan ?? "free") === plan.code;
+                const highlighted = index === 1 && !isCurrent;
                 return (
                   <div
                     key={plan.id}
@@ -327,9 +471,14 @@ export default function BillingPage() {
                         {m.billing.popular}
                       </span>
                     ) : null}
-                    <h3 className="relative mt-2 flex items-center gap-2 text-base font-extrabold text-text">
+                    <h3 className="relative mt-2 flex flex-wrap items-center gap-2 text-base font-extrabold text-text">
                       {highlighted ? <Icon name="spark" size={16} className="text-link" /> : null}
                       {plan.title}
+                      {isCurrent ? (
+                        <span className="rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-[10px] font-bold text-success">
+                          {m.billing.currentPlanBadge}
+                        </span>
+                      ) : null}
                     </h3>
                     <p className="relative mt-2 text-2xl font-extrabold tabular-nums text-text">
                       {plan.priceRial === 0 ? m.common.free : formatToman(plan.priceRial, locale, m.common.toman)}
@@ -359,7 +508,11 @@ export default function BillingPage() {
                       disabled={plan.priceRial === 0}
                       onClick={() => void buyPlan(plan)}
                     >
-                      {plan.priceRial === 0 ? m.common.free : m.billing.choose}
+                      {plan.priceRial === 0
+                        ? m.common.free
+                        : isCurrent
+                          ? m.billing.renew
+                          : m.billing.choose}
                     </Button>
                   </div>
                 );

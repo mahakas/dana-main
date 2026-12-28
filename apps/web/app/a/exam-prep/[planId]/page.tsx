@@ -10,6 +10,7 @@ import { Reveal } from "@/components/motion/Reveal";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses } from "@/components/ui/Button";
+import { DateField } from "@/components/ui/DateField";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
 import { Input } from "@/components/ui/Input";
@@ -677,7 +678,7 @@ export default function ExamPrepDetailPage() {
                                     <Input label={m.examPrep.topicSummaryLabel} value={draft.summary} onChange={(e) => setDraft({ ...draft, summary: e.target.value })} />
                                     <Input label={m.examPrep.weightLabel} type="number" min={1} max={5} value={draft.weight} onChange={(e) => setDraft({ ...draft, weight: e.target.value })} />
                                     <Input label={m.examPrep.minutesLabel} type="number" min={1} max={600} value={draft.estMinutes} onChange={(e) => setDraft({ ...draft, estMinutes: e.target.value })} />
-                                    <Input label={m.examPrep.studyDateLabel} type="date" value={draft.studyDate} onChange={(e) => setDraft({ ...draft, studyDate: e.target.value })} />
+                                    <DateField label={m.examPrep.studyDateLabel} value={draft.studyDate} onChange={(iso) => setDraft({ ...draft, studyDate: iso })} locale={locale} allowFuture />
                                     <label className="flex flex-col gap-1.5 text-sm font-semibold text-text">
                                       {m.examPrep.masteryLabel}
                                       <select
@@ -734,7 +735,7 @@ export default function ExamPrepDetailPage() {
                       <Input label={m.examPrep.topicSummaryLabel} value={newTopic.summary} onChange={(e) => setNewTopic({ ...newTopic, summary: e.target.value })} />
                       <Input label={m.examPrep.weightLabel} type="number" min={1} max={5} value={newTopic.weight} onChange={(e) => setNewTopic({ ...newTopic, weight: e.target.value })} />
                       <Input label={m.examPrep.minutesLabel} type="number" min={1} max={600} value={newTopic.estMinutes} onChange={(e) => setNewTopic({ ...newTopic, estMinutes: e.target.value })} />
-                      <Input label={m.examPrep.studyDateLabel} type="date" value={newTopic.studyDate} onChange={(e) => setNewTopic({ ...newTopic, studyDate: e.target.value })} />
+                      <DateField label={m.examPrep.studyDateLabel} value={newTopic.studyDate} onChange={(iso) => setNewTopic({ ...newTopic, studyDate: iso })} locale={locale} allowFuture />
                     </div>
                     <Button
                       className="mt-4"
@@ -868,7 +869,7 @@ export default function ExamPrepDetailPage() {
                   </h2>
                   <div className="mt-3 flex flex-col gap-3">
                     <Input label={m.examPrep.planTitleLabel} value={planTitle} onChange={(e) => setPlanTitle(e.target.value)} />
-                    <Input label={m.examPrep.examDateLabel} type="date" value={planDate} onChange={(e) => setPlanDate(e.target.value)} />
+                    <DateField label={m.examPrep.examDateLabel} value={planDate} onChange={setPlanDate} locale={locale} allowFuture />
                     <Button loading={savingPlan} onClick={() => void savePlan()} icon={<Icon name="check" size={15} />}>
                       {m.common.save}
                     </Button>

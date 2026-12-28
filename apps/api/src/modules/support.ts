@@ -57,6 +57,12 @@ const AdminUpdateSchema = z
     message: "چیزی برای تغییر نیست",
   });
 
+const UserReplySchema = z
+  .object({
+    message: z.string().trim().min(5, "متن پاسخ حداقل ۵ نویسه است").max(2000),
+  })
+  .strict();
+
 interface SupportRow {
   id: string;
   user_id: string;
@@ -66,6 +72,8 @@ interface SupportRow {
   contact_email: string | null;
   status: string;
   admin_note: string | null;
+  user_reply: string | null;
+  user_replied_at: string | Date | null;
   created_at: string | Date;
   updated_at: string | Date;
 }
@@ -93,6 +101,8 @@ function toSupportRequest(row: SupportRow) {
     contactEmail: row.contact_email,
     status: row.status,
     adminNote: row.admin_note,
+    userReply: row.user_reply ?? null,
+    userRepliedAt: toIso(row.user_replied_at) ?? null,
     createdAt: toIso(row.created_at) ?? "",
     updatedAt: toIso(row.updated_at) ?? "",
   };
@@ -136,6 +146,33 @@ export async function registerSupportRoutes(app: FastifyInstance, deps: RouteDep
     );
     return reply.send({ items: result.rows.map(toSupportRequest) });
   });
+
+  /**
+   * پاسخ یا توضیح تکمیلی کاربر روی درخواست خودش. درخواست بسته‌شده قابل
+   * پاسخ نیست و پاسخ تازه وضعیت را به open برمی‌گرداند تا در صف ادمین بیاید.
+   */
+  app.patch(
+    "/v1/support/requests/:id/reply",
+    { preHandler: [app.authenticate] },
+    async (request, reply) => {
+      const user = currentUser(request);
+      const { id } = parseInput(IdParamsSchema, request.params);
+      const body = parseInput(UserReplySchema, request.body);
+      const result = await db.query<SupportRow>(
+        `UPDATE support_requests SET
+           user_reply = $3,
+           user_replied_at = now(),
+           status = 'open',
+           updated_at = now()
+         WHERE id = $1 AND user_id = $2 AND status <> 'closed'
+         RETURNING *`,
+        [id, user.id, body.message],
+      );
+      const row = result.rows[0];
+      if (!row) throw notFound("درخواست پشتیبانی پیدا نشد یا بسته شده است.");
+      return reply.send(toSupportRequest(row));
+    },
+  );
 
   /**
    * فهرست درخواست‌ها برای ادمین: فیلتر وضعیت و موضوع، جست‌وجو، ترتیب و صفحه‌بندی.
@@ -240,6 +277,7 @@ export async function registerSupportRoutes(app: FastifyInstance, deps: RouteDep
           note: body.note ?? null,
           adminReason: request.adminReason,
         },
+        // پاسخ‌های کاربر در فیلد userReply همان ردیف می‌مانند و با پاسخ ادمین پاک نمی‌شوند.
         ip: request.ip,
       });
       return reply.send(toSupportRequest(row));

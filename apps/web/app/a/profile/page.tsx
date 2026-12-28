@@ -20,6 +20,7 @@ import { badgeLabel } from "@/lib/badges";
 import { cn } from "@/lib/cn";
 import { errorMessage, formatDate, formatNumber, normalizeBirthYear } from "@/lib/format";
 import { isoToJalali } from "@/lib/jalali";
+import { planDisplayName } from "@/lib/plan";
 import { useLocale, useMessages } from "@/lib/locale-context";
 import { saveUser } from "@/lib/session";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -312,7 +313,7 @@ export default function ProfilePage() {
                 <div>
                   <dt className="text-xs text-text-muted">{m.profile.planLabel}</dt>
                   <dd className="mt-1">
-                    <Badge tone="primary">{user?.plan ?? m.shell.planFree}</Badge>
+                    <Badge tone="primary">{planDisplayName(user?.plan, m.shell)}</Badge>
                   </dd>
                 </div>
                 <div>

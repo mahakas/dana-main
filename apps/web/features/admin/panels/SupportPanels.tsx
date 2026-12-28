@@ -350,6 +350,16 @@ export function SupportRequestsPanel() {
 
                   <p className="mt-3 whitespace-pre-line text-sm leading-7 text-text">{item.message}</p>
 
+                  {item.userReply ? (
+                    <div className="mt-3 rounded-[12px] border border-aqua/25 bg-aqua-soft/40 p-3">
+                      <p className="text-[11px] font-bold text-aqua">
+                        {m.admin.supportUserReply}
+                        {item.userRepliedAt ? ` · ${formatDateTime(item.userRepliedAt, locale)}` : ""}
+                      </p>
+                      <p className="mt-1 whitespace-pre-line text-sm leading-6 text-text">{item.userReply}</p>
+                    </div>
+                  ) : null}
+
                   {item.adminNote ? (
                     <div className="mt-3 rounded-[12px] border border-primary/20 bg-primary-soft/40 p-3">
                       <p className="text-[11px] font-bold text-link">{m.support.adminNoteLabel}</p>

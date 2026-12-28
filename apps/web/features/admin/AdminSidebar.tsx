@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Badge } from "@/components/ui/Badge";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { LanguageSwitcher } from "@/components/ui/LanguageSwitcher";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { cn } from "@/lib/cn";
-import { useMessages } from "@/lib/locale-context";
+import { formatNumber } from "@/lib/format";
+import { useLocale, useMessages } from "@/lib/locale-context";
 import type { AdminMember } from "@/lib/types";
 import type { AdminTab } from "./panels/shared";
 
@@ -18,20 +20,23 @@ export interface AdminTabItem {
 }
 
 /** گروه‌بندی ناوبری کنسول ادمین بر اساس دامنه: کاربران، مالی، سیستم. */
-export function buildAdminGroups(tabs: AdminTabItem[]): Array<{ id: string; label: string; items: AdminTabItem[] }> {
+export function buildAdminGroups(
+  tabs: AdminTabItem[],
+  labels: { general: string; people: string; finance: string; system: string },
+): Array<{ id: string; label: string; items: AdminTabItem[] }> {
   const pick = (values: AdminTab[]) =>
     values
       .map((value) => tabs.find((tab) => tab.value === value))
       .filter((item): item is AdminTabItem => Boolean(item));
   return [
-    { id: "general", label: "نمای کلی و اطلاع‌رسانی", items: pick(["overview", "broadcast", "audit"]) },
+    { id: "general", label: labels.general, items: pick(["overview", "broadcast", "audit"]) },
     {
       id: "people",
-      label: "کاربران و دسترسی",
+      label: labels.people,
       items: pick(["users", "roleRequests", "family", "team", "support"]),
     },
-    { id: "finance", label: "مالی و فروش", items: pick(["payments", "orders", "refunds", "plans", "coupons"]) },
-    { id: "system", label: "سیستم و محتوا", items: pick(["school", "konkur", "notebook", "counsel", "videos", "videoAi", "ai", "flags", "settings"]) },
+    { id: "finance", label: labels.finance, items: pick(["paymentCards", "payments", "orders", "refunds", "plans", "coupons"]) },
+    { id: "system", label: labels.system, items: pick(["school", "konkur", "notebook", "counsel", "videos", "videoAi", "ai", "flags", "settings"]) },
   ];
 }
 
@@ -42,6 +47,7 @@ export function AdminSidebar({
   onNavigate,
   member,
   onLogout,
+  badges,
 }: {
   tabs: AdminTabItem[];
   tab: AdminTab;
@@ -49,9 +55,19 @@ export function AdminSidebar({
   onNavigate?: () => void;
   member: AdminMember | null;
   onLogout: () => void;
+  /** شمار کارهای در انتظار هر تب؛ فقط وقتی بزرگ‌تر از صفر باشد نشان داده می‌شود. */
+  badges?: Partial<Record<AdminTab, number>>;
 }) {
   const m = useMessages();
-  const groups = buildAdminGroups(tabs);
+  const locale = useLocale();
+  const pathname = usePathname();
+  const contentActive = Boolean(pathname?.startsWith("/admin/content"));
+  const groups = buildAdminGroups(tabs, {
+    general: m.admin.groupGeneral,
+    people: m.admin.groupPeople,
+    finance: m.admin.groupFinance,
+    system: m.admin.groupSystem,
+  });
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -71,6 +87,7 @@ export function AdminSidebar({
             <div className="space-y-0.5">
               {group.items.map(({ value, label, icon }) => {
                 const active = tab === value;
+                const pending = badges?.[value] ?? 0;
                 return (
                   <Link
                     key={value}
@@ -92,15 +109,33 @@ export function AdminSidebar({
                       className={cn("shrink-0", active ? "text-link" : "text-text-muted")}
                     />
                     <span className="truncate">{label}</span>
+                    {pending > 0 ? (
+                      <span
+                        title={`${label}: ${formatNumber(pending, locale)}`}
+                        className="ms-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-danger/10 px-1.5 text-[10px] font-bold tabular-nums text-danger"
+                      >
+                        {formatNumber(pending, locale)}
+                      </span>
+                    ) : null}
                   </Link>
                 );
               })}
               {group.id === "system" ? (
                 <Link
                   href="/admin/content"
-                  className="flex w-full items-center gap-2.5 rounded-[12px] border border-transparent px-3 py-2.5 text-start text-[13px] text-text-muted transition-colors hover:bg-surface-2/80 hover:text-text"
+                  aria-current={contentActive ? "page" : undefined}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 rounded-[12px] border px-3 py-2.5 text-start text-[13px] transition-colors",
+                    contentActive
+                      ? "border-primary/25 bg-primary-soft font-bold text-text"
+                      : "border-transparent text-text-muted hover:bg-surface-2/80 hover:text-text",
+                  )}
                 >
-                  <Icon name="book" size={17} className="shrink-0" />
+                  <Icon
+                    name="book"
+                    size={17}
+                    className={cn("shrink-0", contentActive ? "text-link" : "text-text-muted")}
+                  />
                   <span className="truncate">{m.contentAdmin.title}</span>
                 </Link>
               ) : null}

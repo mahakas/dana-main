@@ -1,0 +1,9 @@
+run_started_utc=2026-12-28T01:42:26Z
+host=instabox-blaj
+uname=Linux 6.18.60-instabox x86_64 GNU/Linux
+node=v22.23.5
+pnpm=11.25.0
+head=9b1d8795db7082cfa2ed2fde80835789748fd2d1
+origin_main=9b1d8795db7082cfa2ed2fde80835789748fd2d1
+branch=test/final-verification
+postgres_server=16.16 (Debian 16.16-1.pgdg13+1)

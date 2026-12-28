@@ -166,3 +166,22 @@ CI تازه (`.github/workflows/ci.yml`) دو job `konkur-pg16` و `e2e-konkur` 
 ### یادداشت دادهٔ E2E
 
 ردیف‌های تست با پیشوند `phase2022-e2e-` در دیتابیس توسعه باقی می‌مانند، چون Triggerهای ۰۰۳۶–۰۰۳۸ حذف رکوردهای منتشرشده/تأییدشده را عمداً ممنوع کرده‌اند. این رکوردها دادهٔ رسمی نیستند و منبع مشاورهٔ آن‌ها `demo` است. گزینهٔ حذف کامل، بازسازی دیتابیس توسعه از پشتیبان است که نیازمند تأیید صریح مالک است.
+
+---
+
+## به‌روزرسانی DANA-FINAL-VERIFY-30 (2026-12-28)
+
+- مهاجرت‌های تازه در این دور اضافه نشد؛ همان ۳۸ مهاجرت (`0001` تا `0038`).
+- شاهد تازه: `migration-fresh-rollback.log` — از دیتابیس خالی ۳۸ مهاجرت اعمال شد؛ Rollback تراکنشی ۰۰۳۶–۰۰۳۸ شمارش را از ۱۱ جدول/۵ Trigger به ۰/۰ رساند و اعمال دوباره ۱۱/۵ را برگرداند؛ دیتابیس موقت حذف شد.
+- در CI jobهای `database` (مهاجرت روی دیتابیس اصلی + دیتابیس تازه `dana_ci_fresh`)، `api-integration-pg16` و `konkur-pg16` مهاجرت‌ها از صفر سبز شدند (Run `52204967767`).
+- وضعیت دادهٔ `phase2022-e2e-` در دیتابیس توسعه (۹ جدول، ۶ دسته، همه تستی) و ۹ ردیف `konkur-e2e-` بدون تغییر است؛ هیچ ردیفی حذف و هیچ Triggerای خاموش نشد. جزئیات در `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-final-verification/README.md`.
+
+---
+
+## مهاجرت ۰۰۳۹ — دفترچهٔ اشتباهات و تمرین هدفمند (DANA-MISTAKE-23، 2026-12-28)
+
+| نسخه | فایل | نوع تغییر | Rollback | وضعیت |
+| --- | --- | --- | --- | --- |
+| ۰۰۳۹ | `0039_mistake_notebook.sql` | جدول `mistake_entries` با UNIQUE روی `(user_id, question_id)` و دو ایندکس؛ `ALTER TABLE quizzes ADD COLUMN source` (`ai | practice` با CHECK)؛ `ALTER TABLE quiz_questions ADD COLUMN source_question_id` با FK خودارجاع | در انتهای فایل مستند شده: حذف ستون/محدودیت‌ها و `DROP TABLE mistake_entries` | Dry-Run تراکنشی روی دیتابیس `dana` (BEGIN → فایل → ROLLBACK) موفق؛ **اعمال واقعی انجام نشد** |
+
+اعمال روی دیتابیس هدف تنها با `bash scripts/migrate.sh` و پس از پشتیبان‌گیری (طبق روند D-038) انجام شود. `db/migrations/` اکنون ۳۹ فایل دارد.

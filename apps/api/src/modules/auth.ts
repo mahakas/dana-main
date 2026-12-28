@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { OtpSchema, PhoneSchema } from "@dana/shared";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { RouteDeps } from "../app.js";
+import { isUniqueViolation } from "../db.js";
 import { ACCESS_TOKEN_TYP, currentUser } from "../lib/auth.js";
 import { generateOtp, hashOtp, verifyOtpHash } from "../lib/otp.js";
-import { problem, tooManyRequests, unauthorized } from "../lib/problem.js";
+import { burnPasswordTime, hashPassword, verifyPassword } from "../lib/password.js";
+import { conflict, forbidden, problem, tooManyRequests, unauthorized } from "../lib/problem.js";
 import { readSettingValue } from "../lib/settings.js";
 import {
   REFRESH_COOKIE_NAME,
@@ -25,11 +27,42 @@ import { parseInput } from "../lib/validate.js";
 const OtpRequestSchema = z.object({ phone: PhoneSchema });
 const OtpVerifySchema = z.object({ phone: PhoneSchema, code: OtpSchema });
 
+const EmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(200, "ایمیل حداکثر ۲۰۰ نویسه است")
+  .email("ایمیل معتبر نیست");
+
+const EmailRegisterSchema = z.object({
+  name: z.string().trim().min(1, "نام نباید خالی باشد").max(80, "نام حداکثر ۸۰ نویسه است"),
+  email: EmailSchema,
+  password: z
+    .string()
+    .min(8, "رمز عبور باید حداقل ۸ نویسه باشد")
+    .max(200, "رمز عبور حداکثر ۲۰۰ نویسه است"),
+});
+
+const EmailLoginSchema = z.object({
+  email: EmailSchema,
+  password: z.string().min(1, "رمز عبور را وارد کنید").max(200),
+});
+
+/** حداکثر تلاش ناموفق رمز و مدت قفل (OWASP Authentication: محدودسازی تلاش). */
+const PASSWORD_MAX_FAILED = 5;
+const PASSWORD_LOCK_MINUTES = 15;
+
 interface OtpRow {
   id: string;
   code_hash: string;
   attempts: number;
   expires_at: string | Date;
+}
+
+interface EmailUserRow extends UserRow {
+  password_hash?: string | null;
+  password_failed_attempts?: number | null;
+  password_locked_until?: string | Date | null;
 }
 
 interface RefreshSessionRow {
@@ -57,8 +90,132 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: RouteDeps):
     return (await readSettingValue(db, "session_ttl_days")) * 86_400;
   }
 
+  async function readAuthMethods(): Promise<{ sms: boolean; email: boolean }> {
+    return {
+      sms: await readSettingValue(db, "auth_sms_enabled"),
+      email: await readSettingValue(db, "auth_email_enabled"),
+    };
+  }
+
+  /** ساخت نشست تازه، کوکی refresh و توکن دسترسی؛ مشترک بین OTP و ایمیل/رمز. */
+  async function issueSession(
+    user: UserRow,
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ) {
+    const sessionTtlSeconds = await readSessionTtlSeconds();
+    const refreshToken = await createSession(
+      db,
+      env,
+      user.id,
+      sessionMetaFromRequest(request),
+      sessionTtlSeconds,
+    );
+    setRefreshCookie(reply, env, refreshToken, sessionTtlSeconds);
+    const accessToken = app.jwt.sign(
+      { sub: user.id, role: user.role, jti: randomUUID() },
+      { header: { alg: "HS256", typ: ACCESS_TOKEN_TYP } },
+    );
+    return reply.send({
+      accessToken,
+      expiresIn: env.ACCESS_TTL_SECONDS,
+      user: toUser(user),
+    });
+  }
+
+  // روش‌های ورود فعال برای صفحه ورود (بدون نشست): ادمین از تنظیمات روشن/خاموش می‌کند.
+  app.get("/v1/auth/methods", async (_request, reply) => {
+    return reply.send(await readAuthMethods());
+  });
+
+  app.post("/v1/auth/email/register", async (request, reply) => {
+    const body = parseInput(EmailRegisterSchema, request.body);
+    if (!(await readSettingValue(db, "auth_email_enabled"))) {
+      throw forbidden("ورود با ایمیل و رمز عبور در حال حاضر غیرفعال است.");
+    }
+
+    let row: UserRow | undefined;
+    try {
+      const inserted = await db.query<UserRow>(
+        `INSERT INTO users (email, password_hash, name, email_verified_at)
+         VALUES ($1, $2, $3, now())
+         RETURNING *`,
+        [body.email, hashPassword(body.password), body.name],
+      );
+      row = inserted.rows[0];
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw conflict("این ایمیل قبلاً ثبت شده است؛ وارد شوید یا ایمیل دیگری بدهید.");
+      }
+      throw error;
+    }
+    if (!row) {
+      throw problem({ status: 500, title: "خطای سرور", detail: "ساخت حساب کاربری ناموفق بود." });
+    }
+    return issueSession(row, request, reply);
+  });
+
+  app.post("/v1/auth/email/login", async (request, reply) => {
+    const body = parseInput(EmailLoginSchema, request.body);
+    if (!(await readSettingValue(db, "auth_email_enabled"))) {
+      throw forbidden("ورود با ایمیل و رمز عبور در حال حاضر غیرفعال است.");
+    }
+
+    const found = await db.query<EmailUserRow>(
+      `SELECT * FROM users WHERE email = $1 LIMIT 1`,
+      [body.email],
+    );
+    const user = found.rows[0];
+    if (!user || !user.password_hash) {
+      // زمان پاسخ برای ایمیل ناموجود شبیه ایمیل موجود باشد تا ایمیل‌ها شمارش نشوند.
+      burnPasswordTime(body.password);
+      throw unauthorized("ایمیل یا رمز عبور درست نیست.");
+    }
+    if (user.password_locked_until && new Date(user.password_locked_until).getTime() > Date.now()) {
+      reply.header("Retry-After", String(PASSWORD_LOCK_MINUTES * 60));
+      throw tooManyRequests(
+        `به دلیل تلاش‌های ناموفق زیاد، ورود این حساب موقتاً قفل است؛ ${PASSWORD_LOCK_MINUTES} دقیقه بعد دوباره تلاش کنید.`,
+      );
+    }
+    if (!verifyPassword(body.password, user.password_hash)) {
+      // افزایش اتمیک تلاش و قفل موقت پس از رسیدن به سقف.
+      await db.query(
+        `UPDATE users SET
+           password_failed_attempts = CASE
+             WHEN password_failed_attempts + 1 >= $2 THEN 0
+             ELSE password_failed_attempts + 1 END,
+           password_locked_until = CASE
+             WHEN password_failed_attempts + 1 >= $2 THEN now() + make_interval(mins => $3)
+             ELSE password_locked_until END,
+           updated_at = now()
+         WHERE id = $1`,
+        [user.id, PASSWORD_MAX_FAILED, PASSWORD_LOCK_MINUTES],
+      );
+      throw unauthorized("ایمیل یا رمز عبور درست نیست.");
+    }
+    if (user.is_suspended || user.deleted_at) {
+      throw problem({
+        status: 403,
+        title: "دسترسی مجاز نیست",
+        detail: "حساب شما تعلیق یا حذف شده است.",
+      });
+    }
+    if ((user.password_failed_attempts ?? 0) > 0 || user.password_locked_until) {
+      await db.query(
+        `UPDATE users SET password_failed_attempts = 0, password_locked_until = NULL, updated_at = now()
+         WHERE id = $1`,
+        [user.id],
+      );
+    }
+    return issueSession(user, request, reply);
+  });
+
   app.post("/v1/auth/otp/request", async (request, reply) => {
     const body = parseInput(OtpRequestSchema, request.body);
+
+    if (!(await readSettingValue(db, "auth_sms_enabled"))) {
+      throw forbidden("ورود با کد پیامکی در حال حاضر غیرفعال است؛ از روش‌های دیگر ورود استفاده کنید.");
+    }
 
     if (await readSettingValue(db, "maintenance_mode")) {
       throw problem({
@@ -139,6 +296,10 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: RouteDeps):
   app.post("/v1/auth/otp/verify", async (request, reply) => {
     const body = parseInput(OtpVerifySchema, request.body);
 
+    if (!(await readSettingValue(db, "auth_sms_enabled"))) {
+      throw forbidden("ورود با کد پیامکی در حال حاضر غیرفعال است؛ از روش‌های دیگر ورود استفاده کنید.");
+    }
+
     const otpResult = await db.query<OtpRow>(
       `SELECT id, code_hash, attempts, expires_at FROM otp_codes
        WHERE target = $1 AND purpose = 'login' AND consumed_at IS NULL
@@ -196,24 +357,7 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: RouteDeps):
       });
     }
 
-    const sessionTtlSeconds = await readSessionTtlSeconds();
-    const refreshToken = await createSession(
-      db,
-      env,
-      user.id,
-      sessionMetaFromRequest(request),
-      sessionTtlSeconds,
-    );
-    setRefreshCookie(reply, env, refreshToken, sessionTtlSeconds);
-    const accessToken = app.jwt.sign(
-      { sub: user.id, role: user.role, jti: randomUUID() },
-      { header: { alg: "HS256", typ: ACCESS_TOKEN_TYP } },
-    );
-    return reply.send({
-      accessToken,
-      expiresIn: env.ACCESS_TTL_SECONDS,
-      user: toUser(user),
-    });
+    return issueSession(user, request, reply);
   });
 
   // تمدید نشست: refresh چرخشی؛ هر استفاده، توکن قبلی را باطل و توکن تازه صادر می‌کند.

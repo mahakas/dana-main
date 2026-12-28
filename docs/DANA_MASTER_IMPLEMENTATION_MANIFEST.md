@@ -103,3 +103,28 @@
 - اندازه‌گیری تازه: ۳۲ ماژول API، ۵۶ فایل تست API، ۳۲ صفحهٔ وب، ۳۸ مهاجرت. دیتابیس توسعه `dana` اکنون روی `0038` است.
 - CI: `konkur-pg16` تست PG فازهای ۲۰–۲۲ و `e2e-konkur` گام E2E تازه را اجرا می‌کند؛ اجرای واقعی Actions پس از push خوانده می‌شود.
 - وضعیت: `DANA-COUNSEL-20`، `DANA-VIDEO-LIB-21` و `DANA-VIDEO-AI-22` در محیط توسعه/تست `TESTED` (نه `RELEASED`/`LIVE_VERIFIED`)؛ `DANA-RELEASE-29` همچنان `BLOCKED_BY_OWNER_APPROVAL` است.
+
+---
+
+## به‌روزرسانی DANA-FINAL-VERIFY-30 — راستی‌آزمایی پس از انتشار (2026-12-28)
+
+- Commit مرجع درخواست: `fe967bf`؛ `origin/main` و مبنای واقعی راستی‌آزمایی: `dc76358` (پس از دو Commit اصلاحی `9b1d879` و `dc76358` که هر دو روی `origin/main` هستند).
+- Working Tree هنگام اجرا تمیز بود؛ تنها پوشهٔ شاهد `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-final-verification/` بدون Commit ماند.
+- GitHub Actions واقعی: Run `52200241716` (`fe967bf`) و `52204059348` (`9b1d879`) ناموفق (علت‌ها در گزارش شاهد)؛ Run `52204967767` روی `dc76358` **هر ۶ job سبز** (`quality`، `openapi`، `database`، `api-integration-pg16`، `konkur-pg16`، `e2e-konkur`).
+- تست OCR: `OCR_TEST_VERIFIED` — ریشهٔ timeout پیش‌فرض ۵ ثانیه در بار موازی بود؛ سقف همان تست ۲۰ ثانیه شد؛ ۵ اجرای مستقل و ۳ اجرای کامل فایل `materials.test.ts` قبول؛ کل API ۵۳۱/۵۳۱.
+- دادهٔ باقی‌ماندهٔ `phase2022-e2e-`: ۹ جدول، ۶ دسته، همه تستی با Trigger فعال؛ هیچ ردیفی حذف نشد.
+- هر ۹ سند مرجع به‌روز شد؛ شاهد خام و SHA-256 در `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-final-verification/README.md`.
+- وضعیت مأموریت: `FINAL_VERIFICATION_PASSED_WITH_LIMITATIONS` — `DANA-RELEASE-29` همچنان `BLOCKED_BY_OWNER_APPROVAL` با همان ده گیت Production.
+
+---
+
+## به‌روزرسانی نسل بعدی — DANA-MISTAKE-23: دفترچهٔ اشتباهات و تمرین هدفمند (2026-12-28)
+
+اولین برش نسل بعدی از Roadmap پژوهش (`FEATURE_RESEARCH.md`، P1 «دفترچهٔ اشتباهات و تمرین هدفمند») پس از تحقیق در منابع ایرانی و خارجی (R-015):
+
+- **مهاجرت `0039_mistake_notebook.sql`**: جدول `mistake_entries` (یکتا روی `user_id, question_id`)، ستون `quizzes.source` (`ai | practice`)، ستون `quiz_questions.source_question_id`؛ روی دیتابیس توسعه فقط در حالت Dry-Run تراکنشی تأیید شد (اعمال واقعی نیازمند اجرای `scripts/migrate.sh`).
+- **API `modules/mistakes.ts`**: `GET /v1/mistakes` (فیلتر باز/حل‌شده/همه، محدود به `user_id` توکن)، `GET /v1/mistakes/stats` (شمارش تجمیعی)، `POST /v1/mistakes/practice` (کوییز تمرینی از اشتباه‌های باز، بدون مدل و بدون سهمیه). ثبت خودکار پاسخ غلط عینی در مسیر نمره‌دهی کوییز (`modules/quizzes.ts`)؛ پاسخ درست در تمرین، زنجیرهٔ درست را جلو می‌برد و پس از سقف، اشتباه را حل‌شده می‌کند. پاسخ تشریحی هرگز اشتباه ثبت نمی‌کند.
+- **کنترل ادمین**: ۳ کلید جدید در `RUNTIME_SETTINGS` (`mistakes_enabled`، `mistakes_practice_max_questions` با بازهٔ ۳–۲۰، `mistakes_resolve_streak` با پیش‌فرض ۲).
+- **وب**: صفحهٔ `/a/mistakes` و آیتم ناوبری «دفترچهٔ اشتباهات» در گروه سنجش؛ پیام‌های دوزبانهٔ fa/en؛ دکمهٔ «تمرین هدفمند» کوییز تمرینی را در `/a/quiz?quizId=…` باز می‌کند (مسیر موجود).
+- **شاهد**: ۵/۵ تست новый `apps/api/src/test/mistakes.test.ts`، تست‌های `settings`/`quiz`/`quiz-multi` سبز؛ `typecheck` هر دو اپ سبز؛ ۵۳/۵۳ تست وب. E2E مرورگر و مشاهدهٔ UI انجام نشد.
+- **وضعیت**: `TESTED` (واحد + typecheck + اعتبارسنجی Dry-Run مهاجرت)؛ بقیهٔ موارد P1/P2 Roadmap (ارزیابی تشخیصی، بازخورد مرحله‌ای، بستهٔ آفلاین، گزارش کلاس) باقی است.
