@@ -203,6 +203,9 @@ jobs:
       AI_PROVIDER: mock
       PAYMENT_PROVIDER: mock
       E2E_REPO_ROOT: ${{ github.workspace }}
+      # کلاینت وب باید از پراکسی هم‌خاستگاه Next (/v1) استفاده کند؛ فایل‌های .env محلی
+      # در Git نیستند و در CI این متغیر باید صریح ست شود تا CSP تولیدی درخواست را نگیرد.
+      NEXT_PUBLIC_API_URL: /v1
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
