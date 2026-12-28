@@ -39,6 +39,11 @@ export async function reconcilePendingPayments(deps: {
 
   for (const payment of result.rows) {
     summary.checked += 1;
+    // کارت‌به‌کارت دستی است و درگاه پیگیری ندارد؛ فقط ادمین آن را تأیید یا رد می‌کند.
+    if (payment.provider === "card") {
+      summary.stillPending += 1;
+      continue;
+    }
     const provider = deps.payments.forPayment(payment.provider);
 
     if (!payment.authority) {

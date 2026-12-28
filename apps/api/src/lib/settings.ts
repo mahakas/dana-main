@@ -68,6 +68,28 @@ export const RUNTIME_SETTINGS = {
     labelEn: "Maintenance mode",
     descriptionEn: "When on, new sign-in code requests are blocked; active sessions keep working.",
   },
+  auth_sms_enabled: {
+    group: "auth",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "ورود با شماره موبایل و کد پیامکی",
+    descriptionFa:
+      "با خاموش‌کردن، درخواست و تأیید کد پیامکی بسته می‌شود و فقط روش‌های دیگر ورود کار می‌کنند؛ نشست‌های فعال قطع نمی‌شوند. برای استفاده از این روش باید سرویس پیامک در env سرور تنظیم شده باشد.",
+    labelEn: "Phone number and SMS code sign-in",
+    descriptionEn:
+      "When off, requesting and verifying SMS codes is blocked and only the other sign-in methods work; active sessions stay valid. To use this method the SMS provider must be configured in server env.",
+  },
+  auth_email_enabled: {
+    group: "auth",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "ورود با ایمیل و رمز عبور",
+    descriptionFa:
+      "ثبت‌نام و ورود با ایمیل و رمز عبور؛ رمز فقط به‌صورت هش scrypt با نمک تصادفی ذخیره می‌شود و پس از ۵ تلاش ناموفق، ورود ۱۵ دقیقه قفل می‌شود. حداکثر یکی از دو روش ورود را نمی‌توان هم‌زمان خاموش کرد؛ حداقل یکی باید روشن بماند.",
+    labelEn: "Email and password sign-in",
+    descriptionEn:
+      "Sign-up and sign-in with email and password; passwords are stored only as salted scrypt hashes and sign-in locks for 15 minutes after 5 failed tries. Both sign-in methods cannot be turned off at the same time; at least one must stay on.",
+  },
   ai_chat_enabled: {
     group: "chat",
     type: "boolean",
@@ -731,6 +753,17 @@ export const RUNTIME_SETTINGS = {
     labelEn: "Payments and plan purchase",
     descriptionEn:
       "Creating new orders and starting gateway payments; when off, existing payments and invoices stay untouched and only new purchases are blocked.",
+  },
+  card_to_card_enabled: {
+    group: "payments",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "پرداخت کارت‌به‌کارت",
+    descriptionFa:
+      "پرداخت دستی با کارت‌به‌کارت: مشتری شماره کارت‌های فعال را می‌بیند، مبلغ را واریز می‌کند و شماره پیگیری را می‌فرستد؛ سفارش فقط پس از تأیید ادمین پس از بررسی گردش حساب فعال می‌شود. با خاموش‌کردن، انتخاب کارت‌به‌کارت برای خرید تازه بسته می‌شود و پرداخت‌ها و کارت‌های ثبت‌شده می‌مانند.",
+    labelEn: "Card-to-card payment",
+    descriptionEn:
+      "Manual card-to-card payment: the customer sees active card numbers, transfers the amount, and submits the bank tracking number; the order is fulfilled only after an admin checks the bank statement and approves it. When off, choosing card-to-card for new purchases is blocked while existing payments and cards remain.",
   },
   wallet_topup_enabled: {
     group: "payments",

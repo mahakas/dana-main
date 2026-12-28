@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { PhoneOtpForm } from "@/components/auth/PhoneOtpForm";
+import { AuthMethodSwitch } from "@/components/auth/AuthMethodSwitch";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { LanguageSwitcher } from "@/components/ui/LanguageSwitcher";
 import { Logo } from "@/components/ui/Logo";
@@ -27,6 +27,7 @@ export function LoginView() {
   const locale = useLocale();
   const router = useRouter();
   const [step, setStep] = useState<"phone" | "code">("phone");
+  const [method, setMethod] = useState<"sms" | "email">("sms");
   const [checkingSession, setCheckingSession] = useState(true);
   const showDevHint = process.env.NODE_ENV !== "production";
 
@@ -152,6 +153,7 @@ export function LoginView() {
           transition={{ duration: 0.45, delay: 0.06, ease: [0.2, 0, 0, 1] }}
           className="surface-card relative mx-auto flex w-full max-w-[480px] flex-col justify-center p-6 sm:p-9 lg:mx-0 lg:max-w-none"
         >
+          {method === "sms" ? (
           <div className="mx-auto mb-7 flex w-full max-w-sm items-center gap-2">
             {(["phone", "code"] as const).map((item, index) => {
               const active = step === item;
@@ -199,28 +201,38 @@ export function LoginView() {
               );
             })}
           </div>
+          ) : null}
 
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
-              key={step}
+              key={`${method}-${step}`}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.2 }}
             >
               <h1 className="text-2xl font-black tracking-tight text-text">
-                {step === "phone" ? m.auth.title : m.auth.otpTitle}
+                {method === "email"
+                  ? m.auth.emailTitle
+                  : step === "phone"
+                    ? m.auth.title
+                    : m.auth.otpTitle}
               </h1>
               <p className="mt-2 text-sm leading-7 text-text-muted">
-                {step === "phone" ? m.auth.subtitle : m.auth.codeSubtitle}
+                {method === "email"
+                  ? m.auth.emailSubtitle
+                  : step === "phone"
+                    ? m.auth.subtitle
+                    : m.auth.codeSubtitle}
               </p>
             </motion.div>
           </AnimatePresence>
 
           <div className="mt-6">
-            <PhoneOtpForm
+            <AuthMethodSwitch
               onSuccess={() => router.replace(safeNextPath(window.location.search))}
               onStepChange={setStep}
+              onMethodChange={setMethod}
             />
           </div>
 

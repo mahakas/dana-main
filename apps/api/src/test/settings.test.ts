@@ -42,6 +42,8 @@ describe("تنظیم‌های زمان‌اجرای ادمین", () => {
     const items = response.json() as { key: string; value: boolean }[];
     expect(items.map((item) => item.key)).toEqual([
       "maintenance_mode",
+      "auth_sms_enabled",
+      "auth_email_enabled",
       "ai_chat_enabled",
       "ai_prompt_injection_block_enabled",
       "ai_response_cache_enabled",
@@ -98,6 +100,7 @@ describe("تنظیم‌های زمان‌اجرای ادمین", () => {
       "podcast_retention_days",
       "whiteboard_enabled",
       "payments_enabled",
+      "card_to_card_enabled",
       "wallet_topup_enabled",
       "payment_pending_expiry_minutes",
       "reconciliation_enabled",
@@ -186,7 +189,10 @@ describe("تنظیم‌های زمان‌اجرای ادمین", () => {
     expect(items.find((item) => item.key === "podcast_retention_days")?.value).toBe(90);
     expect(items.find((item) => item.key === "whiteboard_enabled")?.value).toBe(true);
     expect(items.find((item) => item.key === "oral_exam_max_tokens")?.value).toBe(1000);
+    expect(items.find((item) => item.key === "auth_sms_enabled")?.value).toBe(true);
+    expect(items.find((item) => item.key === "auth_email_enabled")?.value).toBe(true);
     expect(items.find((item) => item.key === "payments_enabled")?.value).toBe(true);
+    expect(items.find((item) => item.key === "card_to_card_enabled")?.value).toBe(true);
     expect(items.find((item) => item.key === "wallet_topup_enabled")?.value).toBe(true);
     expect(items.find((item) => item.key === "payment_pending_expiry_minutes")?.value).toBe(15);
     expect(items.find((item) => item.key === "reconciliation_enabled")?.value).toBe(true);

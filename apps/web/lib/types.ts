@@ -393,7 +393,20 @@ export type PaymentStatus =
   | "expired"
   | "refunded";
 
-export type Gateway = "zarinpal" | "zibal" | "idpay" | "nextpay" | "wallet" | "bazaar" | "myket";
+export type Gateway = "zarinpal" | "zibal" | "idpay" | "nextpay" | "wallet" | "bazaar" | "myket" | "card";
+
+/** کارت کارت‌به‌کارت که ادمین ثبت می‌کند. */
+export interface PaymentCard {
+  id: string;
+  cardNumber: string;
+  holderName: string;
+  bankName: string | null;
+  iban: string | null;
+  active: boolean;
+  sortOrder: number;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
 
 export interface Payment {
   id: string;
@@ -409,11 +422,19 @@ export interface Payment {
   userId?: string;
   phone?: string | null;
   email?: string | null;
+  cardId?: string | null;
+  receiptRef?: string | null;
+  payerCardLast4?: string | null;
+  receiptNote?: string | null;
+  receiptSubmittedAt?: string | null;
 }
 
 export interface PaymentInitResponse {
   paymentId: string;
-  redirectUrl: string;
+  redirectUrl: string | null;
+  amountRial?: number;
+  card?: PaymentCard;
+  cards?: PaymentCard[];
 }
 
 export type AdminRole =

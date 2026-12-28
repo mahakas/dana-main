@@ -62,7 +62,7 @@ interface PaymentPage {
   summary: PaymentSummary;
 }
 
-type PaymentActionKind = "inquiry" | "manual";
+type PaymentActionKind = "inquiry" | "manual" | "reject";
 
 const GATEWAY_OPTIONS: Gateway[] = [
   "zarinpal",
@@ -72,6 +72,7 @@ const GATEWAY_OPTIONS: Gateway[] = [
   "wallet",
   "bazaar",
   "myket",
+  "card",
 ];
 
 function SummaryTile({
@@ -211,7 +212,9 @@ export function PaymentsPanel() {
     setActionResult(null);
     try {
       const response = await apiFetch<{ gatewayStatus?: string }>(
-        `/admin/payments/${action.payment.id}/${action.kind === "inquiry" ? "inquiry" : "manual-verify"}`,
+        `/admin/payments/${action.payment.id}/${
+          action.kind === "inquiry" ? "inquiry" : action.kind === "reject" ? "reject" : "manual-verify"
+        }`,
         {
           method: "POST",
           headers: { "X-Admin-Reason": encodeHeaderValue(actionReason.trim()) },
@@ -222,7 +225,7 @@ export function PaymentsPanel() {
           m.admin.paymentInquiryResult.replace("{status}", response.gatewayStatus ?? "—"),
         );
       } else {
-        toast(m.admin.paymentActionDone, "success");
+        toast(action.kind === "reject" ? m.admin.paymentRejectDone : m.admin.paymentActionDone, "success");
         setAction(null);
         setSelectedId(null);
         await load(true);
@@ -645,15 +648,33 @@ export function PaymentsPanel() {
               label={m.admin.gatewayCol}
               value={m.labels.gateway[selected.gateway] ?? selected.gateway}
             />
+            {selected.gateway === "card" ? (
+              <>
+                <DetailField label={m.admin.paymentReceiptRef} value={selected.receiptRef ?? "—"} mono />
+                <DetailField label={m.admin.paymentPayerCard} value={selected.payerCardLast4 ?? "—"} mono />
+                <DetailField label={m.admin.paymentReceiptNote} value={selected.receiptNote ?? "—"} />
+              </>
+            ) : null}
           </dl>
 
+          {selected.gateway === "card" ? (
+            <p className="mt-3 text-[11px] text-text-muted">{m.admin.paymentCardVerifyHint}</p>
+          ) : null}
+
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" onClick={() => openAction(selected, "inquiry")}>
-              {m.admin.paymentInquiry}
-            </Button>
+            {selected.gateway !== "card" ? (
+              <Button size="sm" variant="secondary" onClick={() => openAction(selected, "inquiry")}>
+                {m.admin.paymentInquiry}
+              </Button>
+            ) : null}
             {!["failed", "expired", "refunded", "verified"].includes(selected.status) ? (
               <Button size="sm" variant="secondary" onClick={() => openAction(selected, "manual")}>
                 {m.admin.paymentManualVerify}
+              </Button>
+            ) : null}
+            {selected.gateway === "card" && !["failed", "expired", "refunded", "verified"].includes(selected.status) ? (
+              <Button size="sm" variant="ghost" onClick={() => openAction(selected, "reject")}>
+                {m.admin.paymentReject}
               </Button>
             ) : null}
             {selected.status === "verified" ? (
@@ -666,17 +687,25 @@ export function PaymentsPanel() {
           {action ? (
             <div className="mt-3 rounded-[12px] border border-border bg-surface-2/40 p-3">
               <p className="text-xs font-bold text-text">
-                {action.kind === "inquiry" ? m.admin.paymentInquiry : m.admin.paymentManualVerify}
+                {action.kind === "inquiry"
+                  ? m.admin.paymentInquiry
+                  : action.kind === "reject"
+                    ? m.admin.paymentReject
+                    : m.admin.paymentManualVerify}
               </p>
               <p className="mt-1 text-[11px] leading-6 text-text-muted">
                 {action.kind === "inquiry"
                   ? m.admin.paymentInquiryConfirm
-                  : m.admin.paymentManualConfirm
-                      .replace(
-                        "{amount}",
-                        formatToman(action.payment.amountRial, locale, m.common.toman),
-                      )
-                      .replace("{order}", action.payment.orderId)}
+                  : action.kind === "reject"
+                    ? m.admin.paymentActionRejectConfirm
+                    : action.payment.gateway === "card"
+                      ? m.admin.paymentCardVerifyHint
+                      : m.admin.paymentManualConfirm
+                          .replace(
+                            "{amount}",
+                            formatToman(action.payment.amountRial, locale, m.common.toman),
+                          )
+                          .replace("{order}", action.payment.orderId)}
               </p>
               <div className="mt-2 max-w-md">
                 <Input

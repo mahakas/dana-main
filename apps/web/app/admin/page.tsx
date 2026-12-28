@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { PhoneOtpForm } from "@/components/auth/PhoneOtpForm";
+import { AuthMethodSwitch } from "@/components/auth/AuthMethodSwitch";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -14,6 +14,7 @@ import { LanguageSwitcher } from "@/components/ui/LanguageSwitcher";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { AdminSidebar, type AdminTabItem } from "@/features/admin/AdminSidebar";
 import { BillingPanels } from "@/features/admin/BillingPanels";
+import { CardToCardPanel } from "@/features/admin/panels/CardToCardPanel";
 import { SystemPanels } from "@/features/admin/SystemPanels";
 import { AdminBroadcastPanel, AdminOverviewPanel } from "@/features/admin/panels/OverviewPanels";
 import { AuditPanel } from "@/features/admin/panels/AuditPanel";
@@ -138,6 +139,7 @@ function AdminConsole() {
     { value: "ai", label: m.admin.tabs.ai, icon: "spark" },
     { value: "family", label: m.admin.tabs.family, icon: "home" },
     { value: "team", label: m.admin.tabs.team, icon: "user" },
+    { value: "paymentCards", label: m.admin.tabs.paymentCards, icon: "credit" },
     { value: "payments", label: m.admin.tabs.payments, icon: "credit" },
     { value: "orders", label: m.admin.tabs.orders, icon: "file" },
     { value: "refunds", label: m.admin.tabs.refunds, icon: "refresh" },
@@ -163,6 +165,7 @@ function AdminConsole() {
     videoAi: "content.read",
     family: "users.read",
     team: "admins.read",
+    paymentCards: "payments.read",
     payments: "payments.read",
     orders: "payments.read",
     refunds: "payments.read",
@@ -270,7 +273,7 @@ function AdminConsole() {
               <h1 className="mt-4 text-xl font-extrabold text-text">{m.auth.adminTitle}</h1>
               <p className="mt-1.5 text-sm leading-7 text-text-muted">{m.auth.adminSubtitle}</p>
               <div className="mt-6">
-                <PhoneOtpForm onSuccess={() => void checkAuth()} />
+                <AuthMethodSwitch onSuccess={() => void checkAuth()} />
               </div>
               <p className="mt-5 border-t border-border/70 pt-4 text-center text-[11px] text-text-muted">
                 {m.auth.adminNote}
@@ -422,6 +425,7 @@ function AdminConsole() {
                   {tab === "broadcast" ? <AdminBroadcastPanel /> : null}
                   {tab === "audit" ? <AuditPanel /> : null}
                   <BillingPanels tab={tab} currentUserId={member?.userId ?? null} />
+                  {tab === "paymentCards" ? <CardToCardPanel /> : null}
                   <UsersPanels tab={tab} />
                   {tab === "support" ? <SupportRequestsPanel /> : null}
                   {tab === "school" ? <SchoolPanel /> : null}

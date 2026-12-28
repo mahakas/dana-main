@@ -351,6 +351,11 @@ export interface PaymentRow {
   card_pan?: string | null;
   created_at: string | Date;
   verified_at?: string | Date | null;
+  card_id?: string | null;
+  receipt_ref?: string | null;
+  payer_card_last4?: string | null;
+  receipt_note?: string | null;
+  receipt_submitted_at?: string | Date | null;
   user_id?: string;
   phone?: string | null;
 }
@@ -365,6 +370,11 @@ export function toPayment(row: PaymentRow): {
   refId: string | null;
   createdAt: string;
   verifiedAt: string | null;
+  cardId: string | null;
+  receiptRef: string | null;
+  payerCardLast4: string | null;
+  receiptNote: string | null;
+  receiptSubmittedAt: string | null;
 } {
   return {
     id: row.id,
@@ -376,6 +386,11 @@ export function toPayment(row: PaymentRow): {
     refId: row.ref_id ?? null,
     createdAt: toIso(row.created_at) ?? new Date(0).toISOString(),
     verifiedAt: toIso(row.verified_at),
+    cardId: row.card_id ?? null,
+    receiptRef: row.receipt_ref ?? null,
+    payerCardLast4: row.payer_card_last4 ?? null,
+    receiptNote: row.receipt_note ?? null,
+    receiptSubmittedAt: toIso(row.receipt_submitted_at),
   };
 }
 
