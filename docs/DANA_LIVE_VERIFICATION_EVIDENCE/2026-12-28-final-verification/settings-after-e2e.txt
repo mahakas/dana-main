@@ -1,0 +1,6 @@
+counsel_demo_data_enabled|false
+counsel_enabled|true
+video_ai_daily_budget_rial|100000000
+video_ai_enabled|true
+video_ai_max_daily_jobs_per_user|5
+video_library_enabled|true

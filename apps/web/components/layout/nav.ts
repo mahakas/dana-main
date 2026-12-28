@@ -42,6 +42,7 @@ export function buildNavGroups(m: Messages): NavGroup[] {
       label: m.nav.groupAssessment,
       items: [
         { href: "/a/quiz", label: m.nav.quiz, icon: "quiz" },
+        { href: "/a/mistakes", label: m.nav.mistakes, icon: "refresh" },
         { href: "/a/exam-prep", label: m.nav.examPrep, icon: "calendar" },
         { href: "/a/mock-exam", label: m.nav.mockExam, icon: "clock" },
         { href: "/a/konkur", label: m.nav.konkur, icon: "target" },

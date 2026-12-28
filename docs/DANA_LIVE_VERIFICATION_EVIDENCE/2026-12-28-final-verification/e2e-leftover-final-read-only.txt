@@ -1,0 +1,81 @@
+BEGIN
+=== 1. phase2022-e2e- row counts by table ===
+             table_name             | rows 
+------------------------------------+------
+ counsel_sources                    |    6
+ counsel_programs                   |    6
+ counsel_recommendations (JSON ref) |    7
+ counsel_disputes                   |    6
+ video_items                        |   12
+ video_transcript_segments          |   30
+ video_progress                     |    6
+ ai_video_jobs                      |    6
+ ai_video_job_events                |   24
+(9 rows)
+
+=== 2. statuses of protected leftover rows ===
+        t         |  status   | count 
+------------------+-----------+-------
+ ai_video_jobs    | published |     6
+ counsel_programs | published |     6
+ counsel_sources  | approved  |     6
+ video_items      | published |    12
+(4 rows)
+
+=== 3. timestamps and prefixes ===
+         first_created         |         last_created          | batches 
+-------------------------------+-------------------------------+---------
+ 2026-12-28 00:45:14.565612+00 | 2026-12-28 01:50:34.384528+00 |       6
+(1 row)
+
+            code            |  status  |          created_at           
+----------------------------+----------+-------------------------------
+ phase2022-e2e-src-eb1a69a8 | approved | 2026-12-28 00:45:14.565612+00
+ phase2022-e2e-src-abddd6c9 | approved | 2026-12-28 00:46:03.877299+00
+ phase2022-e2e-src-1991401c | approved | 2026-12-28 00:50:29.230893+00
+ phase2022-e2e-src-acc1ca63 | approved | 2026-12-28 00:53:07.477673+00
+ phase2022-e2e-src-cdf0b9d0 | approved | 2026-12-28 01:01:10.893683+00
+ phase2022-e2e-src-30ff7dd0 | approved | 2026-12-28 01:50:34.384528+00
+(6 rows)
+
+=== 4. FK / dependency edges inside closure ===
+                              edge                              | count 
+----------------------------------------------------------------+-------
+ counsel_programs.source_id -> counsel_sources.id               |     6
+ counsel_disputes.program_id -> counsel_programs.id             |     6
+ video_items.ai_job_id -> ai_video_jobs.id                      |     6
+ ai_video_jobs.published_video_id -> video_items.id             |     6
+ video_transcript_segments.video_id -> video_items.id           |    30
+ video_progress.video_id -> video_items.id                      |     6
+ video_transcript_segments.video_id -> ai-published video_items |    18
+(7 rows)
+
+=== 5. shared / seed dependencies that are NOT test-only ===
+                 dep                  | n 
+--------------------------------------+---
+ distinct users referenced by closure | 2
+(1 row)
+
+                   dep                    | n 
+------------------------------------------+---
+ seed school_book_lessons used by AI jobs | 1
+(1 row)
+
+=== 6. immutability triggers on affected tables (must stay enabled) ===
+         tgname         |    table_name    | tgenabled |                                                                          definition                                                                          
+------------------------+------------------+-----------+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+ ai_video_jobs_guard    | ai_video_jobs    | O         | CREATE TRIGGER ai_video_jobs_guard BEFORE INSERT OR DELETE OR UPDATE ON public.ai_video_jobs FOR EACH ROW EXECUTE FUNCTION ai_video_jobs_guard_fn()
+ counsel_programs_guard | counsel_programs | O         | CREATE TRIGGER counsel_programs_guard BEFORE INSERT OR DELETE OR UPDATE ON public.counsel_programs FOR EACH ROW EXECUTE FUNCTION counsel_programs_guard_fn()
+ counsel_sources_guard  | counsel_sources  | O         | CREATE TRIGGER counsel_sources_guard BEFORE INSERT OR DELETE OR UPDATE ON public.counsel_sources FOR EACH ROW EXECUTE FUNCTION counsel_sources_guard_fn()
+ video_items_guard      | video_items      | O         | CREATE TRIGGER video_items_guard BEFORE INSERT OR DELETE OR UPDATE ON public.video_items FOR EACH ROW EXECUTE FUNCTION video_items_guard_fn()
+(4 rows)
+
+=== 7. konkur-e2e- leftovers (should be 0; spec cleans in afterAll) ===
+         t         | n 
+-------------------+---
+ konkur_blueprints | 9
+ konkur_attempts   | 1
+ users             | 0
+(3 rows)
+
+COMMIT

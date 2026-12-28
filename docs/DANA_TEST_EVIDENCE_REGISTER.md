@@ -240,3 +240,45 @@ npx vitest run src/test/konkur.pg.test.ts --reporter=verbose
 - اجرای واقعی jobهای CI روی GitHub Actions پس از push باید از خود Actions خوانده شود.
 - تست OCR در `materials.test.ts` در این میزبان ناموفق بود؛ برای سبزکردن آن محافظی حذف/تضعیف نشد.
 - Releasable/LIVE_VERIFIED برای Production ادعا نمی‌شود؛ فقط محیط توسعه/تست.
+
+---
+
+## به‌روزرسانی DANA-FINAL-VERIFY-30 (2026-12-28)
+
+> Commit مبنا: `dc76358` — شاهد خام و SHA-256: `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-final-verification/README.md`.
+
+| مجموعه | محیط | Passed | Failed | Skipped | شاهد |
+| --- | --- | ---: | ---: | ---: | --- |
+| تست کامل API | محلی (بدون DB واقعی) | ۵۳۱ (۵۲ فایل) | ۰ | ۴۱ (۴ فایل) | `api-tests-full.log` |
+| تست API | CI run 52204967767 job `quality` | ۵۱۸ | ۰ | ۵۴ | `ci-run-52204967767-quality.log` |
+| تست AI | CI job `quality` | ۸۳ | ۰ | ۰ | همان |
+| تست Web | محلی و CI | ۵۳ | ۰ | ۰ | `web-tests.log`, CI |
+| `materials.test.ts` (تست OCR) | محلی، ۳ بار کامل فایل | ۱۲×۳ | ۰ | ۰ | `materials-file-runs.log` |
+| تست OCR انفرادی | محلی، ۵ اجرای مستقل | ۵ | ۰ | ۰ | `ocr-isolated-runs.log` |
+| `konkur.pg.test.ts` | PG 16.16 محلی | ۲۷ | ۰ | ۰ | `pg-tests.log` |
+| `phase20_22.pg.test.ts` | PG 16.16 محلی | ۵ | ۰ | ۰ | `pg-tests.log` |
+| PG integration (CI) | `api-integration-pg16` | ۲۱ | ۰ | ۰ | `ci-run-52204967767-api-integration-pg16.log` |
+| PG integration (CI) | `konkur-pg16` | ۲۷ + ۵ | ۰ | ۰ | `ci-run-52204967767-konkur-pg16.log` |
+| E2E مرورگر (CI) | `e2e-konkur` (کنکور + فازهای ۲۰–۲۲) | ۳ + ۱ | ۰ | ۰ | `ci-run-52204967767-e2e-konkur.log` |
+| مهاجرت از صفر + Rollback ۰۰۳۶–۰۰۳۸ + اعمال دوباره | دیتابیس موقت | ۳۸ مهاجرت؛ ۱۱/۵ → ۰/۰ → ۱۱/۵ | — | — | `migration-fresh-rollback.log` |
+| Typecheck و Build API/Web | محلی و CI | exit 0 | — | — | `typecheck-build.log`, CI |
+
+وضعیت OCR: `OCR_TEST_VERIFIED`. ریشه: timeout پیش‌فرض ۵ ثانیه در رندر PDF زیر بار موازی؛ اصلاح فقط سقف همان تست به ۲۰ ثانیه در `9b1d879`.
+
+**آنچه این به‌روزرسانی ادعا نمی‌کند:** هیچ تستی روی Production یا با پرداخت/پیامک واقعی اجرا نشد؛ تست بارگذاری اجرا نشد؛ گیت‌های Release-29 باز است.
+
+---
+
+## به‌روزرسانی 2026-12-28 — نسل بعدی: DANA-MISTAKE-23
+
+| مجموعه | Passed | Failed | Skipped | شاهد |
+| --- | ---: | ---: | ---: | --- |
+| `apps/api/src/test/mistakes.test.ts` | ۵ | ۰ | ۰ | `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-mistake-notebook/` |
+| `settings.test.ts` + `quiz.test.ts` + `quiz-multi.test.ts` (رگرسیون) | ۲۲ | ۰ | ۰ | همان |
+| کل تست وب | ۵۳ (۱۳ فایل) | ۰ | ۰ | همان |
+| Typecheck API و Web | exit 0 هر دو | — | — | همان |
+| مهاجرت ۰۰۳۹ (Dry-Run تراکنشی روی `dana`) | اجرا و Rollback موفق؛ ۰ تغییر پایدار | — | — | همان |
+
+پوشش تست واحد: فهرست با `user_id` توکن، آمار تجمیعی، ۵۰۳ با تنظیم خاموش، ۴۰۹ بدون اشتباه باز، ساخت کوییز `practice` و کپی سؤال‌ها با ارجاع به سؤال اصلی بدون فراخوانی مدل و بدون سهمیه.
+
+**آنچه این به‌روزرسانی ادعا نمی‌کند:** E2E مرورگر، مشاهدهٔ UI صفحهٔ `/a/mistakes`، تست روی PostgreSQL واقعی برای جدول تازه (مهاجرت فقط Dry-Run شد) و اعمال مهاجرت ۰۰۳۹ روی دیتابیس توسعه/Production انجام نشد.

@@ -89,3 +89,26 @@
 | WP-PHASE20-22-MIGRATION | مهاجرت‌های ۰۰۳۶–۰۰۳۸ و Rollback | IMPLEMENTED_AND_VERIFIED | اعمال روی `dana_konkur_pg_test` و `dana` (با backup)؛ `migration-rollback.log` |
 | WP-PHASE20-22-CI | افزودن تست PG و E2E فازهای ۲۰–۲۲ به CI | IMPLEMENTED | `.github/workflows/ci.yml`؛ اجرای واقعی Actions پس از push خوانده می‌شود |
 | DANA-RELEASE-29 | انتشار Production | BLOCKED_BY_OWNER_APPROVAL | چک‌لیست ده‌گانه در `DANA_RELEASE_ACCEPTANCE_REPORT.md` |
+
+---
+
+## به‌روزرسانی DANA-FINAL-VERIFY-30 (2026-12-28)
+
+| شناسه | موضوع | وضعیت | شاهد |
+| --- | --- | --- | --- |
+| WP-FINAL-CI | راستی‌آزمایی GitHub Actions پس از push | VERIFIED | Run `52204967767` روی `dc76358`: ۶ از ۶ job سبز |
+| WP-FINAL-OCR | تعیین تکلیف timeout تست OCR | VERIFIED (`OCR_TEST_VERIFIED`) | `ocr-isolated-runs.log` (۵/۵)، `materials-file-runs.log` (۳ بار ۱۲/۱۲)، `api-tests-full.log` (۵۳۱/۵۳۱) |
+| WP-FINAL-LEFTOVER | بررسی دادهٔ `phase2022-e2e-` | VERIFIED (Read-Only) | `e2e-leftover-final-read-only.txt`؛ حذفی انجام نشد |
+| WP-FINAL-DOCS | ممیزی و به‌روزرسانی ۹ سند | VERIFIED | `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-final-verification/README.md` |
+| DANA-RELEASE-29 | انتشار Production | BLOCKED_BY_OWNER_APPROVAL | ده گیت باز در `DANA_RELEASE_ACCEPTANCE_REPORT.md` بخش ۲۰۲۶-۱۲-۲۸ |
+| مأموریت کلی | وضعیت نهایی | FINAL_VERIFICATION_PASSED_WITH_LIMITATIONS | — |
+
+---
+
+## به‌روزرسانی نسل بعدی — DANA-MISTAKE-23 (2026-12-28)
+
+| شناسه | موضوع | وضعیت | شاهد |
+| --- | --- | --- | --- |
+| DANA-MISTAKE-23 | دفترچهٔ اشتباهات و تمرین هدفمند (برش اول نسل بعدی) | TESTED (واحد + typecheck + Dry-Run مهاجرت؛ E2E/UI نه) | `0039_mistake_notebook.sql`، `modules/mistakes.ts`، `/a/mistakes`، گواهی در `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-mistake-notebook/` |
+| WP-MISTAKE-P1-REST | بقیهٔ موارد P1/P2 Roadmap: ارزیابی تشخیصی، بازخورد مرحله‌ای، بستهٔ آفلاین، گزارش کلاس، نقشهٔ مفهومی، حلقهٔ بازخورد | NOT_STARTED (باقی‌مانده) | `FEATURE_RESEARCH.md` |
+| WP-MISTAKE-E2E | E2E مرورگر و مشاهدهٔ UI صفحهٔ `/a/mistakes` | NOT_STARTED | نیازمند اجرای سرویس‌های زنده و اجرای `scripts/migrate.sh` |

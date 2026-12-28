@@ -58,6 +58,7 @@ import { registerMaterialRoutes } from "./modules/materials.js";
 import { registerMeRoutes } from "./modules/me.js";
 import { registerMockExamRoutes } from "./modules/mockExams.js";
 import { registerKonkurRoutes } from "./modules/konkur.js";
+import { registerMistakeRoutes } from "./modules/mistakes.js";
 import { registerNotebookRoutes } from "./modules/notebook.js";
 import { registerNotificationRoutes } from "./modules/notifications.js";
 import { registerOpsRoutes } from "./modules/ops.js";
@@ -403,6 +404,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   await registerMaterialRoutes(app, deps);
   await registerChatRoutes(app, deps);
   await registerQuizRoutes(app, deps);
+  await registerMistakeRoutes(app, deps);
   await registerSchoolRoutes(app, deps);
   await registerExamPrepRoutes(app, deps);
   await registerFlashcardRoutes(app, deps);

@@ -52,6 +52,7 @@ export const messages = {
     materials: "مواد درسی",
     notebook: "دفترچهٔ من",
     quiz: "کوییز",
+    mistakes: "دفترچهٔ اشتباهات",
     examPrep: "برنامه امتحان",
     mockExam: "امتحان آزمایشی",
     konkur: "شبیه‌ساز کنکور",
@@ -3117,6 +3118,30 @@ export const messages = {
     aiBadge: "AI_GENERATED",
     watermark: "برچسب AI فعال",
     },
+  mistakes: {
+    title: "دفترچهٔ اشتباهات",
+    subtitle:
+      "هر پاسخ غلط کوییز خودکار اینجا ثبت می‌شود؛ با تمرین هدفمند همان سؤال‌ها را دوباره حل کن تا اشتباه بسته شود.",
+    loadError: "خواندن دفترچهٔ اشتباهات ناموفق بود؛ دوباره تلاش کن.",
+    filterOpen: "باز",
+    filterResolved: "حل‌شده",
+    filterAll: "همه",
+    startPractice: "تمرین هدفمند",
+    practiceError: "ساخت تمرین هدفمند ناموفق بود؛ دوباره تلاش کن.",
+    empty: "اشتباهی ثبت نشده",
+    emptyHint: "بعد از هر کوییز، پاسخ‌های غلط تک‌گزینه‌ای، چندگزینه‌ای و جواب کوتاه اینجا می‌آیند.",
+    goToQuiz: "رفتن به کوییز",
+    statOpen: "اشتباه‌های باز",
+    statOpenHint: "هنوز در تمرین درست نشده‌اند.",
+    statResolved: "اشتباه‌های حل‌شده",
+    statResolvedHint: "در تمرین هدفمند درست جواب داده شده‌اند.",
+    statWrong: "جمع خطاها",
+    statWrongHint: "شمارش همهٔ پاسخ‌های غلط ثبت‌شده.",
+    statusOpen: "نیاز به تمرین",
+    statusResolved: "حل‌شده",
+    wrongCount: "تعداد خطا",
+    streak: "درست پیاپی",
+  },
 };
 
 export type Messages = typeof messages;

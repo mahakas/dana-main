@@ -678,6 +678,66 @@ ${context}
       [attempt.id, score, JSON.stringify(body.answers)],
     );
 
+    // دفترچهٔ اشتباهات (DANA-MISTAKE-23): پاسخ غلط عینی ثبت می‌شود و پاسخ درست در
+    // کوییز تمرین، زنجیرهٔ درست اشتباه اصلی را جلو می‌برد. خطای این بخش هرگز نمره‌دهی
+    // را نمی‌شکند؛ فقط لاگ می‌شود.
+    try {
+      const objective = explanations.filter(
+        (item): item is ExplanationOut & { correct: boolean } => item.correct === true || item.correct === false,
+      );
+      for (const item of objective) {
+        if (item.correct) continue;
+        const question = byId.get(item.questionId);
+        if (!question) continue;
+        const type = questionTypeOf(question);
+        if (type === "essay") continue;
+        await db.query(
+          `INSERT INTO mistake_entries
+             (user_id, quiz_id, question_id, topic_id, question_type, prompt, options, answer, explanation)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9)
+           ON CONFLICT (user_id, question_id) DO UPDATE
+             SET wrong_count = mistake_entries.wrong_count + 1,
+                 correct_streak = 0,
+                 resolved_at = NULL,
+                 last_wrong_at = now(),
+                 updated_at = now()`,
+          [
+            user.id,
+            id,
+            question.id,
+            topicId,
+            type,
+            question.prompt,
+            question.options ? JSON.stringify(question.options) : null,
+            JSON.stringify(question.answer ?? {}),
+            question.explanation ?? null,
+          ],
+        );
+      }
+      const correctIds = objective.filter((item) => item.correct).map((item) => item.questionId);
+      if (correctIds.length > 0) {
+        const links = await db.query<{ id: string; source_question_id: string | null }>(
+          `SELECT id, source_question_id FROM quiz_questions WHERE quiz_id = $1 AND source_question_id IS NOT NULL`,
+          [id],
+        );
+        const sourceByQuestion = new Map(links.rows.map((row) => [row.id, row.source_question_id]));
+        const resolveStreak = await readSettingValue(db, "mistakes_resolve_streak");
+        for (const questionId of correctIds) {
+          const target = sourceByQuestion.get(questionId) ?? questionId;
+          await db.query(
+            `UPDATE mistake_entries
+                SET correct_streak = correct_streak + 1,
+                    resolved_at = CASE WHEN correct_streak + 1 >= $3 THEN now() ELSE resolved_at END,
+                    updated_at = now()
+              WHERE user_id = $1 AND question_id = $2 AND resolved_at IS NULL`,
+            [user.id, target, resolveStreak],
+          );
+        }
+      }
+    } catch (mistakeError) {
+      request.log.warn({ err: mistakeError }, "ثبت دفترچهٔ اشتباهات ناموفق بود");
+    }
+
     // School-scoped quizzes reuse this grading path; only deterministic objective
     // results become learning evidence. No self-report or engagement is recorded.
     if (schoolScope?.school_book_id && gradedCount > 0) {

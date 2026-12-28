@@ -1767,6 +1767,32 @@ export interface VideoAiJobEvent {
   createdAt: string;
 }
 
+export interface MistakeEntry {
+  id: string;
+  quizId: string;
+  questionId: string;
+  topicId: string | null;
+  questionType: string;
+  prompt: string;
+  options: unknown;
+  explanation: string | null;
+  wrongCount: number;
+  correctStreak: number;
+  resolvedAt: string | null;
+  lastWrongAt: string;
+}
+
+export interface MistakesStats {
+  open: number;
+  resolved: number;
+  totalWrong: number;
+}
+
+export interface MistakePracticeResponse {
+  quizId: string;
+  questionCount: number;
+}
+
 export interface VideoAiStats {
   jobs: number;
   queued: number;

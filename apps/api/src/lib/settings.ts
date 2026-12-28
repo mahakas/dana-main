@@ -1134,6 +1134,43 @@ export const RUNTIME_SETTINGS = {
     descriptionEn:
       "Allow exporting notes as Markdown. The export contains only the requesting user's own notes, never another user's data.",
   },
+  mistakes_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "دفترچهٔ اشتباهات و تمرین هدفمند",
+    descriptionFa:
+      "ثبت خودکار پاسخ‌های غلط عینی کوییز (تک‌گزینه‌ای، چندگزینه‌ای، جواب کوتاه) و ساخت کوییز تمرینی از همان سؤال‌ها بدون فراخوانی مدل و بدون مصرف سهمیه. با خاموش‌کردن، ساخت تمرین تازه بسته می‌شود ولی فهرست اشتباه‌های قبلی برای مرور می‌ماند و ثبت خطاهای تازه هم ادامه دارد.",
+    labelEn: "Mistake notebook and targeted practice",
+    descriptionEn:
+      "Records objective wrong quiz answers (single, multi, short) automatically and builds a practice quiz from those questions with no model call and no quota use. When off, creating a new practice is blocked while earlier mistakes stay reviewable and new wrong answers are still recorded.",
+  },
+  mistakes_practice_max_questions: {
+    group: "learning",
+    type: "number",
+    defaultValue: 10,
+    min: 3,
+    max: 20,
+    labelFa: "سقف سؤال در هر تمرین اشتباهات",
+    descriptionFa:
+      "بیشینه تعداد اشتباه باز که در یک کوییز تمرینی گنجانده می‌شود؛ جدیدترین اشتباه‌ها اول می‌آیند.",
+    labelEn: "Questions per mistake practice quiz",
+    descriptionEn:
+      "Maximum open mistakes included in one practice quiz; the most recent mistakes come first.",
+  },
+  mistakes_resolve_streak: {
+    group: "learning",
+    type: "number",
+    defaultValue: 2,
+    min: 1,
+    max: 5,
+    labelFa: "تعداد پاسخ درست پیاپی برای حل‌شدن اشتباه",
+    descriptionFa:
+      "اشتباه پس از این تعداد پاسخ درست پیاپی در کوییز تمرین «حل‌شده» می‌شود؛ پاسخ غلط، زنجیره را صفر و اشتباه را دوباره باز می‌کند. پیش‌فرض ۲ مطابق توصیهٔ دفترچه‌های اشتباهات است تا حل‌شدن با یک حدس شانسی ثبت نشود.",
+    labelEn: "Correct streak needed to resolve a mistake",
+    descriptionEn:
+      "A mistake becomes resolved after this many correct answers in a row in practice quizzes; a wrong answer resets the streak and reopens it. Default 2 follows mistake-notebook guidance so resolving on one lucky guess is not recorded.",
+  },
   counsel_enabled: {
     group: "learning",
     type: "boolean",
