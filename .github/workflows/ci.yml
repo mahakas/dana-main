@@ -17,7 +17,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm -r typecheck
+      # typecheck و تست API به خروجی build پکیج‌های workspace وابسته‌اند؛ در checkout تمیز
+      # این distها وجود ندارند و باید پیش از typecheck ساخته شوند.
+      - run: pnpm --filter @dana/shared --filter @dana/ai build
+      - run: pnpm typecheck
       - run: pnpm --filter @dana/ai test
       - run: pnpm --filter @dana/api test
       - run: pnpm --filter @dana/web test
@@ -213,6 +216,10 @@ jobs:
           bash scripts/migrate.sh
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.sql
       - name: نصب وابستگی‌ها و build کل workspace
+        # Next.js با NODE_ENV=development در build صفحهٔ ۴۰۴ را خراب prerender می‌کند؛
+        # build باید production باشد و NODE_ENV=development فقط هنگام اجرای سرویس‌ها بماند.
+        env:
+          NODE_ENV: production
         run: |
           pnpm install --frozen-lockfile
           pnpm -r build

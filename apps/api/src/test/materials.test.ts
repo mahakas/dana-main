@@ -260,7 +260,9 @@ describe("مواد درسی", () => {
     expect(chunksInsert?.params[4]).toBe(1);
     await rm(storageDir, { recursive: true, force: true });
     await app.close();
-  });
+    // رندر PDF با pdf-parse/canvas در اجرای کامل موازی می‌تواند از timeout پیش‌فرض
+    // ۵ ثانیه بگذرد؛ OCR در همین تست mock است و این سقف فقط برای نوسان CPU است.
+  }, 20_000);
 
   function editDb(extra: Parameters<typeof fakeDb>[number][] = []) {
     return fakeDb(
