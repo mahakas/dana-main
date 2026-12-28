@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { RouteDeps } from "../app.js";
 import { currentUser } from "../lib/auth.js";
-import { conflict, problem } from "../lib/problem.js";
+import { conflict, notFound, problem } from "../lib/problem.js";
 import { readSettingValue } from "../lib/settings.js";
 import { parseInput } from "../lib/validate.js";
 
@@ -32,6 +32,14 @@ const PracticeBody = z.object({
   limit: z.coerce.number().int().min(1).max(20).optional(),
 });
 
+const ErrorTypeSchema = z
+  .object({
+    errorType: z.enum(["careless", "concept", "misread"]).nullable(),
+  })
+  .strict();
+
+const MistakeIdParamsSchema = z.object({ id: Uuid });
+
 interface MistakeRow {
   id: string;
   quiz_id: string;
@@ -46,6 +54,7 @@ interface MistakeRow {
   correct_streak: number;
   resolved_at: string | Date | null;
   last_wrong_at: string | Date;
+  error_type?: string | null;
 }
 
 interface MistakeListItem {
@@ -61,6 +70,7 @@ interface MistakeListItem {
   correctStreak: number;
   resolvedAt: string | null;
   lastWrongAt: string;
+  errorType: "careless" | "concept" | "misread" | null;
 }
 
 function toListItem(row: MistakeRow): MistakeListItem {
@@ -77,6 +87,10 @@ function toListItem(row: MistakeRow): MistakeListItem {
     correctStreak: Number(row.correct_streak ?? 0),
     resolvedAt: row.resolved_at ? new Date(row.resolved_at).toISOString() : null,
     lastWrongAt: new Date(row.last_wrong_at).toISOString(),
+    errorType:
+      row.error_type === "careless" || row.error_type === "concept" || row.error_type === "misread"
+        ? row.error_type
+        : null,
   };
 }
 
@@ -88,7 +102,7 @@ export async function registerMistakeRoutes(app: FastifyInstance, deps: RouteDep
     const query = parseInput(ListQuery, request.query);
     const result = await db.query<MistakeRow>(
       `SELECT id, quiz_id, question_id, topic_id, question_type, prompt, options, answer, explanation,
-              wrong_count, correct_streak, resolved_at, last_wrong_at
+              wrong_count, correct_streak, resolved_at, last_wrong_at, error_type
          FROM mistake_entries
         WHERE user_id = $1
           AND ($2::text = 'all'
@@ -104,10 +118,20 @@ export async function registerMistakeRoutes(app: FastifyInstance, deps: RouteDep
 
   app.get("/v1/mistakes/stats", { preHandler: [app.authenticate] }, async (request, reply) => {
     const user = currentUser(request);
-    const result = await db.query<{ open: number; resolved: number; total_wrong: number }>(
+    const result = await db.query<{
+      open: number;
+      resolved: number;
+      total_wrong: number;
+      careless: number | string;
+      concept: number | string;
+      misread: number | string;
+    }>(
       `SELECT count(*) FILTER (WHERE resolved_at IS NULL)::int AS open,
               count(*) FILTER (WHERE resolved_at IS NOT NULL)::int AS resolved,
-              coalesce(sum(wrong_count), 0)::int AS total_wrong
+              coalesce(sum(wrong_count), 0)::int AS total_wrong,
+              count(*) FILTER (WHERE error_type = 'careless')::int AS careless,
+              count(*) FILTER (WHERE error_type = 'concept')::int AS concept,
+              count(*) FILTER (WHERE error_type = 'misread')::int AS misread
          FROM mistake_entries
         WHERE user_id = $1`,
       [user.id],
@@ -117,7 +141,28 @@ export async function registerMistakeRoutes(app: FastifyInstance, deps: RouteDep
       open: Number(row?.open ?? 0),
       resolved: Number(row?.resolved ?? 0),
       totalWrong: Number(row?.total_wrong ?? 0),
+      byErrorType: {
+        careless: Number(row?.careless ?? 0),
+        concept: Number(row?.concept ?? 0),
+        misread: Number(row?.misread ?? 0),
+      },
     });
+  });
+
+  // نوع خطا را خود دانش‌آموز ثبت می‌کند (بی‌دقتی، نفهمیدن مفهوم، بدخوانی صورت
+  // سؤال) تا تمرین بعدی هدفمندتر شود؛ فقط روی اشتباه خود کاربر کار می‌کند.
+  app.patch("/v1/mistakes/:id/error-type", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    const { id } = parseInput(MistakeIdParamsSchema, request.params);
+    const body = parseInput(ErrorTypeSchema, request.body);
+    const updated = await db.query<{ id: string; error_type: string | null }>(
+      `UPDATE mistake_entries SET error_type = $3, updated_at = now()
+        WHERE id = $1 AND user_id = $2 RETURNING id, error_type`,
+      [id, user.id, body.errorType],
+    );
+    const row = updated.rows[0];
+    if (!row) throw notFound("اشتباه پیدا نشد.");
+    return reply.send({ id: row.id, errorType: row.error_type ?? null });
   });
 
   app.post("/v1/mistakes/practice", { preHandler: [app.authenticate] }, async (request, reply) => {

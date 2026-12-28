@@ -788,4 +788,121 @@ export async function registerTeacherRoutes(app: FastifyInstance, deps: RouteDep
       .header("Content-Disposition", 'attachment; filename="lesson-worksheet.pdf"')
       .send(pdf);
   });
+
+  // ---------- بازبینی نوشتار اشتراک‌گذاشته‌شده (DANA-REVIEW-36) ----------
+  // فقط نوشته‌هایی که خود دانش‌آموز با معلم کلاس به اشتراک گذاشته و دانش‌آموز
+  // عضو فعال یکی از کلاس‌های همین معلم است؛ نمرهٔ مدل و نمرهٔ انسانی جدا می‌مانند.
+  const ReviewWritingSchema = z
+    .object({
+      teacherScore: z.number().int().min(0, "نمره بین ۰ تا ۱۰۰ است").max(100, "نمره بین ۰ تا ۱۰۰ است").optional(),
+      feedback: z.string().trim().min(1, "بازخورد معلم خالی است").max(2000, "بازخورد حداکثر ۲۰۰۰ نویسه است"),
+    })
+    .strict();
+
+  app.get("/v1/teacher/classes/:id/writing", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    const { id } = parseInput(IdParamsSchema, request.params);
+    await assertTeacherEnabled();
+    requireTeacher(user.role);
+    const klass = await loadOwnedClass(user.id, id);
+    const result = await db.query<{
+      id: string;
+      user_id: string;
+      student_name: string | null;
+      topic: string;
+      text: string;
+      word_count: number;
+      score: number;
+      feedback: string;
+      teacher_feedback: string | null;
+      teacher_score: number | string | null;
+      teacher_reviewed_at: string | Date | null;
+      created_at: string | Date;
+    }>(
+      `SELECT w.id, w.user_id, u.name AS student_name, w.topic, w.text, w.word_count, w.score,
+              w.feedback, w.teacher_feedback, w.teacher_score, w.teacher_reviewed_at, w.created_at
+         FROM writing_submissions w
+         JOIN class_members cm
+           ON cm.student_user_id = w.user_id AND cm.class_id = $1 AND cm.removed_at IS NULL
+         JOIN users u ON u.id = w.user_id
+        WHERE w.shared_with_teacher = true
+        ORDER BY w.created_at DESC LIMIT 50`,
+      [klass.id],
+    );
+    return reply.send({
+      classId: klass.id,
+      items: result.rows.map((row) => ({
+        id: row.id,
+        studentId: row.user_id,
+        studentName: row.student_name,
+        topic: row.topic,
+        text: row.text,
+        wordCount: Number(row.word_count ?? 0),
+        score: Number(row.score ?? 0),
+        feedback: row.feedback ?? "",
+        teacherFeedback: row.teacher_feedback,
+        teacherScore:
+          row.teacher_score === null || row.teacher_score === undefined ? null : Number(row.teacher_score),
+        teacherReviewedAt: toIso(row.teacher_reviewed_at),
+        createdAt: toIso(row.created_at),
+      })),
+    });
+  });
+
+  app.post("/v1/teacher/writing/:id/review", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    const { id } = parseInput(IdParamsSchema, request.params);
+    const body = parseInput(ReviewWritingSchema, request.body);
+    await assertTeacherEnabled();
+    requireTeacher(user.role);
+    if (!(await readSettingValue(db, "teacher_writing_review_enabled"))) {
+      throw problem({
+        status: 503,
+        title: "بازبینی نوشتار",
+        detail: "بازبینی نوشتار توسط معلم در حال حاضر توسط مدیریت غیرفعال است.",
+      });
+    }
+    const updated = await db.query<{
+      id: string;
+      user_id: string;
+      topic: string;
+      score: number;
+      teacher_score: number | string | null;
+      teacher_feedback: string | null;
+      teacher_reviewed_at: string | Date | null;
+    }>(
+      `UPDATE writing_submissions w
+          SET teacher_feedback = $3,
+              teacher_score = COALESCE($4, w.teacher_score),
+              teacher_reviewed_by = $2,
+              teacher_reviewed_at = now()
+        WHERE w.id = $1 AND w.shared_with_teacher = true
+          AND EXISTS (
+            SELECT 1 FROM class_members cm
+            JOIN teacher_classes c ON c.id = cm.class_id
+            WHERE cm.student_user_id = w.user_id AND cm.removed_at IS NULL AND c.teacher_user_id = $2
+          )
+        RETURNING w.id, w.user_id, w.topic, w.score, w.teacher_score, w.teacher_feedback, w.teacher_reviewed_at`,
+      [id, user.id, body.feedback, body.teacherScore ?? null],
+    );
+    const row = updated.rows[0];
+    if (!row) throw notFound("نوشتهٔ اشتراک‌گذاری‌شده پیدا نشد.");
+    await writeAudit(db, {
+      actorId: user.id,
+      action: "teacher.writing.review",
+      entity: "writing_submission",
+      entityId: row.id,
+      diff: { studentId: row.user_id, aiScore: Number(row.score), teacherScore: row.teacher_score === null ? null : Number(row.teacher_score) },
+      ip: request.ip,
+    });
+    return reply.send({
+      id: row.id,
+      studentId: row.user_id,
+      topic: row.topic,
+      teacherFeedback: row.teacher_feedback,
+      teacherScore:
+        row.teacher_score === null || row.teacher_score === undefined ? null : Number(row.teacher_score),
+      teacherReviewedAt: toIso(row.teacher_reviewed_at),
+    });
+  });
 }

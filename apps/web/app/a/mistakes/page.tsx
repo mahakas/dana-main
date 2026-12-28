@@ -13,7 +13,9 @@ import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { errorMessage, formatDateTime, formatNumber } from "@/lib/format";
 import { useLocale, useMessages } from "@/lib/locale-context";
-import type { MistakeEntry, MistakePracticeResponse, MistakesStats } from "@/lib/types";
+import type { ErrorType, MistakeEntry, MistakePracticeResponse, MistakesStats } from "@/lib/types";
+
+const ERROR_TYPES: ErrorType[] = ["careless", "concept", "misread"];
 
 type Filter = "open" | "resolved" | "all";
 
@@ -31,6 +33,8 @@ export default function MistakesPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [practicing, setPracticing] = useState(false);
   const [practiceError, setPracticeError] = useState<string | null>(null);
+  const [errorTypeBusy, setErrorTypeBusy] = useState<string | null>(null);
+  const [errorTypeError, setErrorTypeError] = useState<string | null>(null);
 
   const load = useCallback(
     async (next: Filter) => {
@@ -55,6 +59,31 @@ export default function MistakesPage() {
   useEffect(() => {
     void load(filter);
   }, [filter, load]);
+
+  async function setErrorType(item: MistakeEntry, next: ErrorType | null) {
+    setErrorTypeError(null);
+    setErrorTypeBusy(item.id);
+    try {
+      const value = item.errorType === next ? null : next;
+      const saved = await apiFetch<{ id: string; errorType: ErrorType | null }>(
+        `/mistakes/${item.id}/error-type`,
+        { method: "PATCH", body: { errorType: value } },
+      );
+      setItems((current) =>
+        current.map((entry) => (entry.id === saved.id ? { ...entry, errorType: saved.errorType } : entry)),
+      );
+    } catch (failure) {
+      setErrorTypeError(errorMessage(failure, m.mistakes.errorTypeError));
+    } finally {
+      setErrorTypeBusy(null);
+    }
+  }
+
+  const errorTypeLabel: Record<ErrorType, string> = {
+    careless: m.mistakes.errorTypeCareless,
+    concept: m.mistakes.errorTypeConcept,
+    misread: m.mistakes.errorTypeMisread,
+  };
 
   async function startPractice() {
     setPracticing(true);
@@ -153,6 +182,12 @@ export default function MistakesPage() {
         </Alert>
       ) : null}
 
+      {errorTypeError ? (
+        <Alert tone="error" className="mb-4">
+          {errorTypeError}
+        </Alert>
+      ) : null}
+
       {loading ? (
         <SkeletonRows rows={4} />
       ) : items.length === 0 ? (
@@ -187,6 +222,29 @@ export default function MistakesPage() {
                   {m.mistakes.streak}: {formatNumber(item.correctStreak, locale)}
                 </span>
                 <span>{formatDateTime(item.lastWrongAt, locale)}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-[11px] font-semibold text-text-muted">{m.mistakes.errorTypeLabel}:</span>
+                {ERROR_TYPES.map((type) => {
+                  const active = item.errorType === type;
+                  return (
+                    <button
+                      key={type}
+                      type="button"
+                      disabled={errorTypeBusy === item.id}
+                      aria-pressed={active}
+                      onClick={() => void setErrorType(item, type)}
+                      className={cn(
+                        "rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors disabled:opacity-60",
+                        active
+                          ? "border-primary/45 bg-primary-soft text-link"
+                          : "border-border bg-surface-2/40 text-text-muted hover:border-primary/30 hover:text-text",
+                      )}
+                    >
+                      {errorTypeLabel[type]}
+                    </button>
+                  );
+                })}
               </div>
             </Card>
           ))}

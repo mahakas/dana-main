@@ -27,6 +27,9 @@ export default function WritingPage() {
   const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [shareBusyId, setShareBusyId] = useState<string | null>(null);
+  const [shareMessage, setShareMessage] = useState<string | null>(null);
+  const [shareError, setShareError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -74,14 +77,37 @@ export default function WritingPage() {
     }
   }
 
+  async function toggleShare(item: WritingSubmission) {
+    setShareBusyId(item.id);
+    setShareError(null);
+    setShareMessage(null);
+    try {
+      const saved = await apiFetch<WritingSubmission>(`/writing/submissions/${item.id}/share`, {
+        method: "PATCH",
+        body: { shared: !item.sharedWithTeacher },
+      });
+      setHistory((current) => current.map((entry) => (entry.id === saved.id ? saved : entry)));
+      setShareMessage(saved.sharedWithTeacher ? m.writing.sharedOn : m.writing.sharedOff);
+    } catch (failure) {
+      setShareError(errorMessage(failure, m.writing.shareError));
+    } finally {
+      setShareBusyId(null);
+    }
+  }
+
   function renderSubmission(item: WritingSubmission, highlight = false) {
     return (
       <Card key={item.id} className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <CardTitle className="leading-7">{item.topic}</CardTitle>
-          <Badge tone={item.score >= 75 ? "success" : item.score >= 50 ? "warning" : "danger"}>
-            {m.writing.score}: {formatPercent(item.score, 0, locale)}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={item.sharedWithTeacher ? "primary" : "neutral"}>
+              {item.sharedWithTeacher ? m.writing.sharedBadge : m.writing.privateBadge}
+            </Badge>
+            <Badge tone={item.score >= 75 ? "success" : item.score >= 50 ? "warning" : "danger"}>
+              {m.writing.score}: {formatPercent(item.score, 0, locale)}
+            </Badge>
+          </div>
         </div>
         <p className="whitespace-pre-wrap text-xs leading-7 text-text-muted">{item.text}</p>
         {item.feedback ? (
@@ -108,6 +134,32 @@ export default function WritingPage() {
         <div className="flex flex-wrap gap-3 text-[11px] font-semibold text-text-muted">
           <span>{fill(m.writing.wordCount, { count: formatNumber(item.wordCount, locale) })}</span>
           <span>{formatDateTime(item.createdAt, locale)}</span>
+        </div>
+        {item.teacherFeedback || item.teacherScore !== null ? (
+          <div className="rounded-[12px] border border-aqua/30 bg-aqua/5 p-3 text-xs leading-6 text-text">
+            <div className="flex flex-wrap items-center gap-2 font-bold">
+              <span>{m.writing.teacherFeedbackTitle}</span>
+              {item.teacherScore !== null ? (
+                <Badge tone="primary">
+                  {m.writing.teacherScoreLabel}: {formatPercent(item.teacherScore, 0, locale)}
+                </Badge>
+              ) : null}
+            </div>
+            {item.teacherFeedback ? <p className="mt-1 whitespace-pre-line">{item.teacherFeedback}</p> : null}
+          </div>
+        ) : null}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-text-muted">
+            {m.writing.shareToggle}: {item.sharedWithTeacher ? m.writing.sharedBadge : m.writing.privateBadge}
+          </p>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={shareBusyId === item.id}
+            onClick={() => void toggleShare(item)}
+          >
+            {item.sharedWithTeacher ? m.writing.unshareButton : m.writing.shareToggle}
+          </Button>
         </div>
         {highlight ? (
           <p className="text-[11px] font-semibold text-aqua">{m.writing.resultTitle}</p>
@@ -172,6 +224,8 @@ export default function WritingPage() {
         </section>
 
         <div className="flex flex-col gap-4">
+          {shareError ? <Alert tone="error">{shareError}</Alert> : null}
+          {shareMessage ? <Alert tone="success">{shareMessage}</Alert> : null}
           {history[0] ? renderSubmission(history[0], true) : null}
           <h2 className="text-base font-extrabold text-text">{m.writing.historyTitle}</h2>
           {loading ? (

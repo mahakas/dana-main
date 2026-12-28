@@ -23,6 +23,8 @@ import { readSettingValue } from "./settings.js";
 export interface WeeklyDigestOverview {
   gamification: GamificationStatus;
   progress: ChildProgress;
+  weakTopics?: string[];
+  unfinished?: { openMistakes: number; dueFlashcards: number };
 }
 
 export interface WeeklyDigestDeps {
@@ -60,6 +62,8 @@ export function buildWeeklyDigestText(input: {
     ChildProgress,
     "totalStudyMinutesLast7Days" | "masteredCount" | "totalTopics" | "plan"
   >;
+  weakTopics?: string[];
+  unfinished?: { openMistakes: number; dueFlashcards: number };
 }): string {
   const childName = input.childName && input.childName.trim().length > 0 ? input.childName.trim() : "فرزند شما";
   const lines = [
@@ -68,6 +72,14 @@ export function buildWeeklyDigestText(input: {
     `زمان مطالعه ۷ روز اخیر: ${input.progress.totalStudyMinutesLast7Days} دقیقه`,
     `موضوع‌های مسلط: ${input.progress.masteredCount} از ${input.progress.totalTopics}`,
     ...(input.progress.plan ? [`پلن فعلی: ${input.progress.plan}`] : []),
+    ...(input.weakTopics && input.weakTopics.length > 0
+      ? [`موضوع‌های ضعیف: ${input.weakTopics.slice(0, 3).join("، ")}`]
+      : []),
+    ...(input.unfinished && (input.unfinished.openMistakes > 0 || input.unfinished.dueFlashcards > 0)
+      ? [
+          `کارهای باقی‌مانده: ${input.unfinished.openMistakes} اشتباه باز و ${input.unfinished.dueFlashcards} فلش‌کارت سررسید`,
+        ]
+      : []),
   ];
   return lines.join("\n");
 }
@@ -95,11 +107,31 @@ export async function processDueWeeklyDigests(deps: WeeklyDigestDeps): Promise<W
   const loadOverview =
     deps.loadOverview ??
     (async (childId: string) => {
-      const [gamification, progress] = await Promise.all([
+      const [gamification, progress, weakResult, unfinishedResult] = await Promise.all([
         loadGamification(db, childId, { todayKey }),
         loadChildProgress(db, childId, { todayKey }),
+        db.query<{ title: string }>(
+          `SELECT l.title FROM school_mastery m
+             JOIN school_book_lessons l ON l.id = m.scope_id AND m.scope_type = 'lesson'
+            WHERE m.user_id = $1 AND m.status = 'weak'
+            ORDER BY m.mastery_estimate ASC LIMIT 3`,
+          [childId],
+        ),
+        db.query<{ open_mistakes: number | string; due_cards: number | string }>(
+          `SELECT (SELECT count(*)::int FROM mistake_entries WHERE user_id = $1 AND resolved_at IS NULL) AS open_mistakes,
+                  (SELECT count(*)::int FROM flashcards WHERE user_id = $1 AND due_at <= now()) AS due_cards`,
+          [childId],
+        ),
       ]);
-      return { gamification, progress };
+      return {
+        gamification,
+        progress,
+        weakTopics: weakResult.rows.map((row) => row.title),
+        unfinished: {
+          openMistakes: Number(unfinishedResult.rows[0]?.open_mistakes ?? 0),
+          dueFlashcards: Number(unfinishedResult.rows[0]?.due_cards ?? 0),
+        },
+      };
     });
 
   const dueResult = await db.query<DueLinkRow>(
@@ -139,6 +171,8 @@ export async function processDueWeeklyDigests(deps: WeeklyDigestDeps): Promise<W
       childName: link.child_name,
       gamification: overview.gamification,
       progress: overview.progress,
+      weakTopics: overview.weakTopics,
+      unfinished: overview.unfinished,
     });
     const claim = await db.query<{ id: string }>(
       `UPDATE parent_links SET last_digest_at = now()

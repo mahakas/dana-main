@@ -16,6 +16,7 @@ import { createTranscriber } from "./lib/stt.js";
 import { createTtsProvider } from "./lib/tts.js";
 import { processOutboxStorageCleanup } from "./lib/outboxStorageCleanup.js";
 import { processDueWeeklyDigests } from "./lib/weeklyDigest.js";
+import { runDueStudyReminders } from "./lib/reminders.js";
 
 /**
  * پروسهٔ کارگر پردازش مواد درسی (فاز ۳): jobهای صف BullMQ را از Redis می‌گیرد
@@ -157,6 +158,23 @@ async function runWeeklyDigest(): Promise<void> {
 }
 const weeklyDigestTimer = setInterval(() => void runWeeklyDigest(), 15 * 60 * 1000);
 weeklyDigestTimer.unref?.();
+
+// یادآوری ملایم مطالعه: هر ۳۰ دقیقه برای کاربرانی که خودشان روشن کرده‌اند؛
+// سقف هفتگی، ساعت سکوت و نبود کار سررسید سمت سرور رعایت می‌شود.
+async function runStudyReminders(): Promise<void> {
+  try {
+    const summary = await runDueStudyReminders({ db });
+    if (summary.sent > 0 || summary.failed > 0) {
+      console.info(
+        `یادآوری مطالعه: بررسی ${summary.checked}، ارسال ${summary.sent}، ردشده ${summary.skipped}، ناموفق ${summary.failed}`,
+      );
+    }
+  } catch (error) {
+    console.error(`یادآوری مطالعه ناموفق بود: ${error instanceof Error ? error.message : "خطای ناشناخته"}`);
+  }
+}
+const studyRemindersTimer = setInterval(() => void runStudyReminders(), 30 * 60 * 1000);
+studyRemindersTimer.unref?.();
 
 // WP-B09-STORAGE-RETRY-01-B: پاک‌سازی پایدار فایل‌های Storage ثبت‌شده در outbox موجود.
 // با `FOR UPDATE SKIP LOCKED` هم‌زمان‌امن است و leaseهای منقضی‌شده پس از Crash را بازیابی می‌کند.

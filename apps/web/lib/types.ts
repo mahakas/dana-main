@@ -1834,12 +1834,16 @@ export interface MistakeEntry {
   correctStreak: number;
   resolvedAt: string | null;
   lastWrongAt: string;
+  errorType: ErrorType | null;
 }
+
+export type ErrorType = "careless" | "concept" | "misread";
 
 export interface MistakesStats {
   open: number;
   resolved: number;
   totalWrong: number;
+  byErrorType: Record<ErrorType, number>;
 }
 
 export interface MistakePracticeResponse {
@@ -1901,6 +1905,68 @@ export interface WritingSubmission {
   feedback: string;
   perCriterion: WritingCriterion[];
   createdAt: string;
+  sharedWithTeacher: boolean;
+  teacherFeedback: string | null;
+  teacherScore: number | null;
+  teacherReviewedAt: string | null;
+}
+
+export interface TeacherClassWritingItem {
+  id: string;
+  studentId: string;
+  studentName: string | null;
+  topic: string;
+  text: string;
+  wordCount: number;
+  score: number;
+  feedback: string;
+  teacherFeedback: string | null;
+  teacherScore: number | null;
+  teacherReviewedAt: string | null;
+  createdAt: string | null;
+}
+
+export interface DailyReviewItem {
+  kind: "flashcards" | "mistakes" | "weak_topic" | "writing";
+  count: number;
+  href: string;
+  title?: string;
+  sample: string[];
+}
+
+export interface DailyReviewResponse {
+  date: string;
+  items: DailyReviewItem[];
+}
+
+export interface ReminderSettings {
+  enabled: boolean;
+  maxPerWeek: number;
+  quietStart: number;
+  quietEnd: number;
+  lastSentAt: string | null;
+  available: boolean;
+}
+
+export interface ConceptMapLink {
+  topic: string;
+  prerequisite: string;
+  isWeak: boolean;
+}
+
+export interface ConceptMapResponse {
+  examPrepId: string;
+  weakTopics: string[];
+  links: ConceptMapLink[];
+}
+
+export interface OfflinePack {
+  generatedAt: string;
+  sizeBytes: number;
+  weakTopics: Array<{ title: string }>;
+  flashcards: Array<{ front: string; back: string }>;
+  mistakes: Array<{ prompt: string; explanation: string | null }>;
+  lessons: Array<{ title: string; content: string }>;
 }
 
 export interface VideoAiStats {

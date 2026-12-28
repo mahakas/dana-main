@@ -49,6 +49,7 @@ export default function MockExamPage() {
   const [plansError, setPlansError] = useState<string | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState<string>("");
   const [count, setCount] = useState<number>(10);
+  const [adaptive, setAdaptive] = useState(false);
   const [creating, setCreating] = useState(false);
   const [starting, setStarting] = useState(false);
   const [created, setCreated] = useState<MockExamCreated | null>(null);
@@ -130,7 +131,7 @@ export default function MockExamPage() {
     try {
       const exam = await apiFetch<MockExamCreated>("/mock-exams", {
         method: "POST",
-        body: { examPrepId: selectedPlanId, count },
+        body: { examPrepId: selectedPlanId, count, adaptive },
       });
       setCreated(exam);
       setStage("ready");
@@ -444,6 +445,18 @@ export default function MockExamPage() {
                         })}
                       </div>
                     </fieldset>
+                    <label className="mt-4 flex items-start gap-2.5 rounded-[13px] border border-border bg-surface-2/40 px-3.5 py-3 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={adaptive}
+                        onChange={(event) => setAdaptive(event.target.checked)}
+                        className="mt-0.5 size-4 accent-primary"
+                      />
+                      <span>
+                        {m.mockExam.adaptiveLabel}
+                        <span className="mt-0.5 block text-xs leading-6 text-text-muted">{m.mockExam.adaptiveHint}</span>
+                      </span>
+                    </label>
                     <p className="mt-4 flex items-start gap-2.5 rounded-[13px] border border-dashed border-border-strong/70 bg-surface-2/40 px-3.5 py-3 text-xs leading-6 text-text-muted">
                       <Icon name="clock" size={15} className="mt-1 shrink-0 text-accent" />
                       {m.mockExam.durationNote}

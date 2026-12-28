@@ -21,6 +21,7 @@ export function buildNavGroups(m: Messages): NavGroup[] {
       label: m.nav.groupMain,
       items: [
         { href: "/a", label: m.nav.dashboard, icon: "home" },
+        { href: "/a/today", label: m.nav.today, icon: "sun" },
         { href: "/a/school", label: m.nav.school, icon: "school" },
         { href: "/a/chat", label: m.nav.chat, icon: "chat" },
       ],

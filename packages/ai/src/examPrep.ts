@@ -220,6 +220,7 @@ export function buildMockExamMessages(input: {
   count: number;
   topics?: Array<{ title: string; summary?: string | null }>;
   title?: string;
+  focusTopics?: string[];
 }): ChatMessage[] {
   const topicLines = (input.topics ?? [])
     .map((topic) => topic.summary ? `- ${topic.title} — ${topic.summary}` : `- ${topic.title}`)
@@ -232,6 +233,10 @@ export function buildMockExamMessages(input: {
         topicLines
           ? `\nموضوع‌های برنامه (سؤال‌ها باید میان این موضوع‌ها پخش شوند و topicTitle هر سؤال دقیقاً یکی از همین عنوان‌ها باشد):\n${topicLines}`
           : "\nبرای هر سؤال topicTitle کوتاهِ موضوع همان سؤال را بنویس."
+      }${
+        input.focusTopics && input.focusTopics.length > 0
+          ? `\nاین موضوع‌ها در ارزیابی‌های قبلی ضعیف بوده‌اند؛ حدود نیمی از سؤال‌ها را از این‌ها بساز و بقیه را از بقیهٔ موضوع‌ها تا پوشش آزمون کامل بماند: ${input.focusTopics.join("، ")}`
+          : ""
       }
 قواعد: فقط انواع single و multi و short بساز (هرگز essay نساز)؛ سؤال‌ها فقط از متن درس باشند و از موضوع خارج نشوند؛ تکرار نساز؛ برای هر سؤال difficulty بین ۱ تا ۵ بده.
 خروجی باید دقیقاً این شکل باشد:
@@ -416,6 +421,58 @@ export function buildStagedHintMessages(input: {
     {
       role: "user",
       content: `صورت سؤال:\n${input.prompt}\n\nمعیارهای ارزیابی (rubric):\n${input.rubric}\n\nپاسخ فعلی دانش‌آموز:\n<student_draft>\n${input.draft}\n</student_draft>\n\nیک راهنمای کوتاه فارسی بنویس که بگوید پاسخ فعلی کجا ضعیف است و قدم بعدی چیست. نمره نده و پاسخ کامل را ننویس.\nخروجی باید دقیقاً این شکل باشد:\n{"hint":"راهنمای کوتاه در دو جمله","nextSteps":["قدم اول","قدم دوم"]}`,
+    },
+  ];
+}
+
+// ===== نقشهٔ پیش‌نیاز مفاهیم =====
+
+const rawConceptMapSchema = z.object({
+  links: z
+    .array(
+      z.object({
+        topic: z.string().trim().min(1).max(200),
+        prerequisite: z.string().trim().min(1).max(200),
+      }),
+    )
+    .max(40),
+});
+
+export interface ParsedConceptLink {
+  topic: string;
+  prerequisite: string;
+}
+
+export function parseConceptMapJson(raw: string): { links: ParsedConceptLink[] } {
+  const parsed = parseJsonCandidate(raw, "خروجی نقشهٔ مفاهیم خالی است؛ JSON معتبر انتظار می‌رفت.");
+  const result = rawConceptMapSchema.safeParse(parsed);
+  if (!result.success) {
+    const problems = result.error.issues
+      .map((issue) => `${issue.path.join(".") || "ریشه"}: ${issue.message}`)
+      .join("؛ ");
+    throw new Error(`ساختار نقشهٔ مفاهیم معتبر نیست: ${problems}`);
+  }
+  return { links: result.data.links };
+}
+
+export function buildConceptMapMessages(input: {
+  topics: Array<{ title: string; summary?: string | null }>;
+  weakTopics: string[];
+}): ChatMessage[] {
+  const topicLines = input.topics
+    .map((topic) => (topic.summary ? `- ${topic.title} — ${topic.summary}` : `- ${topic.title}`))
+    .join("\n");
+  const weakLine = input.weakTopics.length > 0 ? input.weakTopics.join("، ") : "ندارد";
+  return [
+    {
+      role: "system",
+      content:
+        "تو یک معلم فارسی هستی که فقط JSON معتبر مطابق شکل خواسته‌شده می‌نویسد. " +
+        "نام مدل، سازنده یا ارائه‌دهنده را هرگز ذکر نکن.",
+    },
+    {
+      role: "user",
+      content: `برای موضوع‌های زیر، پیش‌نیازهای مستقیم را مشخص کن: هر پیوند یعنی «موضوع» برای فهمیده‌شدن به «پیش‌نیاز» نیاز دارد.\n\nموضوع‌ها:\n${topicLines}\n\nموضوع‌های ضعیف دانش‌آموز: ${weakLine}\n\nقواعد: فقط بین همین عنوان‌ها پیوند بساز؛ عنوان‌ها را دقیقاً همان‌طور که آمده بنویس؛ موضوع و پیش‌نیاز یکی نباشد؛ از پیوند چرخه‌ای پرهیز کن؛ حداکثر ۱۵ پیوند مفید بده.\nخروجی باید دقیقاً این شکل باشد:\n{"links":[{"topic":"عنوان موضوع","prerequisite":"عنوان پیش‌نیاز"}]}`,
     },
   ];
 }

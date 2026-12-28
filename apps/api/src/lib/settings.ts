@@ -1325,6 +1325,81 @@ export const RUNTIME_SETTINGS = {
     labelEn: "Writing evaluation token cap",
     descriptionEn: "Maximum output tokens for one Persian writing evaluation.",
   },
+  daily_review_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "برنامهٔ مرور روزانه",
+    descriptionFa:
+      "صفحهٔ «امروز» که فلش‌کارت‌های سررسید، اشتباه‌های باز، موضوع‌های ضعیف تشخیصی و تمرین نوشتار را در یک فهرست اولویت‌دار جمع می‌کند.",
+    labelEn: "Daily review plan",
+    descriptionEn:
+      "The Today page that puts due flashcards, open mistakes, weak diagnostic topics and writing practice in one prioritized list.",
+  },
+  concept_map_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "نقشهٔ پیش‌نیاز مفاهیم",
+    descriptionFa: "ساخت نقشهٔ پیش‌نیاز بین موضوع‌های یک برنامهٔ امتحان با هوش مصنوعی.",
+    labelEn: "Concept prerequisite map",
+    descriptionEn: "Building a prerequisite map between the topics of an exam plan with AI.",
+  },
+  concept_map_max_tokens: {
+    group: "learning",
+    type: "number",
+    defaultValue: 800,
+    min: 256,
+    max: 2048,
+    labelFa: "سقف توکن ساخت نقشهٔ مفاهیم",
+    descriptionFa: "بیشینه تعداد توکن خروجی ساخت نقشهٔ پیش‌نیاز مفاهیم.",
+    labelEn: "Concept map token cap",
+    descriptionEn: "Maximum output tokens for building a concept prerequisite map.",
+  },
+  mock_exam_adaptive_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "امتحان آزمایشی تطبیقی",
+    descriptionFa:
+      "وقتی روشن است، دانش‌آموز می‌تواند امتحان آزمایشی را با تمرکز بیشتر روی موضوع‌های ضعیف خود بسازد؛ پوشش کل مواد حفظ می‌شود.",
+    labelEn: "Adaptive mock exam",
+    descriptionEn:
+      "When on, students can build a mock exam that puts more questions on their weak topics while keeping full coverage of the material.",
+  },
+  teacher_writing_review_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "بازبینی نوشتار توسط معلم",
+    descriptionFa:
+      "معلم کلاس می‌تواند نوشته‌هایی را که دانش‌آموز خودش با کلاس به اشتراک گذاشته ببیند و بازخورد و نمرهٔ انسانی بدهد. نوشته‌های به‌اشتراک‌گذاشته‌نشده هرگز برای معلم نمایش داده نمی‌شوند.",
+    labelEn: "Teacher writing review",
+    descriptionEn:
+      "A class teacher can see writings that a student chose to share with the class and give human feedback and a score. Unshared writings are never shown to the teacher.",
+  },
+  offline_pack_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "بستهٔ آفلاین موضوع‌های ضعیف",
+    descriptionFa:
+      "دریافت یک بستهٔ کم‌حجم شامل موضوع‌های ضعیف، فلش‌کارت‌ها، اشتباه‌های باز و درس‌های ضعیف مدرسه برای مطالعه بدون اینترنت.",
+    labelEn: "Offline pack for weak topics",
+    descriptionEn:
+      "Download a small bundle with weak topics, flashcards, open mistakes and weak school lessons for studying offline.",
+  },
+  study_reminders_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "یادآوری ملایم مطالعه",
+    descriptionFa:
+      "یادآوری درون‌برنامه‌ای فقط برای کاربرانی که خودشان آن را روشن کرده‌اند، با سقف هفتگی و ساعت سکوت انتخابی. خاموش‌کردن آن همهٔ یادآوری‌های بعدی را متوقف می‌کند.",
+    labelEn: "Gentle study reminders",
+    descriptionEn:
+      "In-app reminders only for users who turned them on, with a weekly cap and chosen quiet hours. Turning this off stops all future reminders.",
+  },
   video_ai_enabled: {
     group: "content",
     type: "boolean",

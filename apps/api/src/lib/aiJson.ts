@@ -25,7 +25,8 @@ type UsageFeature =
   | "teacher_lesson"
   | "diagnostic"
   | "staged_feedback"
-  | "writing";
+  | "writing"
+  | "concept_map";
 
 export interface JsonGenerationResult<T> {
   value: T;

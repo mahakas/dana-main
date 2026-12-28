@@ -33,6 +33,7 @@ const CreateMockExamSchema = z
     materialIds: z.array(z.string().uuid()).min(1, "حداقل یک ماده درسی لازم است").max(20).optional(),
     durationMin: z.number().int().min(5, "مدت امتحان دست‌کم ۵ دقیقه است").max(180, "مدت امتحان بیش از ۱۸۰ دقیقه نمی‌شود").optional(),
     count: z.number().int().min(3, "حداقل ۳ سؤال").max(30, "حداکثر ۳۰ سؤال").optional(),
+    adaptive: z.boolean().optional(),
   })
   .refine((value) => Boolean(value.examPrepId) || (value.materialIds && value.materialIds.length > 0), {
     message: "حداقل یک برنامه امتحان یا یک ماده درسی لازم است.",
@@ -80,6 +81,7 @@ interface MockExamRow {
   questions: unknown;
   created_at: string | Date;
   submitted_at: string | Date | null;
+  adaptive?: boolean | null;
 }
 
 interface MockAttemptRow {
@@ -124,6 +126,7 @@ function toExamSummary(row: MockExamRow) {
     durationMin: row.duration_min,
     status: row.status,
     questionCount: storedQuestions(row).length,
+    adaptive: Boolean(row.adaptive),
     createdAt: new Date(row.created_at).toISOString(),
     submittedAt: row.submitted_at ? new Date(row.submitted_at).toISOString() : null,
   };
@@ -196,6 +199,13 @@ export async function registerMockExamRoutes(app: FastifyInstance, deps: RouteDe
     const user = currentUser(request);
     const body = parseInput(CreateMockExamSchema, request.body);
     await assertEnabled();
+    if (body.adaptive && !(await readSettingValue(db, "mock_exam_adaptive_enabled"))) {
+      throw problem({
+        status: 503,
+        title: "امتحان تطبیقی",
+        detail: "امتحان آزمایشی تطبیقی در حال حاضر توسط مدیریت غیرفعال است.",
+      });
+    }
 
     // سقف ماهانه پلن (mockExamsPerMonth) پیش از هر تولیدی چک می‌شود تا سهمیه
     // پرشده هزینه تولید تازه نسازد؛ همان قرارداد سقف کوییز روزانه.
@@ -245,6 +255,36 @@ export async function registerMockExamRoutes(app: FastifyInstance, deps: RouteDe
     const context = await loadMaterialContext(db, materialIds);
     if (!context) throw badRequest("ماده انتخابی متن استخراج‌شده ندارد.");
 
+    // امتحان تطبیقی: تمرکز بیشتر روی موضوع‌های ضعیف تشخیصی و درس‌های ضعیف
+    // مدرسه، ولی پوشش کل مواد حفظ می‌شود (حدود نیمی از سؤال‌ها از نقطه‌ضعف‌ها).
+    const focusTopics: string[] = [];
+    if (body.adaptive) {
+      const diagnostic = await db.query<{ weak_topics: Array<{ title?: string }> }>(
+        `SELECT weak_topics FROM diagnostic_assessments
+          WHERE user_id = $1 AND status = 'completed'
+          ORDER BY completed_at DESC NULLS LAST, created_at DESC LIMIT 1`,
+        [user.id],
+      );
+      const weak = diagnostic.rows[0]?.weak_topics;
+      if (Array.isArray(weak)) {
+        for (const item of weak.slice(0, 5)) {
+          const title = String(item.title ?? "").trim();
+          if (title.length > 0) focusTopics.push(title);
+        }
+      }
+      const mastery = await db.query<{ title: string }>(
+        `SELECT l.title FROM school_mastery m
+           JOIN school_book_lessons l ON l.id = m.scope_id AND m.scope_type = 'lesson'
+          WHERE m.user_id = $1 AND m.status = 'weak'
+          ORDER BY m.mastery_estimate ASC LIMIT 5`,
+        [user.id],
+      );
+      for (const row of mastery.rows) {
+        const title = row.title?.trim();
+        if (title && !focusTopics.includes(title)) focusTopics.push(title);
+      }
+    }
+
     const count = body.count ?? 10;
     const durationMin = body.durationMin ?? (await readSettingValue(db, "mock_exam_default_duration_min"));
     const maxTokens = await readSettingValue(db, "mock_exam_max_tokens");
@@ -268,6 +308,7 @@ export async function registerMockExamRoutes(app: FastifyInstance, deps: RouteDe
             count,
             topics,
             title: body.title,
+            focusTopics,
           }),
           parse: (raw) => {
             const parsed = parseQuizJson(raw);
@@ -296,9 +337,9 @@ export async function registerMockExamRoutes(app: FastifyInstance, deps: RouteDe
       const title = (body.title ?? (prepTitle ? `آزمون آزمایشی: ${prepTitle}` : "امتحان آزمایشی")).slice(0, 200);
 
       const inserted = await db.query<MockExamRow>(
-        `INSERT INTO mock_exams (user_id, exam_prep_id, title, exam_slug, duration_min, status, questions)
-         VALUES ($1, $2, $3, $4, $5, 'in_progress', $6::jsonb) RETURNING *`,
-        [user.id, examPrepId, title, examSlug, durationMin, JSON.stringify(stored)],
+        `INSERT INTO mock_exams (user_id, exam_prep_id, title, exam_slug, duration_min, status, questions, adaptive)
+         VALUES ($1, $2, $3, $4, $5, 'in_progress', $6::jsonb, $7) RETURNING *`,
+        [user.id, examPrepId, title, examSlug, durationMin, JSON.stringify(stored), Boolean(body.adaptive)],
       );
       const exam = inserted.rows[0];
       if (!exam) throw problem({ status: 500, title: "خطای سرور", detail: "ثبت امتحان آزمایشی ناموفق بود." });

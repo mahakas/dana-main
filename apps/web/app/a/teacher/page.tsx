@@ -23,6 +23,7 @@ import type {
   RoleRequest,
   TeacherClassDetail,
   TeacherClassSummary,
+  TeacherClassWritingItem,
   TeacherLesson,
   User,
 } from "@/lib/types";
@@ -54,6 +55,9 @@ export default function TeacherPage() {
   const [memberships, setMemberships] = useState<MyClassMembership[]>([]);
   const [roleRequests, setRoleRequests] = useState<RoleRequest[]>([]);
   const [selected, setSelected] = useState<TeacherClassDetail | null>(null);
+  const [writings, setWritings] = useState<TeacherClassWritingItem[]>([]);
+  const [writingDrafts, setWritingDrafts] = useState<Record<string, { score: string; feedback: string }>>({});
+  const [writingBusyId, setWritingBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -138,12 +142,61 @@ export default function TeacherPage() {
     setDetailId(classId);
     setError(null);
     try {
-      const detail = await apiFetch<TeacherClassDetail>(`/teacher/classes/${classId}`);
+      const [detail, writingResult] = await Promise.all([
+        apiFetch<TeacherClassDetail>(`/teacher/classes/${classId}`),
+        apiFetch<{ items: TeacherClassWritingItem[] }>(`/teacher/classes/${classId}/writing`).catch(() => ({ items: [] })),
+      ]);
       setSelected(detail);
+      setWritings(writingResult.items);
+      setWritingDrafts({});
     } catch (detailError) {
       setError(errorMessage(detailError, m.teacherSpace.detailLoadError));
     } finally {
       setDetailId(null);
+    }
+  }
+
+  async function submitWritingReview(id: string) {
+    const draft = writingDrafts[id];
+    if (!draft || draft.feedback.trim().length === 0) {
+      setError(m.teacherSpace.writingReviewError);
+      return;
+    }
+    setWritingBusyId(id);
+    setError(null);
+    setSuccess(null);
+    try {
+      const rawScore = draft.score.trim();
+      const teacherScore = rawScore === "" ? undefined : Number(rawScore);
+      const saved = await apiFetch<{
+        id: string;
+        teacherFeedback: string | null;
+        teacherScore: number | null;
+        teacherReviewedAt: string | null;
+      }>(`/teacher/writing/${id}/review`, {
+        method: "POST",
+        body: {
+          feedback: draft.feedback.trim(),
+          ...(teacherScore !== undefined && Number.isFinite(teacherScore) ? { teacherScore } : {}),
+        },
+      });
+      setWritings((current) =>
+        current.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                teacherFeedback: saved.teacherFeedback,
+                teacherScore: saved.teacherScore,
+                teacherReviewedAt: saved.teacherReviewedAt,
+              }
+            : item,
+        ),
+      );
+      setSuccess(m.teacherSpace.writingReviewSaved);
+    } catch (reviewError) {
+      setError(errorMessage(reviewError, m.teacherSpace.writingReviewError));
+    } finally {
+      setWritingBusyId(null);
     }
   }
 
@@ -579,6 +632,81 @@ export default function TeacherPage() {
                 ))}
               </ul>
             ) : null}
+          </div>
+
+          <div className="mt-6 border-t border-border/70 pt-5">
+            <h3 className="flex items-center gap-2 text-sm font-extrabold text-text">
+              <Icon name="edit" size={16} className="text-link" />
+              {m.teacherSpace.writingTitle}
+            </h3>
+            <p className="mt-1 text-xs leading-6 text-text-muted">{m.teacherSpace.writingHint}</p>
+            {writings.length === 0 ? (
+              <p className="mt-3 text-xs text-text-muted">{m.teacherSpace.writingEmpty}</p>
+            ) : (
+              <ul className="mt-3 space-y-3">
+                {writings.map((item) => {
+                  const draft = writingDrafts[item.id] ?? { score: "", feedback: item.teacherFeedback ?? "" };
+                  return (
+                    <li key={item.id} className="rounded-[14px] border border-border bg-surface-2/35 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-bold text-text">
+                            {item.studentName ?? "—"} · {item.topic}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-text-muted">
+                            {m.teacherSpace.writingAiScore}: {formatNumber(item.score, locale)}
+                          </p>
+                        </div>
+                        {item.teacherReviewedAt ? (
+                          <span className="rounded-full border border-aqua/30 bg-aqua/10 px-2.5 py-1 text-[11px] font-bold text-aqua">
+                            {m.teacherSpace.writingReviewed}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-2 whitespace-pre-wrap text-xs leading-7 text-text-muted">{item.text}</p>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-[140px_1fr]">
+                        <Input
+                          label={m.teacherSpace.writingTeacherScoreLabel}
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={draft.score}
+                          onChange={(event) =>
+                            setWritingDrafts((current) => ({
+                              ...current,
+                              [item.id]: { ...draft, score: event.target.value },
+                            }))
+                          }
+                        />
+                        <label className="flex flex-col gap-1.5 text-xs font-semibold text-text-muted">
+                          {m.teacherSpace.writingFeedbackLabel}
+                          <textarea
+                            value={draft.feedback}
+                            onChange={(event) =>
+                              setWritingDrafts((current) => ({
+                                ...current,
+                                [item.id]: { ...draft, feedback: event.target.value },
+                              }))
+                            }
+                            rows={2}
+                            placeholder={m.teacherSpace.writingFeedbackPlaceholder}
+                            className="w-full rounded-[12px] border border-border bg-surface-2/50 px-3 py-2 text-sm text-text placeholder:text-text-muted/70 focus:border-primary focus:bg-surface focus:outline-none"
+                          />
+                        </label>
+                      </div>
+                      <Button
+                        className="mt-2"
+                        size="sm"
+                        loading={writingBusyId === item.id}
+                        onClick={() => void submitWritingReview(item.id)}
+                      >
+                        {m.teacherSpace.writingSubmitReview}
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </Card>
         </Reveal>

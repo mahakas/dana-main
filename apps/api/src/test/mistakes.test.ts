@@ -67,7 +67,7 @@ describe("دفترچهٔ اشتباهات و تمرین هدفمند", () => {
       usersHandler,
       (sql) =>
         sql.includes("FROM mistake_entries") && sql.includes("total_wrong")
-          ? { rows: [{ open: 3, resolved: 1, total_wrong: 7 }] }
+          ? { rows: [{ open: 3, resolved: 1, total_wrong: 7, careless: 2, concept: 1, misread: 0 }] }
           : undefined,
     );
     const app = await makeTestApp({ db });
@@ -77,7 +77,12 @@ describe("دفترچهٔ اشتباهات و تمرین هدفمند", () => {
       headers: bearer(app),
     });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ open: 3, resolved: 1, totalWrong: 7 });
+    expect(response.json()).toEqual({
+      open: 3,
+      resolved: 1,
+      totalWrong: 7,
+      byErrorType: { careless: 2, concept: 1, misread: 0 },
+    });
     const statQuery = db.queries.find((query) => query.sql.includes("total_wrong"));
     expect(statQuery?.params).toEqual([USER_ID]);
     await app.close();

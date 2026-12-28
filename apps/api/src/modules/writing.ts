@@ -33,6 +33,10 @@ const ListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
+const SubmissionParamsSchema = z.object({ id: Uuid });
+
+const ShareSchema = z.object({ shared: z.boolean() }).strict();
+
 export const PERSIAN_WRITING_RUBRIC =
   "رعایت موضوع و محتوا (۳ نمره)؛ ساختار و نظم نوشته (۲ نمره)؛ انسجام و پیوستگی جمله‌ها (۲ نمره)؛ درستی املا، نشانه‌گذاری و دستور زبان (۲ نمره)؛ واژگان و بیان رسا (۱ نمره)";
 
@@ -47,6 +51,10 @@ interface WritingRow {
   feedback: string;
   per_criterion: Array<{ criterion: string; max: number; given: number; why?: string }>;
   created_at: string | Date;
+  shared_with_teacher?: boolean | null;
+  teacher_feedback?: string | null;
+  teacher_score?: number | string | null;
+  teacher_reviewed_at?: string | Date | null;
 }
 
 function serializeWriting(row: WritingRow) {
@@ -60,6 +68,11 @@ function serializeWriting(row: WritingRow) {
     feedback: row.feedback ?? "",
     perCriterion: Array.isArray(row.per_criterion) ? row.per_criterion : [],
     createdAt: toIso(row.created_at) ?? "",
+    sharedWithTeacher: Boolean(row.shared_with_teacher),
+    teacherFeedback: row.teacher_feedback ?? null,
+    teacherScore:
+      row.teacher_score === null || row.teacher_score === undefined ? null : Number(row.teacher_score),
+    teacherReviewedAt: toIso(row.teacher_reviewed_at ?? null),
   };
 }
 
@@ -135,6 +148,21 @@ export async function registerWritingRoutes(app: FastifyInstance, deps: RouteDep
     const row = result.rows[0];
     if (!row) throw problem({ status: 500, title: "خطای سرور", detail: "ثبت نوشته ناموفق بود." });
     return reply.code(201).send(serializeWriting(row));
+  });
+
+  // اشتراک اختیاری یک نوشته با معلم کلاس (پیش‌فرض خصوصی)؛ دانش‌آموز هر زمان می‌تواند روشن یا خاموش کند.
+  app.patch("/v1/writing/submissions/:id/share", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    const { id } = parseInput(SubmissionParamsSchema, request.params);
+    const body = parseInput(ShareSchema, request.body);
+    const updated = await db.query<WritingRow>(
+      `UPDATE writing_submissions SET shared_with_teacher = $3
+        WHERE id = $1 AND user_id = $2 RETURNING *`,
+      [id, user.id, body.shared],
+    );
+    const row = updated.rows[0];
+    if (!row) throw notFound("نوشته پیدا نشد.");
+    return reply.send(serializeWriting(row));
   });
 
   app.get("/v1/writing/submissions", { preHandler: [app.authenticate] }, async (request, reply) => {

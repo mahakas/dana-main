@@ -246,7 +246,8 @@ export async function recordAiUsage(
       | "teacher_lesson"
       | "diagnostic"
       | "staged_feedback"
-      | "writing";
+      | "writing"
+      | "concept_map";
   },
 ): Promise<void> {
   await db.query(

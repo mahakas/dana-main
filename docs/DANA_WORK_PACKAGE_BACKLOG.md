@@ -142,3 +142,21 @@
 | ۸ | DANA-PUSH | نوتیفیکیشن Push (FCM/APNs) | نیازمند حساب سرویس Push | BLOCKED_EXTERNAL | `FEATURE_RESEARCH.md` |
 | — | WP-NEXTGEN-BLOCKED | پیامک واقعی و درگاه پرداخت واقعی | نیازمند پنل مالک | BLOCKED | طبق درخواست مالک انجام نشد |
 | — | WP-NEXTGEN-BATCH2-VERIFY | typecheck، تست‌های واحد، buildها، Playwright رندر و فرم نوشتار، API زنده تشخیصی/نوشتار | — | PASSED | `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-nextgen-batch-2/README.md` |
+
+---
+
+## به‌روزرسانی نسل بعدی — بستهٔ ۳ حلقهٔ یادگیری (۲۰۲۶-۱۲-۲۸)
+
+ایده‌های پیشنهادی به ترتیب ارزش، همه پیاده‌سازی و بررسی شدند:
+
+| اولویت | شناسه | موضوع | وضعیت | شاهد |
+| --- | --- | --- | --- | --- |
+| ۱ | DANA-LOOP-34 | برنامهٔ مرور روزانهٔ یکپارچه (فلش‌کارت سررسید، اشتباه باز، موضوع ضعیف، نوشتار) | TESTED (واحد + API زنده + Playwright رندر) | `modules/studyLoop.ts` (`GET /v1/daily-review`)، `apps/web/app/a/today/page.tsx`، `nextgen3.test.ts` |
+| ۲ | DANA-ERRTYPE-35 | نوع خطا در دفترچهٔ اشتباهات (بی‌دقتی، نفهمیدن مفهوم، بدخوانی صورت سؤال) | TESTED (واحد + API زنده ۴۰۴) | `0044_learning_loop.sql`، `modules/mistakes.ts` (`PATCH /v1/mistakes/:id/error-type`، `byErrorType`)، `/a/mistakes` |
+| ۳ | DANA-REVIEW-36 | اشتراک اختیاری نوشتار با معلم کلاس و بازبینی انسانی (نمره و بازخورد جدا از مدل) | TESTED (واحد؛ Playwright فقط رندر صفحه‌ها) | `modules/writing.ts`، `modules/teacher.ts` (`GET /v1/teacher/classes/:id/writing`، `POST /v1/teacher/writing/:id/review`)، `/a/writing`، `/a/teacher` |
+| ۴ | DANA-ADAPTIVE-MOCK | امتحان آزمایشی تطبیقی با تمرکز روی موضوع‌های ضعیف و حفظ پوشش کل مواد | TESTED (واحد؛ UI فقط رندر شد) | `modules/mockExams.ts` (`adaptive`)، `packages/ai/src/examPrep.ts` (`focusTopics`)، `/a/mock-exam` |
+| ۵ | DANA-WEEK-38 | غنی‌شدن خلاصهٔ هفتگی والد با موضوع‌های ضعیف و کارهای باقی‌مانده | TESTED (واحد) | `lib/weeklyDigest.ts`، `phase7-final.test.ts`، `nextgen3.test.ts` |
+| ۶ | DANA-OFFLINE-PACK | بستهٔ آفلاین موضوع‌های ضعیف (موضوع، فلش‌کارت، اشتباه باز، درس ضعیف؛ سقف ۵ مگابایت) | TESTED (واحد + API زنده) | `modules/studyLoop.ts` (`GET /v1/offline-pack`)، ذخیره در `localStorage` در `/a/today` |
+| ۷ | DANA-MAP-37 | نقشهٔ پیش‌نیاز مفاهیم برای موضوع‌های برنامهٔ امتحان | TESTED (واحد) | `modules/studyLoop.ts` (`POST/GET /v1/concept-map`)، `packages/ai/src/examPrep.ts`، `/a/today` |
+| ۸ | DANA-REMIND-41 | یادآوری ملایم درون‌برنامه‌ای (فقط با انتخاب کاربر، سقف هفتگی، ساعت سکوت) | TESTED (واحد + API زنده) | `lib/reminders.ts`، `worker.ts`، `modules/studyLoop.ts` (`GET/PUT /v1/reminders`)، `/a/today` |
+| — | WP-NEXTGEN-BATCH3-VERIFY | typecheck، تست‌های واحد، buildها، API زنده، Playwright رندر | PASSED | `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-nextgen-batch-3/README.md` |
