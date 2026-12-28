@@ -10,6 +10,7 @@ import { Reveal } from "@/components/motion/Reveal";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClasses } from "@/components/ui/Button";
+import { DateField } from "@/components/ui/DateField";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
 import { Input } from "@/components/ui/Input";
@@ -251,11 +252,12 @@ export default function ExamPrepListPage() {
                 onChange={(event) => setTitle(event.target.value)}
                 placeholder={m.examPrep.planTitlePlaceholder}
               />
-              <Input
+              <DateField
                 label={m.examPrep.examDateLabel}
-                type="date"
                 value={examDate}
-                onChange={(event) => setExamDate(event.target.value)}
+                onChange={setExamDate}
+                locale={locale}
+                allowFuture
               />
               <div className="flex items-center justify-between gap-2 rounded-[12px] border border-dashed border-border-strong/70 bg-surface-2/40 px-3 py-2.5 text-[11px] text-text-muted">
                 <span className="inline-flex items-center gap-1.5">

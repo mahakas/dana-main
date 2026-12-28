@@ -39,6 +39,7 @@ export function DateField({
   onChange,
   locale,
   minJalaliYear = 1300,
+  allowFuture = false,
 }: {
   label: string;
   hint?: string;
@@ -47,6 +48,8 @@ export function DateField({
   onChange: (iso: string) => void;
   locale: Locale;
   minJalaliYear?: number;
+  /** برای تاریخ‌های آینده (مثل تاریخ امتحان) سقف «امروز» گذاشته نشود. */
+  allowFuture?: boolean;
 }) {
   if (locale === "en") {
     return (
@@ -55,7 +58,7 @@ export function DateField({
         hint={hint}
         type="date"
         dir="ltr"
-        max={todayIso()}
+        max={allowFuture ? undefined : todayIso()}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />

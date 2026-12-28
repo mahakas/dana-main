@@ -9,7 +9,7 @@ import { LanguageSwitcher } from "@/components/ui/LanguageSwitcher";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { cn } from "@/lib/cn";
 import { useLocale, useMessages } from "@/lib/locale-context";
-import { iconForPlan } from "@/lib/plan";
+import { iconForPlan, planDisplayName } from "@/lib/plan";
 import type { User } from "@/lib/types";
 import type { Crumb } from "./nav";
 import { NotificationBell } from "./NotificationBell";
@@ -38,7 +38,7 @@ export function AppHeader({
   const locale = useLocale();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const planLabel = user?.plan && user.plan !== "free" ? user.plan : m.shell.planFree;
+  const planLabel = planDisplayName(user?.plan, m.shell);
 
   useEffect(() => {
     if (!menuOpen) return;

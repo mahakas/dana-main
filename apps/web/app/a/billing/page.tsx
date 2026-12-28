@@ -16,7 +16,9 @@ import { Table, Td, Th } from "@/components/ui/Table";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { readUser } from "@/lib/auth";
+import { saveUser } from "@/lib/session";
 import { errorMessage, formatDate, formatToman } from "@/lib/format";
+import { planDisplayName } from "@/lib/plan";
 import { useMessages, useLocale } from "@/lib/locale-context";
 import type {
   Invoice,
@@ -102,6 +104,13 @@ export default function BillingPage() {
 
   useEffect(() => {
     setUser(readUser());
+    // پلن نمایشی در نسخهٔ ذخیره‌شده ممکن است قدیمی باشد؛ تازه‌سازی از سرور.
+    apiFetch<User>("/me")
+      .then((fresh) => {
+        setUser(fresh);
+        saveUser(fresh);
+      })
+      .catch(() => undefined);
     void loadPlans();
     void loadWallet();
     void loadInvoices();
@@ -287,7 +296,7 @@ export default function BillingPage() {
       <div className="grid gap-3 sm:grid-cols-2">
         <StatCard
           label={m.billing.currentPlan}
-          value={user?.plan ?? m.billing.currentPlanFree}
+          value={planDisplayName(user?.plan, { planFree: m.billing.currentPlanFree, planPlus: m.shell.planPlus, planPro: m.shell.planPro })}
           hint={user?.name ?? undefined}
           icon="spark"
         />

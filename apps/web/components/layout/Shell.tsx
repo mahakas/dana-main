@@ -326,7 +326,7 @@ export function Shell({ children }: { children: ReactNode }) {
         className="glass-panel fixed inset-x-0 bottom-0 z-40 border-x-0 border-b-0 lg:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
-        <ul className="grid grid-cols-5">
+        <ul className="grid grid-cols-6">
           {mobileNav.map((item) => {
             const active = isNavActive(pathname, item.href);
             return (
