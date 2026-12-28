@@ -75,6 +75,8 @@ import { registerWhiteboardRoutes } from "./modules/whiteboards.js";
 import { registerCounselRoutes } from "./modules/counsel.js";
 import { registerVideoLibraryRoutes } from "./modules/videoLibrary.js";
 import { registerVideoAiRoutes } from "./modules/videoAi.js";
+import { registerDiagnosticRoutes } from "./modules/diagnostics.js";
+import { registerWritingRoutes } from "./modules/writing.js";
 
 /** وابستگی‌های مسیرها؛ در تست‌ها با نسخه‌های ساختگی جایگزین می‌شوند. */
 export interface RouteDeps {
@@ -272,7 +274,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   // چالش روزانه GET است ولی در اولین درخواست هر روز تولید مدل دارد و باید مشمول همین سقف باشد.
   // شمارنده در production روی Redis مشترک است (چند replica) و در قطع Redis محلی می‌شود.
   const AI_POST_ROUTE_RE =
-    /^\/(?:v1\/chat\/threads\/[^/]+\/messages|v1\/chat\/transcribe|v1\/quizzes|v1\/quizzes\/[^/]+\/answers|v1\/exam-preps|v1\/flashcards\/generate|v1\/mock-exams|v1\/oral-exams\/question|v1\/oral-exams\/[^/]+\/answer|v1\/oral-exams\/[^/]+\/audio|v1\/podcasts|v1\/teacher\/lessons)$/;
+    /^\/(?:v1\/chat\/threads\/[^/]+\/messages|v1\/chat\/transcribe|v1\/quizzes|v1\/quizzes\/[^/]+\/answers|v1\/quizzes\/[^/]+\/hint|v1\/diagnostics|v1\/diagnostics\/[^/]+\/plan|v1\/writing\/submissions|v1\/exam-preps|v1\/flashcards\/generate|v1\/mock-exams|v1\/oral-exams\/question|v1\/oral-exams\/[^/]+\/answer|v1\/oral-exams\/[^/]+\/audio|v1\/podcasts|v1\/teacher\/lessons)$/;
   const AI_PATCH_ROUTE_RE = /^\/v1\/materials\/[^/]+$/;
   const AI_GET_ROUTE_RE = /^\/v1\/gamification\/daily-challenge\/today$/;
   app.addHook("onRequest", async (request, reply) => {
@@ -430,6 +432,8 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   await registerCounselRoutes(app, deps);
   await registerVideoLibraryRoutes(app, deps);
   await registerVideoAiRoutes(app, deps);
+  await registerDiagnosticRoutes(app, deps);
+  await registerWritingRoutes(app, deps);
 
   return app;
 }

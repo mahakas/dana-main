@@ -1,7 +1,9 @@
 import {
   buildEssayGradeMessages,
+  buildStagedHintMessages,
   parseEssayGradeJson,
   parseQuizJson,
+  parseStagedHintJson,
   redactSensitiveText,
   sanitizeModelOutput,
   type ChatMessage,
@@ -38,6 +40,13 @@ const CreateQuizSchema = z
   .refine((value) => Boolean(value.topicId) || (value.materialIds && value.materialIds.length > 0), {
     message: "حداقل یک ماده درسی یا یک موضوع لازم است.",
   });
+
+const StagedHintSchema = z
+  .object({
+    questionId: z.string().uuid("شناسه سؤال معتبر نیست"),
+    text: z.string().trim().min(1, "قبل از درخواست راهنما چند جمله بنویس").max(5000, "متن پاسخ حداکثر ۵۰۰۰ نویسه"),
+  })
+  .strict();
 
 const SubmitAnswersSchema = z.object({
   attemptId: z.string().uuid("شناسه تلاش معتبر نیست"),
@@ -172,7 +181,7 @@ export function normalizeShortAnswer(text: string): string {
     .trim();
 }
 
-function buildQuizUserPrompt(input: { count: number; topicTitle?: string; topicSummary?: string | null }): string {
+export function buildQuizUserPrompt(input: { count: number; topicTitle?: string; topicSummary?: string | null }): string {
   const shape = `{"questions":[
 {"type":"single","prompt":"متن سؤال","choices":["گزینه ۱","گزینه ۲","گزینه ۳","گزینه ۴"],"correctIndex":0,"explanation":"توضیح کوتاه پاسخ","difficulty":3},
 {"type":"multi","prompt":"کدام گزینه‌ها درست‌اند؟","choices":["گزینه ۱","گزینه ۲","گزینه ۳"],"correctIndices":[0,2],"explanation":"توضیح کوتاه","difficulty":3},
@@ -201,7 +210,7 @@ ${mixLine}
 ${shape}`;
 }
 
-function answerJsonFor(question: ParsedQuizQuestion): string {
+export function answerJsonFor(question: ParsedQuizQuestion): string {
   switch (question.type) {
     case "multi":
       return JSON.stringify({ correctIndices: question.correctIndices ?? [] });
@@ -448,6 +457,62 @@ ${context}
     });
   });
 
+  // DANA-STAGED-32 — بازخورد مرحله‌ای: راهنمای قدم بعدی برای پاسخ تشریحی، بدون نمره
+  // و اختیاری؛ نمرهٔ نهایی همان مسیر /answers می‌ماند.
+  app.post("/v1/quizzes/:id/hint", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    const { id } = parseInput(IdParamsSchema, request.params);
+    const body = parseInput(StagedHintSchema, request.body);
+    if (!(await readSettingValue(db, "quiz_staged_feedback_enabled"))) {
+      throw problem({
+        status: 503,
+        title: "بازخورد مرحله‌ای",
+        detail: "راهنمای قدم بعدی در حال حاضر توسط مدیریت غیرفعال است.",
+      });
+    }
+    const quizResult = await db.query<{ id: string }>(
+      `SELECT id FROM quizzes WHERE id = $1 AND user_id = $2`,
+      [id, user.id],
+    );
+    if (!quizResult.rows[0]) throw notFound("کوییز پیدا نشد.");
+    const questionResult = await db.query<QuestionRow>(
+      `SELECT id, type, prompt, options, answer, rubric FROM quiz_questions WHERE id = $1 AND quiz_id = $2`,
+      [body.questionId, id],
+    );
+    const question = questionResult.rows[0];
+    if (!question) throw notFound("سؤال پیدا نشد.");
+    if (questionTypeOf(question) !== "essay") {
+      throw badRequest("راهنمای مرحله‌ای فقط برای سؤال تشریحی است.");
+    }
+
+    const maxTokens = await readSettingValue(db, "quiz_staged_feedback_max_tokens");
+    try {
+      const generated = await generateJsonWithRetry({
+        db,
+        providers,
+        env,
+        userId: user.id,
+        feature: "staged_feedback",
+        maxTokens,
+        temperature: 0.2,
+        messages: buildStagedHintMessages({
+          prompt: question.prompt,
+          rubric: readRubric(question),
+          draft: redactSensitiveText(body.text),
+        }),
+        parse: parseStagedHintJson,
+      });
+      return reply.send({ questionId: question.id, ...generated.value });
+    } catch (error) {
+      request.log.warn({ err: error }, "ساخت راهنمای مرحله‌ای ناموفق بود");
+      throw problem({
+        status: 422,
+        title: "ساخت راهنما ناموفق",
+        detail: "راهنمای قدم بعدی ساخته نشد؛ کمی بعد دوباره تلاش کنید یا پاسخ را ثبت کنید.",
+      });
+    }
+  });
+
   app.post("/v1/quizzes/:id/answers", { preHandler: [app.authenticate] }, async (request, reply) => {
     const user = currentUser(request);
     const { id } = parseInput(IdParamsSchema, request.params);
@@ -469,9 +534,10 @@ ${context}
       school_book_id: string | null;
       school_chapter_id: string | null;
       school_lesson_id: string | null;
+      source: string | null;
     }>(
       `SELECT (SELECT topic_id FROM quizzes WHERE id = $1 AND user_id = $2) AS topic_id,
-              school_book_id, school_chapter_id, school_lesson_id
+              school_book_id, school_chapter_id, school_lesson_id, source
          FROM quizzes WHERE id = $1 AND user_id = $2`,
       [id, user.id],
     );
@@ -793,6 +859,36 @@ ${context}
         .query(`UPDATE quiz_attempts SET finished_at = NULL WHERE id = $1 AND score IS NULL`, [attempt.id])
         .catch(() => undefined);
       throw error;
+    }
+
+    // DANA-DIAG-31: نتیجهٔ ارزیابی تشخیصی و موضوع‌های ضعیف ثبت می‌شود؛ خطای این
+    // بخش نمره‌دهی را نمی‌شکند.
+    if (schoolScope?.source === "diagnostic") {
+      try {
+        const weak = payload.explanations
+          .filter((item) => item.correct === false)
+          .map((item) => {
+            const question = byId.get(item.questionId);
+            const prompt = question?.prompt ?? "موضوع ارزیابی";
+            return {
+              title: prompt.length > 120 ? `${prompt.slice(0, 117)}…` : prompt,
+              summary: item.why.slice(0, 1000),
+              weight: 4,
+            };
+          });
+        const weakTopics =
+          weak.length > 0
+            ? weak
+            : [{ title: "مرور کلی مواد", summary: "همه پاسخ‌ها درست بود؛ مرور سبک کافی است.", weight: 2 }];
+        await db.query(
+          `UPDATE diagnostic_assessments
+              SET status = 'completed', score = $3, weak_topics = $4::jsonb, completed_at = now()
+            WHERE quiz_id = $1 AND user_id = $2`,
+          [id, user.id, payload.score, JSON.stringify(weakTopics)],
+        );
+      } catch (diagnosticError) {
+        request.log.warn({ err: diagnosticError }, "ثبت نتیجهٔ ارزیابی تشخیصی ناموفق بود");
+      }
     }
     return reply.send(payload);
   });

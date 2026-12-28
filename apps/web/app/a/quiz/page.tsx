@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { MasteryRing } from "@/components/charts/MasteryRing";
@@ -20,12 +21,15 @@ import type { Locale } from "@/lib/i18n";
 import { fill } from "@/lib/i18n";
 import { useMessages, useLocale } from "@/lib/locale-context";
 import type {
+  DiagnosticAssessment,
+  DiagnosticPlanResponse,
   Material,
   Paged,
   Quiz,
   QuizQuestion,
   QuizResult,
   QuizStartResponse,
+  StagedHintResponse,
 } from "@/lib/types";
 
 type Stage = "setup" | "playing" | "result";
@@ -44,7 +48,16 @@ function signedMasteryPercent(delta: number, locale: Locale): string {
 export default function QuizPage() {
   const m = useMessages();
   const locale = useLocale();
+  const router = useRouter();
   const [stage, setStage] = useState<Stage>("setup");
+  const [diagnosticId, setDiagnosticId] = useState<string | null>(null);
+  const [diagnostic, setDiagnostic] = useState<DiagnosticAssessment | null>(null);
+  const [diagnosticLoading, setDiagnosticLoading] = useState(false);
+  const [diagnosticError, setDiagnosticError] = useState<string | null>(null);
+  const [planLoading, setPlanLoading] = useState(false);
+  const [hints, setHints] = useState<Record<string, { hint: string; nextSteps: string[] }>>({});
+  const [hintLoading, setHintLoading] = useState<Record<string, boolean>>({});
+  const [hintError, setHintError] = useState<Record<string, string | null>>({});
   const [materials, setMaterials] = useState<Material[]>([]);
   const [materialsLoading, setMaterialsLoading] = useState(true);
   const [materialsError, setMaterialsError] = useState<string | null>(null);
@@ -124,7 +137,9 @@ export default function QuizPage() {
     const params = new URLSearchParams(window.location.search);
     const topic = params.get("topicId");
     const existingQuiz = params.get("quizId");
+    const diagnosticParam = params.get("diagnosticId");
     if (topic) setTopicId(topic);
+    if (diagnosticParam) setDiagnosticId(diagnosticParam);
     if (existingQuiz) {
       void startExistingQuiz(existingQuiz);
     } else {
@@ -219,6 +234,76 @@ export default function QuizPage() {
     setError(null);
     setStartedAt(null);
     setElapsed(0);
+    setDiagnosticId(null);
+    setDiagnostic(null);
+    setDiagnosticError(null);
+    setHints({});
+    setHintLoading({});
+    setHintError({});
+  }
+
+  useEffect(() => {
+    if (stage !== "result" || !diagnosticId) return;
+    let cancelled = false;
+    setDiagnosticLoading(true);
+    setDiagnosticError(null);
+    apiFetch<DiagnosticAssessment>(`/diagnostics/${diagnosticId}`)
+      .then((data) => {
+        if (!cancelled) setDiagnostic(data);
+      })
+      .catch((diagnosticFailure) => {
+        if (!cancelled) setDiagnosticError(errorMessage(diagnosticFailure, m.quiz.diagnosticPlanError));
+      })
+      .finally(() => {
+        if (!cancelled) setDiagnosticLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [stage, diagnosticId, m.quiz.diagnosticPlanError]);
+
+  async function requestHint(item: QuizQuestion) {
+    if (!quiz) return;
+    const draft = (textAnswers[item.id] ?? "").trim();
+    if (draft.length === 0) {
+      setHintError((current) => ({ ...current, [item.id]: m.quiz.stagedHintNeedText }));
+      return;
+    }
+    setHintLoading((current) => ({ ...current, [item.id]: true }));
+    setHintError((current) => ({ ...current, [item.id]: null }));
+    try {
+      const response = await apiFetch<StagedHintResponse>(`/quizzes/${quiz.id}/hint`, {
+        method: "POST",
+        body: { questionId: item.id, text: draft },
+      });
+      setHints((current) => ({
+        ...current,
+        [item.id]: { hint: response.hint, nextSteps: response.nextSteps ?? [] },
+      }));
+    } catch (hintFailure) {
+      setHintError((current) => ({
+        ...current,
+        [item.id]: errorMessage(hintFailure, m.quiz.stagedHintError),
+      }));
+    } finally {
+      setHintLoading((current) => ({ ...current, [item.id]: false }));
+    }
+  }
+
+  async function createSuggestedPlan() {
+    if (!diagnosticId) return;
+    setPlanLoading(true);
+    setDiagnosticError(null);
+    try {
+      const plan = await apiFetch<DiagnosticPlanResponse>(`/diagnostics/${diagnosticId}/plan`, {
+        method: "POST",
+        body: {},
+      });
+      router.push(`/a/exam-prep/${plan.planId}`);
+    } catch (planFailure) {
+      setDiagnosticError(errorMessage(planFailure, m.quiz.diagnosticPlanError));
+      setPlanLoading(false);
+    }
   }
 
   function isAnswered(item: QuizQuestion): boolean {
@@ -630,16 +715,67 @@ export default function QuizPage() {
                     />
                   ) : null}
                   {question.type === "essay" ? (
-                    <textarea
-                      value={textAnswers[question.id] ?? ""}
-                      onChange={(event) =>
-                        setTextAnswers((current) => ({ ...current, [question.id]: event.target.value }))
-                      }
-                      placeholder={m.quiz.essayPlaceholder}
-                      aria-label={m.quiz.typeEssay}
-                      rows={6}
-                      className="mt-5 w-full rounded-[14px] border border-border bg-surface-2/50 px-4 py-3 text-sm leading-7 text-text placeholder:text-text-muted/70 transition-colors focus:border-primary focus:bg-surface focus:outline-none focus:ring-4 focus:ring-primary/10"
-                    />
+                    <div className="mt-5 space-y-3">
+                      <textarea
+                        value={textAnswers[question.id] ?? ""}
+                        onChange={(event) =>
+                          setTextAnswers((current) => ({ ...current, [question.id]: event.target.value }))
+                        }
+                        placeholder={m.quiz.essayPlaceholder}
+                        aria-label={m.quiz.typeEssay}
+                        rows={6}
+                        className="w-full rounded-[14px] border border-border bg-surface-2/50 px-4 py-3 text-sm leading-7 text-text placeholder:text-text-muted/70 transition-colors focus:border-primary focus:bg-surface focus:outline-none focus:ring-4 focus:ring-primary/10"
+                      />
+                      {quiz ? (
+                        <div className="rounded-[12px] border border-border bg-surface-2/40 p-3">
+                          <div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              loading={Boolean(hintLoading[question.id])}
+                              onClick={() => void requestHint(question)}
+                            >
+                              {hintLoading[question.id] ? m.quiz.stagedHintLoading : m.quiz.stagedHintButton}
+                            </Button>
+                          </div>
+                          <p className="mt-1 text-[11px] leading-5 text-text-muted">{m.quiz.stagedHintNote}</p>
+                          {hintError[question.id] ? (
+                            <p className="mt-2 text-xs font-semibold text-danger" role="alert">
+                              {hintError[question.id]}
+                            </p>
+                          ) : null}
+                          {hints[question.id] ? (
+                            <div className="mt-3 space-y-2 rounded-[10px] border border-accent/30 bg-gold-soft p-3 text-xs leading-6 text-text">
+                              <p>{hints[question.id]?.hint}</p>
+                              {(hints[question.id]?.nextSteps ?? []).length > 0 ? (
+                                <div>
+                                  <p className="font-bold">{m.quiz.stagedHintSteps}:</p>
+                                  <ul className="list-inside list-disc">
+                                    {hints[question.id]?.nextSteps.map((step, stepIndex) => (
+                                      <li key={`${question.id}-step-${stepIndex}`}>{step}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ) : null}
+                              <button
+                                type="button"
+                                className="text-[11px] font-semibold text-link underline"
+                                onClick={() => {
+                                  setHints((current) => {
+                                    const next = { ...current };
+                                    delete next[question.id];
+                                    return next;
+                                  });
+                                }}
+                              >
+                                {m.quiz.stagedHintClose}
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
                   ) : null}
 
                   <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4">
@@ -770,6 +906,55 @@ export default function QuizPage() {
                 </div>
               </div>
             </section>
+
+            {diagnosticId ? (
+              <section className="surface-card mt-6 p-5 sm:p-6">
+                <h2 className="flex items-center gap-2 text-base font-extrabold text-text">
+                  <Icon name="target" size={17} className="text-link" />
+                  {m.quiz.diagnosticResultTitle}
+                </h2>
+                {diagnosticLoading ? (
+                  <div className="mt-4">
+                    <SkeletonRows rows={2} />
+                  </div>
+                ) : diagnosticError ? (
+                  <Alert tone="error" className="mt-3">
+                    {diagnosticError}
+                  </Alert>
+                ) : diagnostic ? (
+                  <div className="mt-3 space-y-3">
+                    {(diagnostic.weakTopics ?? []).length > 0 ? (
+                      <div>
+                        <p className="text-xs font-bold text-text">{m.quiz.diagnosticWeak}</p>
+                        <ul className="mt-2 list-inside list-disc space-y-1 text-xs leading-6 text-text-muted">
+                          {diagnostic.weakTopics.map((topic, topicIndex) => (
+                            <li key={`weak-${topicIndex}`}>
+                              <span className="font-semibold text-text">{topic.title}</span>
+                              {topic.summary ? ` — ${topic.summary}` : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {diagnostic.suggestedPlanId ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-aqua">{m.quiz.diagnosticPlanReady}</span>
+                        <Link
+                          href={`/a/exam-prep/${diagnostic.suggestedPlanId}`}
+                          className={buttonClasses({ size: "sm" })}
+                        >
+                          {m.quiz.diagnosticOpenPlan}
+                        </Link>
+                      </div>
+                    ) : (
+                      <Button loading={planLoading} onClick={() => void createSuggestedPlan()}>
+                        {planLoading ? m.quiz.diagnosticCreatingPlan : m.quiz.diagnosticCreatePlan}
+                      </Button>
+                    )}
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
 
             {result.explanations.length > 0 ? (
               <div className="mt-6 flex flex-col gap-3">

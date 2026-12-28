@@ -125,3 +125,20 @@
 | WP-NEXTGEN-BLOCKED | پیامک واقعی و درگاه پرداخت واقعی | BLOCKED (عدم دسترسی مالک به پنل‌ها) | طبق درخواست مالک انجام نشد |
 | WP-NEXTGEN-ROADMAP-REST | ارزیابی تشخیصی، بازخورد مرحله‌ای، بستهٔ آفلاین، نقشهٔ مفهومی، push، همگام‌سازی آفلاین، نوشتار فارسی | NOT_STARTED (باقی‌مانده) | `FEATURE_RESEARCH.md` |
 | WP-NEXTGEN-VERIFY | typecheck وب/API، تست‌های واحد، buildها، Playwright چت/ادمین/پروفایل | PASSED | `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-nextgen-batch/README.md` |
+
+---
+
+## به‌روزرسانی نسل بعدی — بستهٔ ۲ و اولویت‌بندی باقی‌مانده (۲۰۲۶-۱۲-۲۸)
+
+| اولویت | شناسه | موضوع | وابستگی بیرونی | وضعیت | شاهد |
+| --- | --- | --- | --- | --- | --- |
+| ۱ | DANA-DIAG-31 | ارزیابی تشخیصی کوتاه (۱۰ سؤال از مواد، موضوع‌های ضعیف، برنامهٔ پیشنهادی قابل ویرایش) | ندارد | TESTED (واحد + API زنده؛ UI فقط رندر شد) | `0043_diagnostic_and_writing.sql`، `modules/diagnostics.ts`، `apps/web/app/a/diagnostic/page.tsx`، `nextgen2.test.ts` (۳ تست)، `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-nextgen-batch-2/` |
+| ۲ | DANA-STAGED-32 | بازخورد مرحله‌ای پاسخ تشریحی بدون نمره و اختیاری | ندارد | TESTED در API (واحد + typecheck)؛ کلیک UI در مرورگر دیده نشد | `modules/quizzes.ts` (`POST /v1/quizzes/:id/hint`)، `packages/ai/src/examPrep.ts`، دکمهٔ راهنما در `/a/quiz`، `nextgen2.test.ts` (۲ تست) |
+| ۳ | DANA-WRITING-33 | تمرین نوشتار فارسی با بازخورد rubric و ذخیرهٔ خصوصی | ندارد | TESTED (واحد + API زنده + Playwright ثبت فرم) | `0043_diagnostic_and_writing.sql`، `modules/writing.ts`، `apps/web/app/a/writing/page.tsx`، `nextgen2.test.ts` (۲ تست)، شاهد بستهٔ ۲ |
+| ۴ | DANA-OFFLINE-PACK | بستهٔ آفلاین کم‌حجم درس (خلاصه + فلش‌کارت ≤ ۵ MB) | ندارد | NOT_STARTED (آمادهٔ شروع) | `FEATURE_RESEARCH.md` |
+| ۵ | DANA-CONCEPT-MAP | نقشهٔ مفهومی از مواد با ارجاع صفحه | ندارد | NOT_STARTED | `FEATURE_RESEARCH.md` |
+| ۶ | DANA-ADAPTIVE-MOCK | آزمون آزمایشی تطبیقی بر اساس توانایی | ندارد | NOT_STARTED | `FEATURE_RESEARCH.md` |
+| ۷ | DANA-OFFLINE-SYNC | صف همگام‌سازی آفلاین (IndexedDB) | ندارد | NOT_STARTED | `FEATURE_RESEARCH.md` |
+| ۸ | DANA-PUSH | نوتیفیکیشن Push (FCM/APNs) | نیازمند حساب سرویس Push | BLOCKED_EXTERNAL | `FEATURE_RESEARCH.md` |
+| — | WP-NEXTGEN-BLOCKED | پیامک واقعی و درگاه پرداخت واقعی | نیازمند پنل مالک | BLOCKED | طبق درخواست مالک انجام نشد |
+| — | WP-NEXTGEN-BATCH2-VERIFY | typecheck، تست‌های واحد، buildها، Playwright رندر و فرم نوشتار، API زنده تشخیصی/نوشتار | — | PASSED | `docs/DANA_LIVE_VERIFICATION_EVIDENCE/2026-12-28-nextgen-batch-2/README.md` |

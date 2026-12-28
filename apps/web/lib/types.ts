@@ -1847,6 +1847,62 @@ export interface MistakePracticeResponse {
   questionCount: number;
 }
 
+export interface DiagnosticCreateResponse {
+  id: string;
+  quizId: string;
+  questionCount: number;
+  examDate: string | null;
+}
+
+export interface DiagnosticWeakTopic {
+  title: string;
+  summary?: string;
+  weight?: number;
+}
+
+export interface DiagnosticAssessment {
+  id: string;
+  quizId: string;
+  materialIds: string[];
+  examDate: string | null;
+  status: "in_progress" | "completed";
+  score: number | null;
+  weakTopics: DiagnosticWeakTopic[];
+  suggestedPlanId: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface DiagnosticPlanResponse {
+  planId: string;
+  examDate: string | null;
+}
+
+export interface StagedHintResponse {
+  questionId: string;
+  hint: string;
+  nextSteps: string[];
+}
+
+export interface WritingCriterion {
+  criterion: string;
+  max: number;
+  given: number;
+  why?: string;
+}
+
+export interface WritingSubmission {
+  id: string;
+  materialId: string | null;
+  topic: string;
+  text: string;
+  wordCount: number;
+  score: number;
+  feedback: string;
+  perCriterion: WritingCriterion[];
+  createdAt: string;
+}
+
 export interface VideoAiStats {
   jobs: number;
   queued: number;

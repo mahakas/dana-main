@@ -243,7 +243,10 @@ export async function recordAiUsage(
       | "oral_grading"
       | "podcast_script"
       | "daily_challenge"
-      | "teacher_lesson";
+      | "teacher_lesson"
+      | "diagnostic"
+      | "staged_feedback"
+      | "writing";
   },
 ): Promise<void> {
   await db.query(

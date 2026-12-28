@@ -376,6 +376,50 @@ score از ۰ تا ۱۰۰ است.`,
   ];
 }
 
+// ===== بازخورد مرحله‌ای پاسخ تشریحی =====
+
+const rawStagedHintSchema = z.object({
+  hint: z.string().trim().min(1, "راهنمای قدم بعدی نباید خالی باشد.").max(1500),
+  nextSteps: z.array(z.string().trim().min(1).max(300)).max(5).optional(),
+});
+
+export interface ParsedStagedHint {
+  hint: string;
+  nextSteps: string[];
+}
+
+export function parseStagedHintJson(raw: string): ParsedStagedHint {
+  const parsed = parseJsonCandidate(raw, "خروجی راهنمای مرحله‌ای خالی است؛ JSON معتبر انتظار می‌رفت.");
+  const result = rawStagedHintSchema.safeParse(parsed);
+  if (!result.success) {
+    const problems = result.error.issues
+      .map((issue) => `${issue.path.join(".") || "ریشه"}: ${issue.message}`)
+      .join("؛ ");
+    throw new Error(`ساختار راهنمای مرحله‌ای معتبر نیست: ${problems}`);
+  }
+  return { hint: result.data.hint, nextSteps: result.data.nextSteps ?? [] };
+}
+
+export function buildStagedHintMessages(input: {
+  prompt: string;
+  rubric: string;
+  draft: string;
+}): ChatMessage[] {
+  return [
+    {
+      role: "system",
+      content:
+        "تو راهنمای مرحله‌ای یک معلم فارسی هستی و فقط JSON معتبر مطابق شکل خواسته‌شده می‌نویسی. " +
+        "پاسخ نهایی دانش‌آموز را نمره نده و جواب کامل را لو نده؛ فقط قدم بعدی برای بهترشدن همین پاسخ بده. " +
+        "نام مدل، سازنده یا ارائه‌دهنده را هرگز ذکر نکن.",
+    },
+    {
+      role: "user",
+      content: `صورت سؤال:\n${input.prompt}\n\nمعیارهای ارزیابی (rubric):\n${input.rubric}\n\nپاسخ فعلی دانش‌آموز:\n<student_draft>\n${input.draft}\n</student_draft>\n\nیک راهنمای کوتاه فارسی بنویس که بگوید پاسخ فعلی کجا ضعیف است و قدم بعدی چیست. نمره نده و پاسخ کامل را ننویس.\nخروجی باید دقیقاً این شکل باشد:\n{"hint":"راهنمای کوتاه در دو جمله","nextSteps":["قدم اول","قدم دوم"]}`,
+    },
+  ];
+}
+
 export function buildEssayGradeMessages(input: {
   prompt: string;
   rubric: string;

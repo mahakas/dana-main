@@ -1259,6 +1259,72 @@ export const RUNTIME_SETTINGS = {
     labelEn: "Video transcript search limit",
     descriptionEn: "Maximum transcript segments returned by a single video library text search.",
   },
+  diagnostic_assessment_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "ارزیابی تشخیصی کوتاه",
+    descriptionFa:
+      "چند سؤال از مواد آماده برای سنجش سطح شروع و پیشنهاد برنامهٔ امتحان. با خاموش‌کردن، ساخت ارزیابی تازه بسته می‌شود ولی ارزیابی‌ها و برنامه‌های ساخته‌شده می‌مانند.",
+    labelEn: "Short diagnostic assessment",
+    descriptionEn:
+      "A short quiz from ready materials to find the starting level and suggest an exam plan. When off, creating new diagnostics is blocked while existing ones and plans remain.",
+  },
+  diagnostic_max_tokens: {
+    group: "learning",
+    type: "number",
+    defaultValue: 2500,
+    min: 256,
+    max: 8192,
+    labelFa: "سقف توکن تولید ارزیابی تشخیصی",
+    descriptionFa: "بیشینه تعداد توکن خروجی تولید سؤال‌های ارزیابی تشخیصی از مواد درسی.",
+    labelEn: "Diagnostic assessment token cap",
+    descriptionEn: "Maximum output tokens when generating diagnostic questions from study materials.",
+  },
+  quiz_staged_feedback_enabled: {
+    group: "chat",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "بازخورد مرحله‌ای پاسخ تشریحی",
+    descriptionFa:
+      "پیش از ثبت نهایی، دانش‌آموز می‌تواند برای پاسخ تشریحی راهنمای قدم بعدی بگیرد؛ این راهنما نمره نمی‌دهد، اختیاری است و نمرهٔ نهایی همان مسیر فعلی می‌ماند. با خاموش‌کردن، دکمهٔ راهنما بسته می‌شود.",
+    labelEn: "Staged feedback for essay answers",
+    descriptionEn:
+      "Before final submission a student can ask for a next-step hint on an essay answer; the hint gives no score, is optional, and final grading stays the same. When off, the hint button is blocked.",
+  },
+  quiz_staged_feedback_max_tokens: {
+    group: "chat",
+    type: "number",
+    defaultValue: 700,
+    min: 256,
+    max: 4096,
+    labelFa: "سقف توکن راهنمای مرحله‌ای",
+    descriptionFa: "بیشینه تعداد توکن خروجی هر فراخوانی راهنمای قدم بعدی برای پاسخ تشریحی.",
+    labelEn: "Staged feedback token cap",
+    descriptionEn: "Maximum output tokens per next-step hint call for an essay answer.",
+  },
+  writing_practice_enabled: {
+    group: "learning",
+    type: "boolean",
+    defaultValue: true,
+    labelFa: "تمرین نوشتار فارسی",
+    descriptionFa:
+      "نوشتن متن فارسی با موضوع دلخواه و دریافت بازخورد rubric؛ نوشته‌ها فقط برای خود کاربر ذخیره می‌شوند. با خاموش‌کردن، ثبت نوشتهٔ تازه بسته می‌شود ولی نوشته‌های قبلی می‌مانند.",
+    labelEn: "Persian writing practice",
+    descriptionEn:
+      "Write Persian text on a chosen topic and get rubric feedback; texts are stored only for the author. When off, new submissions are blocked while previous ones remain.",
+  },
+  writing_max_tokens: {
+    group: "learning",
+    type: "number",
+    defaultValue: 1200,
+    min: 256,
+    max: 4096,
+    labelFa: "سقف توکن ارزیابی نوشتار",
+    descriptionFa: "بیشینه تعداد توکن خروجی ارزیابی یک نوشتهٔ فارسی.",
+    labelEn: "Writing evaluation token cap",
+    descriptionEn: "Maximum output tokens for one Persian writing evaluation.",
+  },
   video_ai_enabled: {
     group: "content",
     type: "boolean",

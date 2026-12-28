@@ -90,7 +90,7 @@ interface ExamTopicRow {
   study_date: string | null;
 }
 
-function isValidDateString(value: string): boolean {
+export function isValidDateString(value: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return false;
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
@@ -98,7 +98,7 @@ function isValidDateString(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-function assertUsableExamDate(value: string): void {
+export function assertUsableExamDate(value: string): void {
   if (!isValidDateString(value)) throw badRequest("تاریخ امتحان معتبر نیست.");
   if (value < todayTehran()) throw badRequest("تاریخ امتحان گذشته است؛ تاریخی امروز یا آینده انتخاب کنید.");
 }
@@ -108,7 +108,7 @@ export function todayTehran(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Tehran" });
 }
 
-function addDays(dateStr: string, days: number): string {
+export function addDays(dateStr: string, days: number): string {
   const [year, month, day] = dateStr.split("-").map(Number) as [number, number, number];
   const date = new Date(Date.UTC(year, month - 1, day + days));
   return date.toISOString().slice(0, 10);
