@@ -132,6 +132,7 @@ export function ChatBubble({
   sources,
   materials,
   actions,
+  banner,
   className,
 }: {
   role: "user" | "assistant";
@@ -139,6 +140,8 @@ export function ChatBubble({
   name: string;
   streaming?: boolean;
   partial?: boolean;
+  /** نشان (مثلاً هشدار «پاسخ از خارج کتاب») بالای متن پاسخ. */
+  banner?: ReactNode;
   /** زمان ثبت پیام (ISO)؛ در صورت وجود کنار نام نمایش داده می‌شود. */
   createdAt?: string;
   sources?: ChatSource[];
@@ -198,6 +201,7 @@ export function ChatBubble({
               streaming && !content && "py-4 sm:py-4",
             )}
           >
+            {banner ? <div className="mb-2">{banner}</div> : null}
             {content ? (
               <RichText content={content} className="text-[13.5px] leading-7 sm:text-sm" />
             ) : null}

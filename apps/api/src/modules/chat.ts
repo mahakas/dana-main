@@ -946,7 +946,7 @@ export async function registerChatRoutes(app: FastifyInstance, deps: RouteDeps):
       const owned = await db.query<{ id: string; role: string }>(
         `SELECT m.id, m.role
            FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id
-          WHERE m.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL AND t.context = 'general'`,
+          WHERE m.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL AND t.context IN ('general', 'school')`,
         [id, user.id],
       );
       const message = owned.rows[0];

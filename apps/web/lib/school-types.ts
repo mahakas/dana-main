@@ -62,6 +62,8 @@ export interface SchoolThreadSummary {
   lessonId: string | null;
   lessonTitle: string | null;
   teachingStyle: SchoolTeachingStyle;
+  pinned?: boolean;
+  pinnedAt?: string | null;
   createdAt: string | null;
   updatedAt: string | null;
   lastMessageAt: string | null;
@@ -156,6 +158,9 @@ export interface SchoolChatMessage {
     style?: string;
   };
   sources: SchoolChatSource[];
+  materials?: { id: string; title: string }[];
+  partial?: boolean;
+  feedback?: { rating: number; comment: string | null };
 }
 
 export interface SchoolChatResponse {

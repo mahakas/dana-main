@@ -19,6 +19,13 @@ import { generateJsonWithRetry } from "../lib/aiJson.js";
 import { embedQuestion, toVectorLiteral } from "../lib/embeddings.js";
 import { sampleChunksEvenly } from "../lib/materialContext.js";
 import { badRequest, conflict, forbidden, notFound, problem, resolveProblemLocale, tooManyRequests } from "../lib/problem.js";
+import {
+  isGenerationStopRequested,
+  registerActiveGeneration,
+  requestGenerationStop,
+  unregisterActiveGeneration,
+} from "../lib/generation-control.js";
+import { isPartialMessage, parseChatAttachmentMaterials } from "../lib/serialize.js";
 import { aiForbiddenTerms, PUBLIC_MODEL_ALIAS } from "../lib/providers.js";
 import { rankRelevantChunks, truncateForPrompt } from "../lib/rag.js";
 import { buildSchoolTutorMessages, suggestTeachingStyle } from "../lib/schoolTutor.js";
@@ -55,11 +62,18 @@ const PatchThreadSchema = z.object({
   lessonId: Uuid.nullable().optional(),
   teachingStyle: z.enum(TEACHING_STYLES).optional(),
   title: z.string().trim().min(1).max(120).optional(),
-}).strict().refine((v) => v.chapterId !== undefined || v.lessonId !== undefined || v.teachingStyle !== undefined || v.title !== undefined, { message: "حداقل یک تغییر لازم است." });
+  pinned: z.boolean().optional(),
+}).strict().refine((v) => v.chapterId !== undefined || v.lessonId !== undefined || v.teachingStyle !== undefined || v.title !== undefined || v.pinned !== undefined, { message: "حداقل یک تغییر لازم است." });
+
+const SchoolThreadListQuery = z.object({
+  bookId: Uuid.optional(),
+  q: z.string().trim().max(120).optional(),
+});
 
 const SendMessageSchema = z.object({
   content: z.string().trim().min(1, "پیام خالی است").max(4000, "پیام بیش از ۴۰۰۰ نویسه است"),
   outside: z.boolean().optional().default(false),
+  materialIds: z.array(Uuid).max(20, "شناسه ماده معتبر نیست").optional(),
 }).strict();
 
 const SchoolQuizSchema = z.object({
@@ -129,6 +143,7 @@ interface SchoolThreadRow {
   chapter_title?: string | null;
   lesson_title?: string | null;
   last_message_at?: string | Date | null;
+  pinned_at?: string | Date | null;
 }
 
 interface SchoolChunkRow {
@@ -178,8 +193,11 @@ function toSchoolMessage(row: {
   content: string;
   attachments?: unknown;
   created_at: string | Date;
+  feedback_rating?: number | null;
+  feedback_comment?: string | null;
 }) {
   const meta = parseMeta(row.attachments);
+  const materials = parseChatAttachmentMaterials(row.attachments);
   return {
     id: row.id,
     role: row.role,
@@ -187,7 +205,21 @@ function toSchoolMessage(row: {
     createdAt: toIso(row.created_at) ?? new Date(0).toISOString(),
     meta,
     sources: Array.isArray(meta.sources) ? meta.sources : [],
+    ...(materials.length > 0 ? { materials } : {}),
+    ...(isPartialMessage(row.attachments) ? { partial: true } : {}),
+    ...(row.feedback_rating != null
+      ? { feedback: { rating: row.feedback_rating, comment: row.feedback_comment ?? null } }
+      : {}),
   };
+}
+
+function writeEvent(raw: FastifyReply["raw"], event: string, data: unknown): void {
+  if (raw.writableEnded || raw.destroyed) return;
+  try {
+    raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  } catch {
+    // کلاینت اتصال را بسته است؛ تولید ادامه می‌یابد تا پیام کامل ذخیره شود.
+  }
 }
 
 function bookDto(row: SchoolBookRow) {
@@ -315,7 +347,7 @@ async function ensureSelection(db: RouteDeps["db"], userId: string, bookId: stri
   );
 }
 
-async function loadSchoolThreads(db: RouteDeps["db"], userId: string, bookId?: string) {
+async function loadSchoolThreads(db: RouteDeps["db"], userId: string, bookId?: string, q?: string) {
   const result = await db.query<SchoolThreadRow>(
     `SELECT t.*, b.title AS book_title, c.title AS chapter_title, l.title AS lesson_title,
             (SELECT max(m.created_at) FROM chat_messages m WHERE m.thread_id = t.id) AS last_message_at
@@ -325,24 +357,30 @@ async function loadSchoolThreads(db: RouteDeps["db"], userId: string, bookId?: s
        LEFT JOIN school_book_lessons l ON l.id = t.school_lesson_id
       WHERE t.user_id = $1 AND t.context = 'school' AND t.deleted_at IS NULL
         AND ($2::uuid IS NULL OR t.school_book_id = $2)
-      ORDER BY t.updated_at DESC LIMIT 60`,
-    [userId, bookId ?? null],
+        AND ($3::text IS NULL OR t.title ILIKE '%' || $3 || '%')
+      ORDER BY (t.pinned_at IS NOT NULL) DESC, COALESCE(t.pinned_at, t.updated_at) DESC LIMIT 60`,
+    [userId, bookId ?? null, q ?? null],
   );
-  return result.rows.map((row) => ({
-    id: row.id,
-    title: row.title,
-    bookId: row.school_book_id,
-    bookTitle: row.book_title ?? null,
-    edition: row.school_edition,
-    chapterId: row.school_chapter_id,
-    chapterTitle: row.chapter_title ?? null,
-    lessonId: row.school_lesson_id,
-    lessonTitle: row.lesson_title ?? null,
-    teachingStyle: (row.teaching_style ?? "simple") as TeachingStyle,
-    createdAt: toIso(row.created_at),
-    updatedAt: toIso(row.updated_at),
-    lastMessageAt: toIso(row.last_message_at),
-  }));
+  return result.rows.map((row) => {
+    const pinnedAt = toIso(row.pinned_at);
+    return {
+      id: row.id,
+      title: row.title,
+      bookId: row.school_book_id,
+      bookTitle: row.book_title ?? null,
+      edition: row.school_edition,
+      chapterId: row.school_chapter_id,
+      chapterTitle: row.chapter_title ?? null,
+      lessonId: row.school_lesson_id,
+      lessonTitle: row.lesson_title ?? null,
+      teachingStyle: (row.teaching_style ?? "simple") as TeachingStyle,
+      pinned: pinnedAt !== null,
+      pinnedAt,
+      createdAt: toIso(row.created_at),
+      updatedAt: toIso(row.updated_at),
+      lastMessageAt: toIso(row.last_message_at),
+    };
+  });
 }
 
 export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps): Promise<void> {
@@ -629,8 +667,8 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
   // ===== School tutor threads (separate history/context on shared AI+RAG infrastructure) =====
   app.get("/v1/school/threads", { preHandler: [app.authenticate] }, async (request, reply) => {
     const user = currentUser(request);
-    const query = parseInput(z.object({ bookId: Uuid.optional() }), request.query);
-    return reply.send({ items: await loadSchoolThreads(db, user.id, query.bookId) });
+    const query = parseInput(SchoolThreadListQuery, request.query);
+    return reply.send({ items: await loadSchoolThreads(db, user.id, query.bookId, query.q) });
   });
 
   app.post("/v1/school/threads", { preHandler: [app.authenticate] }, async (request, reply) => {
@@ -670,11 +708,22 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
     const { id } = parseInput(IdParams, request.params);
     const thread = await loadOwnedSchoolThread(db, id, user.id);
     const [messages, book] = await Promise.all([
-      db.query<{ id: string; role: string; content: string; attachments: unknown; created_at: string | Date }>(
-        `SELECT id, role, content, attachments, created_at FROM chat_messages
-          WHERE thread_id = $1 AND role IN ('user', 'assistant')
-          ORDER BY created_at ASC, id ASC LIMIT 200`,
-        [id],
+      db.query<{
+        id: string;
+        role: string;
+        content: string;
+        attachments: unknown;
+        created_at: string | Date;
+        feedback_rating: number | null;
+        feedback_comment: string | null;
+      }>(
+        `SELECT m.id, m.role, m.content, m.attachments, m.created_at,
+                f.rating AS feedback_rating, f.comment AS feedback_comment
+           FROM chat_messages m
+           LEFT JOIN chat_message_feedback f ON f.message_id = m.id AND f.user_id = $2
+          WHERE m.thread_id = $1 AND m.role IN ('user', 'assistant')
+          ORDER BY m.created_at ASC, m.id ASC LIMIT 200`,
+        [id, user.id],
       ),
       db.query<{ id: string; title: string; edition: string; kind: string }>(
         `SELECT id, title, edition, kind FROM school_books WHERE id = $1`,
@@ -706,6 +755,9 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
     const { id } = parseInput(IdParams, request.params);
     const thread = await loadOwnedSchoolThread(db, id, user.id);
     const body = parseInput(PatchThreadSchema, request.body);
+    if (body.pinned !== undefined && !(await readSettingValue(db, "chat_pinning_enabled"))) {
+      throw forbidden("پین‌کردن گفتگو در حال حاضر توسط مدیریت غیرفعال است.");
+    }
     const nextChapter = body.chapterId !== undefined ? body.chapterId : thread.school_chapter_id;
     const nextLesson = body.lessonId !== undefined ? body.lessonId : thread.school_lesson_id;
     const scope = await loadScope(db, thread.school_book_id!, nextChapter, nextLesson);
@@ -713,17 +765,24 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
     const result = await db.query<SchoolThreadRow>(
       `UPDATE chat_threads SET
          school_chapter_id = $3, school_lesson_id = $4, teaching_style = $5,
-         title = COALESCE($6, title), updated_at = now()
+         title = COALESCE($6, title),
+         pinned_at = CASE WHEN $7::boolean IS NULL THEN pinned_at WHEN $7 THEN now() ELSE NULL END,
+         updated_at = now()
        WHERE id = $1 AND user_id = $2 AND context = 'school' AND deleted_at IS NULL RETURNING *`,
-      [id, user.id, scope.chapterId, scope.lessonId, nextStyle, body.title ?? null],
+      [id, user.id, scope.chapterId, scope.lessonId, nextStyle, body.title ?? null, body.pinned ?? null],
     );
+    const updated = result.rows[0];
+    const pinnedAt = toIso(updated?.pinned_at);
     return reply.send({
-      id: result.rows[0]?.id ?? id,
+      id: updated?.id ?? id,
+      title: updated?.title ?? thread.title,
       chapterId: scope.chapterId,
       chapterTitle: scope.chapterTitle,
       lessonId: scope.lessonId,
       lessonTitle: scope.lessonTitle,
       teachingStyle: nextStyle,
+      pinned: pinnedAt !== null,
+      pinnedAt,
     });
   });
 
@@ -1016,6 +1075,391 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
       style,
       suggestedStyle: styleSuggestion,
     });
+  });
+
+  app.post("/v1/school/threads/:id/stop", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    const { id } = parseInput(IdParams, request.params);
+    await loadOwnedSchoolThread(db, id, user.id);
+    return reply.send({ stopped: requestGenerationStop(`${user.id}:${id}`) });
+  });
+
+  // نسخهٔ جریانی (SSE) پاسخ معلم مدرسه؛ همان محدودهٔ کتاب و قواعد اجازهٔ خارج از کتاب.
+  app.post("/v1/school/threads/:id/messages/stream", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const user = currentUser(request);
+    const { id } = parseInput(IdParams, request.params);
+    const body = parseInput(SendMessageSchema, request.body);
+    const thread = await loadOwnedSchoolThread(db, id, user.id);
+    const book = await loadPublishedBook(db, thread.school_book_id!);
+    const scope = await loadScope(db, book.id, thread.school_chapter_id, thread.school_lesson_id);
+    const style = (thread.teaching_style ?? "simple") as TeachingStyle;
+    const lang = request.headers["accept-language"];
+
+    const historyResult = await db.query<{ role: string; content: string; attachments: unknown }>(
+      `SELECT role, content, attachments FROM chat_messages
+        WHERE thread_id = $1 AND role IN ('user', 'assistant')
+        ORDER BY created_at DESC LIMIT 12`,
+      [id],
+    );
+    const historyRows = historyResult.rows.slice().reverse().filter((row) => !isPartialMessage(row.attachments));
+    const latestAssistantMeta = [...historyRows].reverse().find((row) => row.role === "assistant");
+    const previousMeta = parseMeta(latestAssistantMeta?.attachments);
+
+    if (body.outside && previousMeta.outsideOffered !== true) {
+      throw conflict("برای توضیح خارج از کتاب ابتدا باید پیشنهاد معلم را بپذیرید یا اجازهٔ صریح ثبت شود.");
+    }
+
+    const guarded = guardUserInput(body.content);
+    const identityProbe = isIdentityOrPromptProbe(body.content);
+    const locale = resolveProblemLocale(lang);
+    const identityReply = locale === "en" ? IDENTITY_REPLY_EN : IDENTITY_REPLY_FA;
+    const injectionBlocked = !identityProbe && guarded.injection && (await readSettingValue(db, "ai_prompt_injection_block_enabled"));
+    if (injectionBlocked) {
+      return reply.code(422).send({
+        error: "پیام شامل تلاش برای تغییر قوانین معلم است و ارسال نشد.",
+        style,
+        threadId: id,
+      });
+    }
+
+    const attachedIds = [...new Set(body.materialIds ?? [])];
+    let attachedMaterials: { id: string; title: string }[] = [];
+    if (attachedIds.length > 0) {
+      const owned = await db.query<{ id: string; title: string }>(
+        `SELECT id, title FROM materials WHERE id = ANY($1::uuid[]) AND user_id = $2`,
+        [attachedIds, user.id],
+      );
+      if (owned.rows.length !== attachedIds.length) throw notFound("یکی از مواد درسی پیدا نشد.");
+      attachedMaterials = owned.rows;
+    }
+
+    const savedBefore = await db.query<{ id: string }>(
+      `INSERT INTO chat_messages (thread_id, role, content, attachments) VALUES ($1, 'user', $2, $3::jsonb) RETURNING id`,
+      [
+        id,
+        body.content,
+        attachedMaterials.length > 0 ? JSON.stringify({ materialIds: attachedIds, materials: attachedMaterials }) : "[]",
+      ],
+    );
+    const userMessageId = savedBefore.rows[0]?.id ?? "";
+
+    if (historyRows.length === 0) {
+      const snippet = body.content.trim().replace(/\s+/g, " ").slice(0, 60);
+      const defaultTitle = `معلم ${book.title}`.slice(0, 120);
+      if (snippet && (!thread.title || thread.title === defaultTitle)) {
+        await db.query(`UPDATE chat_threads SET title = $2, updated_at = now() WHERE id = $1`, [id, snippet]);
+      }
+    }
+
+    const safeQuestion = guarded.text;
+    const styleSuggestion = suggestTeachingStyle(body.content, style);
+
+    let candidateChunks: Array<SchoolChunkRow & { title: string }> = [];
+    if (!body.outside && !identityProbe) {
+      const scopedRows = await db.query<SchoolChunkRow>(
+        `SELECT k.id, k.chapter_id, k.lesson_id, k.idx, k.page, k.content,
+                b.title AS book_title, b.edition, c.title AS chapter_title, l.title AS lesson_title
+           FROM school_book_chunks k
+           JOIN school_books b ON b.id = k.book_id AND b.status = 'published'
+           JOIN school_book_chapters c ON c.id = k.chapter_id
+           JOIN school_book_lessons l ON l.id = k.lesson_id
+          WHERE k.book_id = $1 AND k.edition = $2
+            AND ($3::uuid IS NULL OR k.chapter_id = $3)
+            AND ($4::uuid IS NULL OR k.lesson_id = $4)
+          ORDER BY k.lesson_id, k.idx LIMIT 1000`,
+        [book.id, book.edition, scope.chapterId, scope.lessonId],
+      );
+      candidateChunks = scopedRows.rows.map((row) => ({
+        ...row,
+        title: `${row.book_title} — ${row.lesson_title}`,
+      }));
+
+      const embeddingsEnabled = await readSettingValue(db, "rag_embeddings_enabled");
+      if (embeddingsEnabled && candidateChunks.length > 0) {
+        const vector = await embedQuestion(providers, safeQuestion);
+        const literal = vector ? toVectorLiteral(vector) : null;
+        if (literal) {
+          try {
+            const semantic = await db.query<SchoolChunkRow & { similarity: number | null }>(
+              `SELECT k.id, k.chapter_id, k.lesson_id, k.idx, k.page, k.content,
+                      b.title AS book_title, b.edition, c.title AS chapter_title,
+                      l.title AS lesson_title,
+                      (1 - (k.embedding <=> $5::vector)) AS similarity
+                 FROM school_book_chunks k
+                 JOIN school_books b ON b.id = k.book_id AND b.status = 'published'
+                 JOIN school_book_chapters c ON c.id = k.chapter_id
+                 JOIN school_book_lessons l ON l.id = k.lesson_id
+                WHERE k.book_id = $1 AND k.edition = $2
+                  AND ($3::uuid IS NULL OR k.chapter_id = $3)
+                  AND ($4::uuid IS NULL OR k.lesson_id = $4)
+                  AND k.embedding IS NOT NULL
+                ORDER BY k.embedding <=> $5::vector LIMIT 20`,
+              [book.id, book.edition, scope.chapterId, scope.lessonId, literal],
+            );
+            const byId = new Map(candidateChunks.map((chunk) => [chunk.id, chunk]));
+            for (const row of semantic.rows) {
+              const chunk = byId.get(row.id);
+              if (chunk) chunk.similarity = row.similarity;
+              else {
+                byId.set(row.id, { ...row, title: `${row.book_title} — ${row.lesson_title}` });
+              }
+            }
+            candidateChunks = [...byId.values()];
+          } catch (embedError) {
+            request.log.warn({ err: embedError }, "جستجوی معنایی مدرسه ناموفق بود؛ جستجوی واژه‌ای ادامه می‌یابد");
+          }
+        }
+      }
+    }
+
+    const ranked = body.outside || identityProbe
+      ? []
+      : rankRelevantChunks(
+          safeQuestion,
+          candidateChunks.map((chunk) => ({
+            id: chunk.id,
+            content: chunk.content,
+            title: chunk.title,
+            materialId: chunk.lesson_id,
+            page: chunk.page,
+            idx: chunk.idx,
+            cosine: chunk.similarity ?? null,
+          })),
+          4,
+        );
+    const byId = new Map(candidateChunks.map((chunk) => [chunk.id, chunk]));
+
+    const baseMeta = {
+      style,
+      bookId: book.id,
+      edition: book.edition,
+      chapterId: scope.chapterId,
+      lessonId: scope.lessonId,
+    };
+
+    const rankedChunks: Array<{ item: (typeof ranked)[number]; chunk: SchoolChunkRow }> = [];
+    for (const item of ranked) {
+      const chunk = byId.get(item.chunk.id);
+      if (chunk) rankedChunks.push({ item, chunk });
+    }
+    const bookContext = rankedChunks.map((entry) => redactSensitiveText(entry.chunk.content));
+    const bookSources = rankedChunks.map((entry, index) => ({
+      index: index + 1,
+      chunkId: entry.chunk.id,
+      bookId: book.id,
+      bookTitle: entry.chunk.book_title,
+      edition: entry.chunk.edition,
+      chapterId: entry.chunk.chapter_id,
+      chapterTitle: entry.chunk.chapter_title,
+      lessonId: entry.chunk.lesson_id,
+      lessonTitle: entry.chunk.lesson_title,
+      ...(entry.chunk.page ? { page: entry.chunk.page } : {}),
+    }));
+
+    // پیوست کاربر (فایل/عکس) به‌عنوان منبع مجاز کنار کتاب خوانده می‌شود.
+    const materialContext: string[] = [];
+    const materialSources: Array<Record<string, unknown>> = [];
+    if (!body.outside && attachedIds.length > 0 && !identityProbe) {
+      const materialRows = await db.query<{ id: string; material_id: string; page: number | null; content: string; title: string }>(
+        `SELECT c.id, c.material_id, c.page, c.content, m.title
+           FROM material_chunks c JOIN materials m ON m.id = c.material_id
+          WHERE m.user_id = $1 AND m.status = 'ready' AND c.material_id = ANY($2::uuid[])
+          ORDER BY c.material_id ASC, c.idx ASC LIMIT 40`,
+        [user.id, attachedIds],
+      );
+      for (const row of materialRows.rows) {
+        materialContext.push(redactSensitiveText(row.content));
+        materialSources.push({
+          index: bookSources.length + materialContext.length,
+          chunkId: row.id,
+          bookId: row.material_id,
+          bookTitle: row.title,
+          edition: "",
+          chapterId: "",
+          chapterTitle: "",
+          lessonId: row.material_id,
+          lessonTitle: "",
+          ...(row.page ? { page: row.page } : {}),
+        });
+      }
+    }
+
+    const notFoundResult = !body.outside && !identityProbe && rankedChunks.length === 0 && materialContext.length === 0;
+    const outsideOffered = notFoundResult;
+    const cannedReply = identityProbe
+      ? identityReply
+      : notFoundResult
+        ? "در محدودهٔ همین کتاب/درس انتخابی پاسخی پیدا نکردم. برای اینکه چیزی از خودم اضافه نکنم، خارج از کتاب توضیح نمی‌دهم؛ اگر اجازه بدهید، می‌توانم با برچسب «توضیح خارج از کتاب» یک توضیح تکمیلی بدهم."
+        : null;
+
+    const history: ChatMessage[] = historyRows
+      .filter((row) => row.role === "user" || row.role === "assistant")
+      .map((row) => ({ role: row.role === "assistant" ? "assistant" : "user", content: redactSensitiveText(row.content) }));
+    const scopeLabel = `${book.title}${scope.chapterTitle ? ` / ${scope.chapterTitle}` : ""}${scope.lessonTitle ? ` / ${scope.lessonTitle}` : ""}`;
+    const context = body.outside ? [] : [...bookContext, ...materialContext];
+    const sources = body.outside ? [] : [...bookSources, ...materialSources];
+    const messages = buildSchoolTutorMessages({
+      question: safeQuestion,
+      history,
+      style,
+      context,
+      outsideBook: body.outside,
+      scopeLabel,
+    });
+
+    if (!cannedReply && !(await readSettingValue(db, "ai_chat_enabled"))) {
+      throw problem({ status: 503, title: "معلم هوشمند", detail: "چت با معلم در حال حاضر توسط مدیریت غیرفعال است." });
+    }
+    const reserved = await reserveQuota(db, user.id, "chat");
+    if (!reserved.ok) {
+      reply.header("Retry-After", String(await secondsUntilTehranMidnight(db)));
+      throw tooManyRequests("سقف پیام چت امروز شما پر شده است؛ فردا دوباره تلاش کنید.");
+    }
+    const quota = { limit: reserved.reservation.limit, usedToday: reserved.reservation.used };
+    const chatMaxTokens = await readSettingValue(db, "chat_max_tokens");
+
+    reply.hijack();
+    const raw = reply.raw;
+    const allowedOrigins = env.WEB_ORIGIN.split(",").map((origin) => origin.trim());
+    const requestOrigin = request.headers.origin;
+    const corsOrigin =
+      requestOrigin && allowedOrigins.includes(requestOrigin)
+        ? requestOrigin
+        : (allowedOrigins[0] ?? "http://localhost:3000");
+    raw.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-store, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer",
+      "Access-Control-Allow-Origin": corsOrigin,
+      "Access-Control-Allow-Credentials": "true",
+      Vary: "Origin",
+    });
+
+    const guard = new OutputStreamGuard(aiForbiddenTerms(env));
+    const usageCapture: { current: ChatUsage | null } = { current: null };
+    const generationKey = `${user.id}:${id}`;
+    let content = "";
+    let streamError: unknown = null;
+    let partialReason: "provider_error" | "length_limit" | "stopped" | null = null;
+    if (!cannedReply) registerActiveGeneration(generationKey);
+    try {
+      if (cannedReply) {
+        content = cannedReply;
+        writeEvent(raw, "token", { token: cannedReply });
+      } else {
+        for await (const token of providers.chat.chat(messages, {
+          temperature: 0.35,
+          maxTokens: chatMaxTokens,
+          onUsage: (usage) => {
+            usageCapture.current = usage;
+          },
+        })) {
+          if (isGenerationStopRequested(generationKey)) {
+            partialReason = "stopped";
+            break;
+          }
+          const safe = guard.push(token);
+          if (safe.length > 0) writeEvent(raw, "token", { token: safe });
+          content = guard.text;
+          if (guard.rawLength > 20000) {
+            partialReason = "length_limit";
+            break;
+          }
+        }
+        const rest = guard.flush();
+        if (rest.length > 0) writeEvent(raw, "token", { token: rest });
+        content = guard.text;
+      }
+    } catch (error) {
+      streamError = error;
+      partialReason = "provider_error";
+      const rest = guard.flush();
+      if (rest.length > 0) writeEvent(raw, "token", { token: rest });
+      content = guard.text;
+      request.log.error({ err: error }, "خطا در تولید پاسخ معلم مدرسه");
+    }
+    if (!cannedReply) unregisterActiveGeneration(generationKey);
+    await releaseQuotaReservation(db, reserved.reservation.id);
+
+    const meta: MessageMeta = {
+      ...baseMeta,
+      outsideBook: body.outside,
+      notFound: notFoundResult,
+      outsideOffered,
+      ...(styleSuggestion
+        ? { suggestedStyle: styleSuggestion.style, suggestedReason: styleSuggestion.reason }
+        : {}),
+      ...(sources.length > 0 ? { sources } : {}),
+    };
+
+    let savedId: string | null = null;
+    if (content.trim().length > 0) {
+      try {
+        const tokensIn = usageCapture.current?.promptTokens ?? Math.ceil(messages.reduce((sum, message) => sum + message.content.length, 0) / 4);
+        const tokensOut = usageCapture.current?.completionTokens ?? Math.ceil(content.length / 4);
+        if (!cannedReply) {
+          try {
+            await recordAiUsage(db, { userId: user.id, tokensIn, tokensOut });
+          } catch (usageError) {
+            request.log.error({ err: usageError }, "ثبت مصرف معلم مدرسه ناموفق بود");
+          }
+        }
+        const attachmentsForSave: Record<string, unknown> = { meta };
+        if (partialReason) {
+          attachmentsForSave.partial = true;
+          attachmentsForSave.reason = partialReason;
+        }
+        const assistant = await db.query<{ id: string }>(
+          `INSERT INTO chat_messages (thread_id, role, content, attachments, model, tokens_in, tokens_out)
+           VALUES ($1, 'assistant', $2, $3::jsonb, $4, $5, $6)
+           RETURNING id`,
+          [id, content, JSON.stringify(attachmentsForSave), PUBLIC_MODEL_ALIAS, tokensIn, tokensOut],
+        );
+        savedId = assistant.rows[0]?.id ?? null;
+        await db.query(`UPDATE chat_threads SET updated_at = now() WHERE id = $1`, [id]);
+        const used = cannedReply ? quota.usedToday : quota.usedToday + 1;
+        writeEvent(raw, "usage", {
+          tokensIn,
+          tokensOut,
+          used,
+          limit: quota.limit,
+          remaining: Math.max(0, quota.limit - used),
+        });
+      } catch (saveError) {
+        request.log.error({ err: saveError }, "ذخیره پاسخ معلم مدرسه ناموفق بود");
+        writeEvent(raw, "error", { message: "ذخیره پاسخ ناموفق بود." });
+      }
+    }
+
+    if (partialReason === "stopped") {
+      writeEvent(raw, "error", { message: "تولید پاسخ متوقف شد." });
+    } else if (partialReason === "length_limit") {
+      writeEvent(raw, "error", { message: "پاسخ طولانی‌تر از حد مجاز بود و کامل تولید نشد؛ خلاصه‌تر بپرسید." });
+    } else if (streamError) {
+      writeEvent(raw, "error", { message: "تولید پاسخ با خطا مواجه شد؛ دوباره تلاش کنید." });
+    } else if (savedId) {
+      writeEvent(raw, "done", {
+        messageId: savedId,
+        userMessageId,
+        sources,
+        notFound: notFoundResult,
+        outsideOffered,
+        outsideBook: body.outside,
+        style,
+        suggestedStyle: styleSuggestion,
+        partial: false,
+      });
+    } else if (cannedReply) {
+      writeEvent(raw, "error", { message: "پاسخی تولید نشد؛ دوباره تلاش کنید." });
+    } else {
+      writeEvent(raw, "error", { message: "تولید پاسخ با خطا مواجه شد؛ دوباره تلاش کنید." });
+    }
+
+    raw.end();
   });
 
   // ===== School quiz creation (reuses existing quiz grading/attempt endpoints and quiz UI) =====
