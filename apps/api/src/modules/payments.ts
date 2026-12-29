@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { RouteDeps } from "../app.js";
 import { isUniqueViolation } from "../db.js";
 import { currentUser } from "../lib/auth.js";
+import { normalizeTrackingRef } from "../lib/cardTracking.js";
 import { idempotencyKey } from "../lib/idempotency.js";
 import { fulfillOrder } from "../lib/payments/fulfill.js";
 import type { GatewayCode } from "../lib/payments/index.js";
@@ -355,26 +356,75 @@ export async function registerPaymentRoutes(app: FastifyInstance, deps: RouteDep
     }
     if (payment.status === "callback_received") return reply.send(toPayment(payment));
 
+    // ارقام فارسی/عربی، فاصله و خط‌تیره یکسان‌سازی می‌شوند تا یک رسید با شکل‌های
+    // مختلف دوباره ثبت نشود.
+    const normalizedRef = normalizeTrackingRef(body.trackingRef);
+    if (normalizedRef.length < 5 || normalizedRef.length > 40) {
+      throw problem({
+        status: 422,
+        title: "شماره پیگیری نامعتبر است",
+        detail: "شماره پیگیری باید بین ۵ تا ۴۰ رقم یا حرف (بدون فاصله) باشد.",
+      });
+    }
+
+    // یک شماره پیگیری فقط برای یک پرداخت در کل سامانه (حتی در حساب دیگر) قابل ثبت است.
+    const duplicate = await db.query<{ id: string }>(
+      `SELECT id FROM payments WHERE receipt_ref_norm = $1 AND id <> $2 LIMIT 1`,
+      [normalizedRef, payment.id],
+    );
+    if (duplicate.rows[0]) {
+      throw conflict(
+        "این شماره پیگیری قبلاً برای پرداخت دیگری ثبت شده است؛ هر واریز فقط یک بار قابل ثبت است.",
+      );
+    }
+
+    // سقف ثبت رسید در ۲۴ ساعت برای هر کاربر، برای جلوگیری از ارسال انبوه رسید.
+    const recent = await db.query<{ count: number | string }>(
+      `SELECT count(*)::int AS count FROM payments p JOIN orders o ON o.id = p.order_id
+       WHERE o.user_id = $1 AND p.provider = 'card' AND p.receipt_submitted_at IS NOT NULL
+         AND p.receipt_submitted_at > now() - interval '24 hours'`,
+      [user.id],
+    );
+    if (Number(recent.rows[0]?.count ?? 0) >= 5) {
+      throw problem({
+        status: 429,
+        title: "سقف ثبت رسید",
+        detail: "تعداد رسیدهای ثبت‌شده در ۲۴ ساعت گذشته به حد مجاز رسیده است؛ کمی بعد دوباره تلاش کن.",
+      });
+    }
+
     const receipt = {
       trackingRef: body.trackingRef,
+      trackingRefNormalized: normalizedRef,
       payerCardLast4: body.payerCardLast4 ?? null,
       note: body.note ?? null,
       submittedAt: new Date().toISOString(),
     };
-    const updated = await db.query<PaymentRow>(
-      `UPDATE payments SET status = 'callback_received', receipt_ref = $2, payer_card_last4 = $3,
-         receipt_note = $4, receipt_submitted_at = now(), raw_callback = $5::jsonb
-       WHERE id = $1 AND status IN ('created', 'redirected')
-       RETURNING *`,
-      [
-        payment.id,
-        body.trackingRef,
-        body.payerCardLast4 ?? null,
-        body.note ?? null,
-        JSON.stringify({ cardReceipt: receipt }),
-      ],
-    );
-    return reply.send(toPayment(updated.rows[0] ?? { ...payment, status: "callback_received" }));
+    try {
+      const updated = await db.query<PaymentRow>(
+        `UPDATE payments SET status = 'callback_received', receipt_ref = $2, receipt_ref_norm = $3,
+           payer_card_last4 = $4, receipt_note = $5, receipt_submitted_at = now(), raw_callback = $6::jsonb
+         WHERE id = $1 AND status IN ('created', 'redirected')
+         RETURNING *`,
+        [
+          payment.id,
+          body.trackingRef,
+          normalizedRef,
+          body.payerCardLast4 ?? null,
+          body.note ?? null,
+          JSON.stringify({ cardReceipt: receipt }),
+        ],
+      );
+      return reply.send(toPayment(updated.rows[0] ?? { ...payment, status: "callback_received" }));
+    } catch (error) {
+      // مسابقهٔ دو ثبت هم‌زمان: ایندکس یکتا جلوی دوم را می‌گیرد.
+      if (isUniqueViolation(error)) {
+        throw conflict(
+          "این شماره پیگیری قبلاً برای پرداخت دیگری ثبت شده است؛ هر واریز فقط یک بار قابل ثبت است.",
+        );
+      }
+      throw error;
+    }
   });
 
   // callback درگاه: هرگز به Status اعتماد نمی‌شود؛ فقط verify سروری با مبلغ DB

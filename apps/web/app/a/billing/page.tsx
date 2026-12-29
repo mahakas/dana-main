@@ -45,6 +45,7 @@ export default function BillingPage() {
   const [invoicesError, setInvoicesError] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [buyingId, setBuyingId] = useState<string | null>(null);
+  const [confirmPlan, setConfirmPlan] = useState<Plan | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
   const [gateway, setGateway] = useState<"zarinpal" | "zibal" | "card">("zarinpal");
   const [cardInfo, setCardInfo] = useState<{ enabled: boolean; cards: PaymentCard[] } | null>(null);
@@ -145,9 +146,23 @@ export default function BillingPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // پیام نتیجهٔ خرید خودکار بعد از ۲۰ ثانیه بسته می‌شود؛ کاربر هم می‌تواند زودتر ببندد.
+  useEffect(() => {
+    if (!orderNotice) return;
+    const timer = window.setTimeout(() => setOrderNotice(null), 20_000);
+    return () => window.clearTimeout(timer);
+  }, [orderNotice]);
+
+  useEffect(() => {
+    if (!cardSuccess) return;
+    const timer = window.setTimeout(() => setCardSuccess(false), 20_000);
+    return () => window.clearTimeout(timer);
+  }, [cardSuccess]);
+
   async function buyPlan(plan: Plan) {
     setBuyingId(plan.id);
     setPayError(null);
+    setConfirmPlan(null);
     try {
       const idempotencyKey =
         typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -220,7 +235,11 @@ export default function BillingPage() {
   async function submitCardReceipt() {
     if (!cardPayment) return;
     setCardError(null);
-    if (trackingRef.trim().length < 3) {
+    const normalizedRef = trackingRef
+      .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
+      .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+      .replace(/[^0-9A-Za-z]/g, "");
+    if (normalizedRef.length < 5 || normalizedRef.length > 40) {
       setCardError(m.billing.cardTrackingRequired);
       return;
     }
@@ -271,7 +290,7 @@ export default function BillingPage() {
             exit={{ opacity: 0, y: -6 }}
             className="mb-4"
           >
-            <Alert tone={noticeTone}>
+            <Alert tone={noticeTone} onClose={() => setOrderNotice(null)} closeLabel={m.common.close}>
               {noticeText}
               <span className="ms-2 text-xs text-text-muted">
                 {m.billing.orderStatus}: <bdi dir="ltr">{orderNotice.id}</bdi>
@@ -291,6 +310,57 @@ export default function BillingPage() {
           </motion.div>
         ) : null}
       </AnimatePresence>
+
+      {confirmPlan ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setConfirmPlan(null)}
+        >
+          <div className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
+            <Card>
+              <CardTitle as="h2" className="text-base">{m.billing.confirmTitle}</CardTitle>
+              <p className="mt-2 text-xs leading-6 text-text-muted">{m.billing.confirmBody}</p>
+              <dl className="mt-3 space-y-1.5 rounded-[12px] border border-border bg-surface-2/40 p-3 text-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-text-muted">{m.billing.plansTitle}</dt>
+                  <dd className="font-bold text-text">{confirmPlan.title}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-text-muted">{m.labels.intervals[confirmPlan.interval]}</dt>
+                  <dd className="font-extrabold tabular-nums text-text">
+                    {formatToman(confirmPlan.priceRial, locale, m.common.toman)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-text-muted">{m.billing.confirmGateway}</dt>
+                  <dd className="font-bold text-text">{m.labels.gateway[gateway]}</dd>
+                </div>
+              </dl>
+              {gateway === "card" ? (
+                <p className="mt-3 text-xs leading-6 text-text-muted">{m.billing.confirmCardNote}</p>
+              ) : null}
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setConfirmPlan(null)}
+                >
+                  {m.common.cancel}
+                </Button>
+                <Button
+                  size="sm"
+                  loading={buyingId === confirmPlan.id}
+                  onClick={() => void buyPlan(confirmPlan)}
+                >
+                  {m.billing.confirmPay}
+                </Button>
+              </div>
+            </Card>
+          </div>
+        </div>
+      ) : null}
 
       <Reveal y={10}>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -322,15 +392,15 @@ export default function BillingPage() {
           <Icon name="spark" size={18} className="text-link" />
           {m.billing.plansTitle}
         </h2>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <label htmlFor="billing-gateway" className="text-xs text-text-muted">
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[14px] border border-border bg-surface-2/40 px-4 py-3">
+          <label htmlFor="billing-gateway" className="text-base font-extrabold text-text">
             {m.billing.gatewayLabel}
           </label>
           <select
             id="billing-gateway"
             value={gateway}
             onChange={(event) => setGateway(event.target.value as "zarinpal" | "zibal" | "card")}
-            className="h-9 rounded-[10px] border border-border bg-surface-2/50 px-3 text-xs text-text focus:border-primary focus:outline-none"
+            className="h-12 min-w-[220px] flex-1 rounded-[12px] border border-border bg-surface px-4 text-base font-bold text-text focus:border-primary focus:outline-none sm:flex-none"
           >
             <option value="zarinpal">{m.labels.gateway.zarinpal}</option>
             <option value="zibal">{m.labels.gateway.zibal}</option>
@@ -411,7 +481,11 @@ export default function BillingPage() {
                   maxLength={300}
                 />
                 {cardError ? <Alert tone="error">{cardError}</Alert> : null}
-                {cardSuccess ? <Alert tone="success">{m.billing.cardSubmitted}</Alert> : null}
+                {cardSuccess ? (
+                  <Alert tone="success" onClose={() => setCardSuccess(false)} closeLabel={m.common.close}>
+                    {m.billing.cardSubmitted}
+                  </Alert>
+                ) : null}
                 <Button type="submit" size="sm" loading={cardBusy}>
                   {cardBusy ? m.billing.cardSubmitting : m.billing.cardSubmit}
                 </Button>
@@ -506,7 +580,7 @@ export default function BillingPage() {
                       variant={highlighted ? "primary" : "secondary"}
                       loading={buyingId === plan.id}
                       disabled={plan.priceRial === 0}
-                      onClick={() => void buyPlan(plan)}
+                      onClick={() => setConfirmPlan(plan)}
                     >
                       {plan.priceRial === 0
                         ? m.common.free

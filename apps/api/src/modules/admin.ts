@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { RouteDeps } from "../app.js";
 import { isUniqueViolation, type Db } from "../db.js";
+import { normalizeTrackingRef } from "../lib/cardTracking.js";
 import {
   assertNotLastActiveOwner,
   countActiveOwners,
@@ -1659,6 +1660,22 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: RouteDeps)
       if (payment.provider === "card") {
         if (!payment.receipt_ref && !payment.receipt_submitted_at && payment.status !== "callback_received") {
           throw conflict("کاربر هنوز مشخصات واریز کارت‌به‌کارت را ثبت نکرده است؛ تأیید ممکن نیست.");
+        }
+        const normalizedRef = payment.receipt_ref ? normalizeTrackingRef(payment.receipt_ref) : "";
+        if (normalizedRef) {
+          // یک شماره پیگیری نباید دو پرداخت تأییدشده (حتی برای دو حساب) داشته باشد.
+          const duplicate = await db.query<{ id: string }>(
+            `SELECT id FROM payments WHERE id <> $1 AND provider = 'card' AND status = 'verified'
+               AND receipt_ref IS NOT NULL
+               AND upper(regexp_replace(translate(receipt_ref, '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789'), '[^A-Za-z0-9]', '', 'g')) = $2
+             LIMIT 1`,
+            [payment.id, normalizedRef],
+          );
+          if (duplicate.rows[0]) {
+            throw conflict(
+              "این شماره پیگیری قبلاً برای پرداخت تأییدشدهٔ دیگری استفاده شده است؛ تأیید ممکن نیست.",
+            );
+          }
         }
         const refId = payment.receipt_ref ?? `CARD-${payment.id.slice(0, 8).toUpperCase()}`;
         const maskedCard = payment.payer_card_last4 ? `****${payment.payer_card_last4}` : null;

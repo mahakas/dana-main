@@ -145,6 +145,14 @@ describe("پرداخت کارت‌به‌کارت", () => {
             }
           : undefined,
       (sql) =>
+        sql.includes("SELECT id FROM payments WHERE receipt_ref_norm = $1")
+          ? { rows: [] }
+          : undefined,
+      (sql) =>
+        sql.includes("SELECT count(*)::int AS count FROM payments")
+          ? { rows: [{ count: 0 }] }
+          : undefined,
+      (sql) =>
         sql.includes("UPDATE payments SET status = 'callback_received'")
           ? {
               rows: [
@@ -172,7 +180,103 @@ describe("پرداخت کارت‌به‌کارت", () => {
     expect(body.receiptRef).toBe("123456789");
     const update = db.queries.find((query) => query.sql.includes("UPDATE payments SET status = 'callback_received'"));
     expect(update?.params[1]).toBe("123456789");
-    expect(update?.params[2]).toBe("4321");
+    expect(update?.params[2]).toBe("123456789");
+    expect(update?.params[3]).toBe("4321");
+    await app.close();
+  });
+
+  it("شماره پیگیری تکراری (با ارقام فارسی و فاصله) برای پرداخت یا حساب دیگر رد می‌شود", async () => {
+    const db = fakeDb(
+      usersHandler,
+      (sql) =>
+        sql.includes("FROM payments p JOIN orders o")
+          ? {
+              rows: [
+                {
+                  ...paymentRow({ provider: "card", status: "redirected", authority: `card-${PAYMENT_ID}` }),
+                  user_id: USER_ID,
+                },
+              ],
+            }
+          : undefined,
+      (sql) =>
+        sql.includes("SELECT id FROM payments WHERE receipt_ref_norm = $1")
+          ? { rows: [{ id: "other-payment-id" }] }
+          : undefined,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "POST",
+      url: `/v1/payments/${PAYMENT_ID}/card-receipt`,
+      headers: bearer(app),
+      payload: { trackingRef: "۵۶۹۶ ۷۸۹۰" },
+    });
+    expect(response.statusCode).toBe(409);
+    const duplicateQuery = db.queries.find((query) =>
+      query.sql.includes("SELECT id FROM payments WHERE receipt_ref_norm = $1"),
+    );
+    expect(duplicateQuery?.params[0]).toBe("56967890");
+    expect(db.queries.some((query) => query.sql.includes("UPDATE payments SET status = 'callback_received'"))).toBe(false);
+    await app.close();
+  });
+
+  it("شماره پیگیری کوتاه یا بدون رقم/حرف معتبر رد می‌شود", async () => {
+    const db = fakeDb(
+      usersHandler,
+      (sql) =>
+        sql.includes("FROM payments p JOIN orders o")
+          ? {
+              rows: [
+                {
+                  ...paymentRow({ provider: "card", status: "redirected", authority: `card-${PAYMENT_ID}` }),
+                  user_id: USER_ID,
+                },
+              ],
+            }
+          : undefined,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "POST",
+      url: `/v1/payments/${PAYMENT_ID}/card-receipt`,
+      headers: bearer(app),
+      payload: { trackingRef: "۱۲۳" },
+    });
+    expect(response.statusCode).toBe(422);
+    await app.close();
+  });
+
+  it("سقف ثبت رسید در ۲۴ ساعت رعایت می‌شود", async () => {
+    const db = fakeDb(
+      usersHandler,
+      (sql) =>
+        sql.includes("SELECT id FROM payments WHERE receipt_ref_norm = $1")
+          ? { rows: [] }
+          : undefined,
+      (sql) =>
+        sql.includes("SELECT count(*)::int AS count FROM payments")
+          ? { rows: [{ count: 5 }] }
+          : undefined,
+      (sql) =>
+        sql.includes("FROM payments p JOIN orders o")
+          ? {
+              rows: [
+                {
+                  ...paymentRow({ provider: "card", status: "redirected", authority: `card-${PAYMENT_ID}` }),
+                  user_id: USER_ID,
+                },
+              ],
+            }
+          : undefined,
+    );
+    const app = await makeTestApp({ db });
+    const response = await app.inject({
+      method: "POST",
+      url: `/v1/payments/${PAYMENT_ID}/card-receipt`,
+      headers: bearer(app),
+      payload: { trackingRef: "99887766" },
+    });
+    expect(response.statusCode).toBe(429);
     await app.close();
   });
 
@@ -195,6 +299,8 @@ describe("پرداخت کارت‌به‌کارت", () => {
               ],
             }
           : undefined,
+      (sql) =>
+        sql.includes("FROM payments WHERE id <> $1 AND provider = 'card'") ? { rows: [] } : undefined,
       (sql) =>
         sql.includes("UPDATE payments SET status = 'verified'") ? { rows: [], rowCount: 1 } : undefined,
       (sql) => (sql.includes("FROM orders WHERE id = $1") ? { rows: [orderRow()] } : undefined),

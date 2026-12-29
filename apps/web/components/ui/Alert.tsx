@@ -28,11 +28,15 @@ export function Alert({
   children,
   action,
   className,
+  onClose,
+  closeLabel,
 }: {
   tone?: AlertTone;
   children: ReactNode;
   action?: ReactNode;
   className?: string;
+  onClose?: () => void;
+  closeLabel?: string;
 }) {
   const style = tones[tone];
   return (
@@ -47,6 +51,16 @@ export function Alert({
       <Icon name={style.name} size={18} className={cn("mt-1 shrink-0", style.icon)} />
       <div className="min-w-0 flex-1">{children}</div>
       {action ? <div className="shrink-0">{action}</div> : null}
+      {onClose ? (
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={closeLabel}
+          className="mt-0.5 shrink-0 rounded p-1 text-text-muted transition-colors hover:bg-muted hover:text-text"
+        >
+          <Icon name="close" size={14} />
+        </button>
+      ) : null}
     </div>
   );
 }
