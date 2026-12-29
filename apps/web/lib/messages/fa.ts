@@ -2898,6 +2898,12 @@ export const messages = {
     adminBookFields: "مشخصات کتاب",
     adminNoPermission: "نقش ادمین شما به این بخش دسترسی ندارد.",
     adminContentSensitive: "متن درس بعد از ذخیره تکه‌بندی و در صورت امکان embedding می‌شود.",
+    adminImportTitle: "ورود فایل و ساخت خودکار فصل‌ها",
+    adminImportHint: "فایل PDF، JSON، Markdown یا HTML را وارد کن. فصل‌ها و درس‌ها خودکار از روی سرفصل‌ها ساخته، مرتب، تکه‌بندی و ذخیره می‌شوند.",
+    adminImportFileLabel: "فایل ورودی (PDF، JSON، MD، HTML)",
+    adminImportButton: "ایمپورت فایل",
+    adminImportPick: "ابتدا یک فایل انتخاب کن.",
+    adminImportDone: "ایمپورت انجام شد: {chapters} فصل و {lessons} درس ساخته شد.",
   },
   notFoundPage: {
     title: "این صفحه پیدا نشد",

@@ -7,10 +7,11 @@ import { writeAudit } from "../lib/audit.js";
 import { currentUser } from "../lib/auth.js";
 import { embedTextsForStorage } from "../lib/embeddings.js";
 import { isUniqueViolation } from "../db.js";
-import { badRequest, conflict, notFound } from "../lib/problem.js";
+import { badRequest, conflict, notFound, problem } from "../lib/problem.js";
 import { SCHOOL_GRADES, STUDY_BRANCHES } from "../lib/schoolValidation.js";
 import { readChunkTokenSettings } from "../lib/materialProcessing.js";
 import { parseInput } from "../lib/validate.js";
+import { parseSchoolImport } from "../lib/schoolImport.js";
 
 const Uuid = z.string().uuid("شناسه معتبر نیست");
 const IdParams = z.object({ id: Uuid });
@@ -733,6 +734,130 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
         chunkCount,
         version,
         createdAt: toIso(lesson.rows[0]!.created_at),
+      });
+    },
+  );
+
+  /** ایمپورت فایل PDF/JSON/Markdown/HTML: ساخت خودکار فصل‌ها و درس‌ها از روی سرفصل‌ها. */
+  app.post(
+    "/v1/admin/school/books/:id/import",
+    { preHandler: [app.authenticate, app.requireAdmin("school.write")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const { id } = parseInput(BookIdParams, request.params);
+      const bookResult = await db.query<{ id: string; edition: string; status: string }>(
+        `SELECT id, edition, status FROM school_books WHERE id = $1`,
+        [id],
+      );
+      const book = bookResult.rows[0];
+      if (!book) throw notFound("کتاب پیدا نشد.");
+      if (book.status === "archived") throw conflict("کتاب بایگانی‌شده قابل ویرایش نیست.");
+      if (!request.isMultipart()) {
+        throw problem({
+          status: 415,
+          title: "نوع درخواست پشتیبانی نمی‌شود",
+          detail: "فایل را با multipart/form-data ارسال کنید.",
+        });
+      }
+      const maxBytes = 20 * 1024 * 1024;
+      let file;
+      try {
+        file = await request.file({ limits: { fileSize: maxBytes, files: 1 } });
+      } catch (error) {
+        const code = (error as { code?: string } | null)?.code;
+        if (code === "FST_REQ_FILE_TOO_LARGE" || code === "FST_FILES_LIMIT") {
+          throw problem({
+            status: 413,
+            title: "حجم فایل بیش از حد مجاز",
+            detail: "حداکثر حجم فایل ۲۰ مگابایت است.",
+          });
+        }
+        throw error;
+      }
+      if (!file) throw badRequest("فایل ارسال نشده یا خالی است.");
+      const buffer = await file.toBuffer();
+      if (buffer.byteLength === 0) throw badRequest("فایل ارسال‌شده خالی است.");
+      if (buffer.byteLength > maxBytes) {
+        throw problem({
+          status: 413,
+          title: "حجم فایل بیش از حد مجاز",
+          detail: "حداکثر حجم فایل ۲۰ مگابایت است.",
+        });
+      }
+
+      const parsed = await parseSchoolImport({ filename: file.filename, buffer });
+      const prepared = parsed.chapters
+        .map((chapter) => ({
+          title: chapter.title,
+          lessons: chapter.lessons
+            .map((lesson) => ({ title: lesson.title, content: sanitizeModelOutput(lesson.content).trim() }))
+            .filter((lesson) => lesson.content.length > 0),
+        }))
+        .filter((chapter) => chapter.lessons.length > 0);
+      if (prepared.length === 0) {
+        throw badRequest("پس از پاک‌سازی، محتوایی برای ساخت درس پیدا نشد.");
+      }
+
+      const nextChapter = await db.query<{ next: number }>(
+        `SELECT COALESCE(max(order_index) + 1, 0)::int AS next FROM school_book_chapters WHERE book_id = $1`,
+        [id],
+      );
+      let chapterOrder = nextChapter.rows[0]?.next ?? 0;
+      let chapterCount = 0;
+      let lessonCount = 0;
+      let chunkCount = 0;
+
+      for (const chapter of prepared) {
+        const insertedChapter = await db.query<{ id: string }>(
+          `INSERT INTO school_book_chapters (book_id, title, order_index) VALUES ($1, $2, $3) RETURNING id`,
+          [id, chapter.title, chapterOrder],
+        );
+        chapterOrder += 1;
+        const chapterId = insertedChapter.rows[0]!.id;
+        chapterCount += 1;
+        let lessonOrder = 0;
+        for (const lesson of chapter.lessons) {
+          const insertedLesson = await db.query<{ id: string }>(
+            `INSERT INTO school_book_lessons (book_id, chapter_id, title, order_index, content)
+             VALUES ($1, $2, $3, $4, '') RETURNING id`,
+            [id, chapterId, lesson.title, lessonOrder],
+          );
+          lessonOrder += 1;
+          const lessonId = insertedLesson.rows[0]!.id;
+          const chunks = await rebuildLessonChunks(deps, actor.id, book, chapterId, lessonId, lesson.content, null);
+          await db.query(`UPDATE school_book_lessons SET content = $2, updated_at = now() WHERE id = $1`, [
+            lessonId,
+            lesson.content,
+          ]);
+          lessonCount += 1;
+          chunkCount += chunks;
+        }
+      }
+
+      const version = await snapshotBookVersion(db, id, actor.id, `book.import: ${request.adminReason}`);
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "school.book.import",
+        entity: "school_book",
+        entityId: id,
+        diff: {
+          filename: file.filename,
+          format: parsed.format,
+          chapters: chapterCount,
+          lessons: lessonCount,
+          chunks: chunkCount,
+          version,
+          adminReason: request.adminReason,
+        },
+        ip: request.ip,
+      });
+      return reply.code(201).send({
+        bookId: id,
+        format: parsed.format,
+        chapters: chapterCount,
+        lessons: lessonCount,
+        chunks: chunkCount,
+        version,
       });
     },
   );

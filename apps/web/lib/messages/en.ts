@@ -2900,6 +2900,12 @@ export const messages: Messages = {
     adminBookFields: "Book details",
     adminNoPermission: "Your admin role does not have access to this section.",
     adminContentSensitive: "On save, lesson text is chunked and embedded when embeddings are available.",
+    adminImportTitle: "Import a file and build chapters automatically",
+    adminImportHint: "Upload a PDF, JSON, Markdown or HTML file. Chapters and lessons are built from headings, ordered, chunked and saved automatically.",
+    adminImportFileLabel: "Input file (PDF, JSON, MD, HTML)",
+    adminImportButton: "Import file",
+    adminImportPick: "Select a file first.",
+    adminImportDone: "Import complete: {chapters} chapters and {lessons} lessons created.",
   },
   notFoundPage: {
     title: "Page not found",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -122,6 +122,9 @@ export function SchoolPanel() {
   const [chapterTitle, setChapterTitle] = useState("");
   const [lessonDraft, setLessonDraft] = useState({ chapterId: "", title: "", content: "" });
   const [editingLesson, setEditingLesson] = useState<{ id: string; title: string; content: string } | null>(null);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   function headers(extra: Record<string, string> = {}): Record<string, string> {
     return { "X-Admin-Reason": encodeHeaderValue(reason.trim()), ...extra };
@@ -333,6 +336,37 @@ export function SchoolPanel() {
       setError(errorMessage(lessonError, m.common.error));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function importIntoBook() {
+    if (!selectedId || !requireReason()) return;
+    if (!importFile) {
+      setError(t.adminImportPick);
+      return;
+    }
+    setImportBusy(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append("file", importFile);
+      const result = await apiFetch<{ chapters: number; lessons: number; chunks: number }>(
+        `/admin/school/books/${selectedId}/import`,
+        { method: "POST", headers: headers(), form },
+      );
+      setImportFile(null);
+      if (importInputRef.current) importInputRef.current.value = "";
+      toast(
+        t.adminImportDone
+          .replace("{chapters}", String(result.chapters))
+          .replace("{lessons}", String(result.lessons)),
+        "success",
+      );
+      await Promise.all([loadList(), loadDetail(selectedId)]);
+    } catch (importError) {
+      setError(errorMessage(importError, m.common.error));
+    } finally {
+      setImportBusy(false);
     }
   }
 
@@ -644,6 +678,27 @@ export function SchoolPanel() {
                       {t.adminAddChapter}
                     </Button>
                   </div>
+                </div>
+              </section>
+
+              <section className="border-t border-border/70 pt-4">
+                <h3 className="text-sm font-extrabold text-text">{t.adminImportTitle}</h3>
+                <p className="mt-1 text-[11px] text-text-muted">{t.adminImportHint}</p>
+                <div className="mt-3 flex flex-wrap items-end gap-3">
+                  <label className="min-w-[240px] flex-1 text-sm font-semibold text-text">
+                    {t.adminImportFileLabel}
+                    <input
+                      ref={importInputRef}
+                      type="file"
+                      accept=".pdf,.json,.md,.markdown,.html,.htm,application/pdf,application/json,text/markdown,text/html"
+                      onChange={(event) => setImportFile(event.target.files?.[0] ?? null)}
+                      className="mt-1.5 block w-full cursor-pointer rounded-[11px] border border-border bg-surface-2/45 px-3 py-2 text-xs text-text file:me-3 file:rounded-lg file:border-0 file:bg-primary-soft file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary focus:border-primary focus:outline-none"
+                    />
+                  </label>
+                  <Button size="sm" loading={importBusy} onClick={() => void importIntoBook()}>
+                    <Icon name="upload" size={14} />
+                    {t.adminImportButton}
+                  </Button>
                 </div>
               </section>
 
