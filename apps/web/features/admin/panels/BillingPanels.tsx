@@ -365,7 +365,7 @@ export function PaymentsPanel() {
         </div>
       </div>
 
-      <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-4 grid grid-cols-2 gap-2 xl:grid-cols-4">
         <SummaryTile
           label={m.admin.paymentSummaryVerified}
           value={formatToman(summary?.verifiedAmountRial ?? 0, locale, m.common.toman)}
@@ -925,7 +925,7 @@ export function OrdersPanel() {
         </div>
       </div>
 
-      <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-4 grid grid-cols-2 gap-2 xl:grid-cols-4">
         <SummaryTile
           label={m.admin.orderSummaryTotal}
           value={formatToman(summary?.totalAmountRial ?? 0, locale, m.common.toman)}
@@ -1461,7 +1461,7 @@ export function CouponsPanel() {
         </div>
       </div>
 
-      <div className="mt-4 grid gap-2 sm:grid-cols-3">
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
         <SummaryTile
           label={m.admin.couponSummaryActive}
           value={formatNumber(statusCount("active"), locale)}
@@ -1960,7 +1960,7 @@ export function RefundsPanel({ currentUserId }: { currentUserId: string | null }
 
       <p className="mt-2 max-w-2xl text-xs leading-6 text-text-muted">{m.admin.refundFourEyesHint}</p>
 
-      <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-4 grid grid-cols-2 gap-2 xl:grid-cols-4">
         <SummaryTile
           label={m.admin.refundSummaryRequested}
           value={formatToman(summary?.requestedAmountRial ?? 0, locale, m.common.toman)}
@@ -2582,7 +2582,7 @@ export function PlansPanel() {
         </div>
       </Card>
 
-      <div className="mt-4 grid gap-2 sm:grid-cols-3">
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
         <SummaryTile
           label={m.admin.plansSummaryPlans}
           value={formatNumber(items.length, locale)}

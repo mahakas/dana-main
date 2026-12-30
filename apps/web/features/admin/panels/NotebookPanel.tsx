@@ -96,7 +96,7 @@ export function NotebookPanel() {
             <h2 id="notebook-totals" className="mb-2.5 text-sm font-extrabold text-text">
               {t.totalsTitle}
             </h2>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
               <StatCard label={t.notes} value={stats.notes} icon="bookmark" />
               <StatCard label={t.activeUsers} value={stats.activeUsers} icon="users" />
               <StatCard label={t.folders} value={stats.folders} icon="layers" />
@@ -108,7 +108,7 @@ export function NotebookPanel() {
             <h2 id="notebook-activity" className="mb-2.5 text-sm font-extrabold text-text">
               {t.activityTitle}
             </h2>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
               <StatCard label={t.notes7d} value={stats.notes7d} hint={t.last7} icon="clock" />
               <StatCard label={t.notes30d} value={stats.notes30d} hint={t.last30} icon="clock" />
               <StatCard label={t.edited7d} value={stats.edited7d} hint={t.last7} icon="refresh" />
@@ -120,7 +120,7 @@ export function NotebookPanel() {
             <h2 id="notebook-housekeeping" className="mb-2.5 text-sm font-extrabold text-text">
               {t.housekeepingTitle}
             </h2>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
               <StatCard label={t.revisions} value={stats.revisions} icon="layers" />
               <StatCard label={t.links} value={stats.links} icon="layers" />
               <StatCard label={t.trashedNotes} value={stats.trashedNotes} hint={t.trashedHint} icon="file" />

@@ -222,7 +222,7 @@ function AdminConsole() {
   const activeTab = adminTabs.find((item) => item.value === tab);
 
   return (
-    <div className="min-h-dvh bg-bg">
+    <div className="admin-scope min-h-dvh bg-bg">
       <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 bg-app-glow" />
 
       <header
@@ -243,7 +243,7 @@ function AdminConsole() {
                 <Icon name="menu" size={20} />
               </button>
             ) : null}
-            <Logo />
+            <Logo className="min-h-12" />
             <span className="hidden rounded-full border border-primary/25 bg-primary-soft px-3 py-0.5 text-[11px] font-bold text-link sm:inline">
               {m.admin.title}
             </span>

@@ -105,14 +105,14 @@ export function AdminOverviewPanel({ tabHref }: { tabHref: (tab: AdminTab) => st
         ) : null}
 
         {loading && !data ? (
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-busy="true">
+          <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4" aria-busy="true">
             {Array.from({ length: 4 }, (_, index) => (
               <div key={index} className="h-24 animate-pulse rounded-[14px] bg-surface-2" />
             ))}
           </div>
         ) : data ? (
           <>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
               <StatCard
                 icon="users"
                 label={m.admin.overviewUsers}

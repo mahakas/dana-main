@@ -243,6 +243,22 @@
       padding-bottom: 0;
     }
   }
+
+  /* پنل مدیر در موبایل: هدف لمسی دست‌کم ۴۴ پیکسل برای فیلترها، جست‌وجو، چیپ‌ها و چک‌باکس‌ها */
+  @media (max-width: 639px) {
+    .admin-scope :where(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, button, a) {
+      min-height: 44px;
+    }
+
+    .admin-scope :where(label:has(> input[type="checkbox"]), label:has(> input[type="radio"])) {
+      min-height: 44px;
+    }
+
+    .admin-scope :where(input[type="checkbox"], input[type="radio"]) {
+      width: 1.25rem;
+      height: 1.25rem;
+    }
+  }
 }
 
 @layer utilities {

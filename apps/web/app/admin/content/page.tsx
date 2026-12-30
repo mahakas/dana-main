@@ -766,12 +766,12 @@ export default function AdminContentPage() {
   }
 
   return (
-    <div className="relative min-h-dvh overflow-hidden bg-bg">
+    <div className="admin-scope relative min-h-dvh overflow-hidden bg-bg">
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-app-glow opacity-80" />
       <header className="sticky top-0 z-30 border-b border-border/70 bg-bg/75 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-6">
           <div className="flex items-center gap-3">
-            <Logo />
+            <Logo className="min-h-12" />
             <span className="inline-flex items-center gap-1.5 rounded-full border border-iris/25 bg-iris-soft px-3 py-0.5 text-[11px] font-semibold text-text">
               <Icon name="shield" size={12} className="text-iris" />
               {m.contentAdmin.title}
