@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { useMessages } from "@/lib/locale-context";
@@ -12,20 +13,19 @@ export function LogoMark({
   /** sm برای آواتار پیام‌ها، md برای هدر/سایدبار، lg برای کارت‌های شاخص مانند خوش‌آمد چت */
   size?: "sm" | "md" | "lg";
 }) {
-  const m = useMessages();
   return (
     <span
       aria-hidden
       className={cn(
-        "relative grid shrink-0 place-items-center overflow-hidden bg-gradient-to-br from-primary via-[rgb(var(--primary-hover))] to-iris font-extrabold text-white shadow-glow",
-        size === "lg" && "h-16 w-16 rounded-[22px] text-2xl",
-        size === "md" && "h-10 w-10 rounded-[13px] text-base",
-        size === "sm" && "h-8 w-8 rounded-[10px] text-xs",
+        "relative grid shrink-0 place-items-center overflow-hidden rounded-[13px] shadow-glow",
+        size === "lg" && "h-16 w-16 rounded-[22px]",
+        size === "md" && "h-10 w-10",
+        size === "sm" && "h-8 w-8 rounded-[10px]",
         className,
       )}
     >
-      <span className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.35),transparent_55%)]" />
-      <span className="relative">{m.common.appName.charAt(0)}</span>
+      {/* نشان رسمی دانا (کتاب باز + جرقهٔ طلایی) روی تایل گرادیان برند */}
+      <Image src="/brand/dana-logo.svg" alt="" width={128} height={128} className="h-full w-full" priority={size === "lg"} />
     </span>
   );
 }

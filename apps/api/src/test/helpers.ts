@@ -156,15 +156,21 @@ export function fakeMediaQueue(): FakeMediaQueue {
 
 export interface FakeContentQueue extends ContentQueue {
   examImports: string[];
+  schoolImports: string[];
 }
 
 /** صف محتوای جعلی برای تست‌های ایمپورت آرشیو (فاز ۹). */
 export function fakeContentQueue(): FakeContentQueue {
   const examImports: string[] = [];
+  const schoolImports: string[] = [];
   return {
     examImports,
+    schoolImports,
     async enqueueExamImport(jobId) {
       examImports.push(jobId);
+    },
+    async enqueueSchoolImport(jobId) {
+      schoolImports.push(jobId);
     },
     async close() {},
   };

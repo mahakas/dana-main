@@ -99,12 +99,22 @@ export interface SchoolDashboard {
   limits: { note: string; masteryPolicy: string };
 }
 
+export interface SchoolImageRef {
+  assetId: string;
+  originalPath: string;
+  alt: string;
+  caption: string;
+  page: number | null;
+  contentUrl: string;
+}
+
 export interface SchoolLesson {
   id: string;
   chapterId: string;
   title: string;
   orderIndex: number;
   contentLength: number;
+  images?: SchoolImageRef[];
   mastery: SchoolMastery;
   progress: {
     lastStudiedAt: string | null;
@@ -132,16 +142,21 @@ export interface SchoolBookDetail {
 }
 
 export interface SchoolChatSource {
-  index: number;
-  chunkId: string;
+  type?: "image";
+  index?: number;
+  chunkId?: string;
   bookId: string;
-  bookTitle: string;
-  edition: string;
-  chapterId: string;
-  chapterTitle: string;
-  lessonId: string;
-  lessonTitle: string;
+  bookTitle?: string;
+  edition?: string;
+  chapterId?: string;
+  chapterTitle?: string;
+  lessonId?: string;
+  lessonTitle?: string;
   page?: number;
+  assetId?: string;
+  alt?: string;
+  caption?: string;
+  contentUrl?: string;
 }
 
 export interface SchoolChatMessage {

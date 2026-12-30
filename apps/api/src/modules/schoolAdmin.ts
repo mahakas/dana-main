@@ -1,17 +1,17 @@
-import { chunkText, sanitizeModelOutput } from "@dana/ai";
+import { sanitizeModelOutput } from "@dana/ai";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { RouteDeps } from "../app.js";
 import { writeAudit } from "../lib/audit.js";
 import { currentUser } from "../lib/auth.js";
-import { embedTextsForStorage } from "../lib/embeddings.js";
 import { isUniqueViolation } from "../db.js";
 import { badRequest, conflict, notFound, problem } from "../lib/problem.js";
 import { SCHOOL_GRADES, STUDY_BRANCHES } from "../lib/schoolValidation.js";
-import { readChunkTokenSettings } from "../lib/materialProcessing.js";
 import { parseInput } from "../lib/validate.js";
 import { parseSchoolImport } from "../lib/schoolImport.js";
+import { readSettingValue } from "../lib/settings.js";
+import { rebuildLessonChunks, snapshotBookVersion as snapshotBookVersionShared } from "../lib/schoolContent.js";
 
 const Uuid = z.string().uuid("شناسه معتبر نیست");
 const IdParams = z.object({ id: Uuid });
@@ -22,6 +22,12 @@ const ListQuery = z.object({
   q: z.string().trim().max(120).optional(),
   status: z.enum(["all", "draft", "published", "archived"]).default("all"),
   kind: z.enum(["all", "official", "supplementary", "handout", "other"]).default("all"),
+  gradeLevel: z.enum(["all", ...SCHOOL_GRADES]).default("all"),
+  educationPeriod: z.enum(["all", "primary", "lower_secondary", "upper_secondary"]).default("all"),
+  studyBranch: z.enum(["all", ...STUDY_BRANCHES]).default("all"),
+  active: z.enum(["all", "active", "inactive"]).default("all"),
+  subject: z.string().trim().max(80).optional(),
+  edition: z.string().trim().max(40).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -112,6 +118,7 @@ interface AdminBookRow extends Record<string, unknown> {
   license_note: string;
   description: string;
   status: string;
+  is_active: boolean;
   created_by: string | null;
   created_at: string | Date;
   updated_at: string | Date;
@@ -148,6 +155,7 @@ function toAdminBook(row: AdminBookRow) {
     licenseNote: row.license_note,
     description: row.description,
     status: row.status,
+    isActive: row.is_active !== false,
     createdBy: row.created_by,
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
@@ -164,64 +172,9 @@ async function snapshotBookVersion(
   bookId: string,
   actorId: string,
   reason: string,
+  options: { source?: string; protected?: boolean } = {},
 ): Promise<number> {
-  const bookResult = await db.query<AdminBookRow>(`SELECT * FROM school_books WHERE id = $1`, [bookId]);
-  const book = bookResult.rows[0];
-  if (!book) throw notFound("کتاب پیدا نشد.");
-  const nextVersion = book.version + 1;
-  await db.query(`UPDATE school_books SET version = $2, updated_at = now() WHERE id = $1`, [bookId, nextVersion]);
-  const chapters = await db.query(
-    `SELECT id, title, order_index FROM school_book_chapters WHERE book_id = $1 ORDER BY order_index, created_at`,
-    [bookId],
-  );
-  const lessons = await db.query(
-    `SELECT id, chapter_id, title, order_index, content FROM school_book_lessons WHERE book_id = $1 ORDER BY chapter_id, order_index`,
-    [bookId],
-  );
-  await db.query(
-    `INSERT INTO school_book_versions (book_id, version, snapshot, reason, created_by)
-     VALUES ($1, $2, $3::jsonb, $4, $5)
-     ON CONFLICT (book_id, version) DO NOTHING`,
-    [
-      bookId,
-      nextVersion,
-      JSON.stringify({ book: { ...book, version: nextVersion }, chapters: chapters.rows, lessons: lessons.rows }),
-      reason.slice(0, 1000),
-      actorId,
-    ],
-  );
-  return nextVersion;
-}
-
-/**
- * Rebuild lesson chunks in the School-scoped RAG store using the shared chunker
- * and embedding infrastructure. Content edits are governed and versioned; learner
- * mastery/evidence rows are unaffected.
- */
-async function rebuildLessonChunks(
-  deps: RouteDeps,
-  actorId: string,
-  book: { id: string; edition: string },
-  chapterId: string,
-  lessonId: string,
-  content: string,
-  page: number | null,
-): Promise<number> {
-  const clean = sanitizeModelOutput(content);
-  const { maxTokens, overlapTokens } = await readChunkTokenSettings(deps.db);
-  const pieces = chunkText(clean, maxTokens, overlapTokens);
-  if (pieces.length === 0) throw badRequest("متن درس پس از پاک‌سازی خالی است.");
-  const embeddings = await embedTextsForStorage(deps.db, actorId, deps.providers, pieces);
-  await deps.db.query(`DELETE FROM school_book_chunks WHERE lesson_id = $1`, [lessonId]);
-  for (const [index, piece] of pieces.entries()) {
-    await deps.db.query(
-      `INSERT INTO school_book_chunks
-         (book_id, edition, chapter_id, lesson_id, page, idx, content, embedding)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::vector)`,
-      [book.id, book.edition, chapterId, lessonId, page, index, piece, embeddings[index] ?? null],
-    );
-  }
-  return pieces.length;
+  return snapshotBookVersionShared(db, bookId, actorId, reason, options);
 }
 
 export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: RouteDeps): Promise<void> {
@@ -236,21 +189,39 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
         draft: number;
         published: number;
         archived: number;
+        inactive_books: number;
         chapters: number;
         lessons: number;
         chunks: number;
         embedded_chunks: number;
         selected_learners: number;
+        assets_count: number;
+        assets_bytes: string;
+        versions_bytes: string;
+        content_bytes: string;
+        chunks_bytes: string;
+        pending_imports: number;
+        temp_import_bytes: string;
+        embedding_bytes: string;
       }>(
         `SELECT count(*)::int AS books_total,
                 count(*) FILTER (WHERE status = 'draft')::int AS draft,
                 count(*) FILTER (WHERE status = 'published')::int AS published,
                 count(*) FILTER (WHERE status = 'archived')::int AS archived,
-                (SELECT count(*)::int FROM school_book_chapters) AS chapters,
-                (SELECT count(*)::int FROM school_book_lessons) AS lessons,
+                count(*) FILTER (WHERE is_active = false)::int AS inactive_books,
+                (SELECT count(*)::int FROM school_book_chapters WHERE archived_at IS NULL AND staging_job_id IS NULL) AS chapters,
+                (SELECT count(*)::int FROM school_book_lessons WHERE archived_at IS NULL AND staging_job_id IS NULL) AS lessons,
                 (SELECT count(*)::int FROM school_book_chunks) AS chunks,
                 (SELECT count(*)::int FROM school_book_chunks WHERE embedding IS NOT NULL)::int AS embedded_chunks,
-                (SELECT count(DISTINCT user_id)::int FROM learner_school_books WHERE removed_at IS NULL)::int AS selected_learners
+                (SELECT count(DISTINCT user_id)::int FROM learner_school_books WHERE removed_at IS NULL)::int AS selected_learners,
+                (SELECT count(*)::int FROM school_book_assets WHERE status = 'ready') AS assets_count,
+                (SELECT COALESCE(sum(size_bytes), 0)::bigint::text FROM school_book_assets WHERE status = 'ready') AS assets_bytes,
+                (SELECT COALESCE(sum(octet_length(snapshot::text)), 0)::bigint::text FROM school_book_versions) AS versions_bytes,
+                (SELECT COALESCE(sum(octet_length(content)), 0)::bigint::text FROM school_book_lessons WHERE archived_at IS NULL AND staging_job_id IS NULL) AS content_bytes,
+                (SELECT COALESCE(sum(octet_length(content)), 0)::bigint::text FROM school_book_chunks) AS chunks_bytes,
+                (SELECT count(*)::int FROM school_import_jobs WHERE status IN ('preview_ready','awaiting_approval','queued','processing')) AS pending_imports,
+                (SELECT COALESCE(sum(source_bytes), 0)::bigint::text FROM school_import_jobs WHERE source_key IS NOT NULL AND cleanup_status = 'none' AND status <> 'completed') AS temp_import_bytes,
+                (SELECT COALESCE(sum(pg_column_size(embedding)), 0)::bigint::text FROM school_book_chunks WHERE embedding IS NOT NULL) AS embedding_bytes
            FROM school_books`,
       );
       const audit = await db.query(
@@ -259,7 +230,46 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
           WHERE a.action LIKE 'school.%'
           ORDER BY a.created_at DESC LIMIT 30`,
       );
-      return reply.send({ counts: counts.rows[0], recentAudit: audit.rows });
+      const raw = counts.rows[0];
+      const quotaMb = await readSettingValue(db, "school_storage_quota_mb");
+      const assetBytes = Number(raw?.assets_bytes ?? 0);
+      const tempImportBytes = Number(raw?.temp_import_bytes ?? 0);
+      const storageUsedBytes = assetBytes + tempImportBytes;
+      const quotaBytes = quotaMb * 1024 * 1024;
+      const storage = {
+        assetsCount: raw?.assets_count ?? 0,
+        assetBytes,
+        tempImportBytes,
+        storageUsedBytes,
+        quotaBytes,
+        quotaPercent: quotaBytes > 0 ? Math.min(100, Math.round((storageUsedBytes / quotaBytes) * 100)) : 0,
+        nearQuota: quotaBytes > 0 && storageUsedBytes >= quotaBytes * 0.9,
+        estimated: {
+          contentBytes: Number(raw?.content_bytes ?? 0),
+          chunksBytes: Number(raw?.chunks_bytes ?? 0),
+          versionsBytes: Number(raw?.versions_bytes ?? 0),
+          embeddingBytes: Number(raw?.embedding_bytes ?? 0),
+        },
+        note: "حجم Storage تصاویر و ZIPهای موقت اندازه‌گیری واقعی از رکوردهاست؛ متن/تکه/نسخه/embedding از اندازهٔ واقعی ستون‌ها در DB محاسبه می‌شود (بدون سربار ایندکس).",
+      };
+      return reply.send({
+        counts: {
+          books_total: raw?.books_total ?? 0,
+          draft: raw?.draft ?? 0,
+          published: raw?.published ?? 0,
+          archived: raw?.archived ?? 0,
+          inactive_books: raw?.inactive_books ?? 0,
+          chapters: raw?.chapters ?? 0,
+          lessons: raw?.lessons ?? 0,
+          chunks: raw?.chunks ?? 0,
+          embedded_chunks: raw?.embedded_chunks ?? 0,
+          selected_learners: raw?.selected_learners ?? 0,
+          assets_count: raw?.assets_count ?? 0,
+          pending_imports: raw?.pending_imports ?? 0,
+        },
+        storage,
+        recentAudit: audit.rows,
+      });
     },
   );
 
@@ -278,6 +288,27 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
         params.push(query.kind);
         where.push(`b.kind = $${params.length}`);
       }
+      if (query.gradeLevel !== "all") {
+        params.push(query.gradeLevel);
+        where.push(`b.grade_level = $${params.length}`);
+      }
+      if (query.educationPeriod !== "all") {
+        params.push(query.educationPeriod);
+        where.push(`b.education_period = $${params.length}`);
+      }
+      if (query.studyBranch !== "all") {
+        params.push(query.studyBranch);
+        where.push(`b.study_branch = $${params.length}`);
+      }
+      if (query.active !== "all") where.push(query.active === "active" ? "b.is_active = true" : "b.is_active = false");
+      if (query.subject) {
+        params.push(`%${query.subject}%`);
+        where.push(`b.subject ILIKE $${params.length}`);
+      }
+      if (query.edition) {
+        params.push(query.edition);
+        where.push(`b.edition = $${params.length}`);
+      }
       if (query.q) {
         params.push(`%${query.q}%`);
         const like = `$${params.length}`;
@@ -291,8 +322,8 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
       const offsetParam = params.length + 2;
       const result = await db.query<AdminBookRow>(
         `SELECT b.*,
-                (SELECT count(*)::int FROM school_book_chapters c WHERE c.book_id = b.id) AS chapter_count,
-                (SELECT count(*)::int FROM school_book_lessons l WHERE l.book_id = b.id) AS lesson_count,
+                (SELECT count(*)::int FROM school_book_chapters c WHERE c.book_id = b.id AND c.archived_at IS NULL AND c.staging_job_id IS NULL) AS chapter_count,
+                (SELECT count(*)::int FROM school_book_lessons l WHERE l.book_id = b.id AND l.archived_at IS NULL AND l.staging_job_id IS NULL) AS lesson_count,
                 (SELECT count(*)::int FROM school_book_chunks k WHERE k.book_id = b.id) AS chunk_count,
                 count(*) OVER()::int AS filtered_total
            FROM school_books b
@@ -331,27 +362,43 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
       const book = bookResult.rows[0];
       if (!book) throw notFound("کتاب پیدا نشد.");
       const chapters = await db.query<{
-        id: string; title: string; order_index: number; archived_at: string | Date | null;
+        id: string; title: string; order_index: number; archived_at: string | Date | null; is_active: boolean;
       }>(
-        `SELECT id, title, order_index, archived_at FROM school_book_chapters
-          WHERE book_id = $1 ORDER BY order_index, created_at`,
+        `SELECT id, title, order_index, archived_at, is_active FROM school_book_chapters
+          WHERE book_id = $1 AND staging_job_id IS NULL AND archived_at IS NULL ORDER BY order_index, created_at`,
         [id],
       );
       const lessons = await db.query<{
         id: string; chapter_id: string; title: string; order_index: number;
-        content: string; archived_at: string | Date | null;
+        content: string; archived_at: string | Date | null; is_active: boolean; page: number | null;
         chunk_count: number; embedded_count: number;
       }>(
-        `SELECT l.id, l.chapter_id, l.title, l.order_index, l.content, l.archived_at,
+        `SELECT l.id, l.chapter_id, l.title, l.order_index, l.content, l.archived_at, l.is_active, l.page,
                 (SELECT count(*)::int FROM school_book_chunks k WHERE k.lesson_id = l.id) AS chunk_count,
                 (SELECT count(*)::int FROM school_book_chunks k WHERE k.lesson_id = l.id AND k.embedding IS NOT NULL) AS embedded_count
-           FROM school_book_lessons l WHERE l.book_id = $1 ORDER BY l.chapter_id, l.order_index, l.created_at`,
+           FROM school_book_lessons l WHERE l.book_id = $1 AND l.staging_job_id IS NULL AND l.archived_at IS NULL
+          ORDER BY l.chapter_id, l.order_index, l.created_at`,
+        [id],
+      );
+      const lessonAssets = await db.query<{
+        lesson_id: string; asset_id: string; original_path: string; link_path: string; alt: string;
+        caption: string; page: number | null; mime_type: string; size_bytes: string | number;
+        width: number | null; height: number | null; sha256: string;
+      }>(
+        `SELECT la.lesson_id, la.asset_id, a.original_path, la.original_path AS link_path, la.alt,
+                la.caption, la.page, a.mime_type, a.size_bytes, a.width, a.height, a.sha256
+           FROM school_lesson_assets la
+           JOIN school_book_assets a ON a.id = la.asset_id
+           JOIN school_book_lessons l ON l.id = la.lesson_id
+          WHERE l.book_id = $1 AND a.status = 'ready' AND l.staging_job_id IS NULL
+          ORDER BY la.lesson_id, la.order_index`,
         [id],
       );
       const versions = await db.query(
-        `SELECT v.version, v.reason, v.created_at, v.created_by, u.name AS created_by_name
+        `SELECT v.version, v.reason, v.created_at, v.created_by, u.name AS created_by_name,
+                v.protected, v.source, octet_length(v.snapshot::text) AS size_bytes
            FROM school_book_versions v LEFT JOIN users u ON u.id = v.created_by
-          WHERE v.book_id = $1 ORDER BY v.version DESC LIMIT 30`,
+          WHERE v.book_id = $1 ORDER BY v.version DESC LIMIT 50`,
         [id],
       );
       return reply.send({
@@ -361,6 +408,7 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
           title: row.title,
           orderIndex: row.order_index,
           archivedAt: toIso(row.archived_at),
+          isActive: row.is_active !== false,
           lessons: lessons.rows
             .filter((lesson) => lesson.chapter_id === row.id)
             .map((lesson) => ({
@@ -369,9 +417,27 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
               title: lesson.title,
               orderIndex: lesson.order_index,
               content: lesson.content,
+              page: lesson.page,
               archivedAt: toIso(lesson.archived_at),
+              isActive: lesson.is_active !== false,
               chunkCount: lesson.chunk_count,
               embeddedCount: lesson.embedded_count,
+              assets: lessonAssets.rows
+                .filter((asset) => asset.lesson_id === lesson.id)
+                .map((asset) => ({
+                  id: asset.asset_id,
+                  originalPath: asset.original_path,
+                  linkPath: asset.link_path,
+                  alt: asset.alt,
+                  caption: asset.caption,
+                  page: asset.page,
+                  mimeType: asset.mime_type,
+                  sizeBytes: Number(asset.size_bytes),
+                  width: asset.width,
+                  height: asset.height,
+                  sha256: asset.sha256,
+                  contentUrl: `/admin/school/assets/${asset.asset_id}/content`,
+                })),
             })),
         })),
         versions: versions.rows.map((row: Record<string, unknown>) => ({
@@ -380,6 +446,9 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
           createdAt: toIso(row.created_at),
           createdBy: row.created_by,
           createdByName: row.created_by_name,
+          protected: row.protected === true,
+          source: row.source,
+          sizeBytes: Number(row.size_bytes ?? 0),
         })),
       });
     },
@@ -515,7 +584,7 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
           WHERE id = $1`,
         [id],
       );
-      const version = await snapshotBookVersion(db, id, actor.id, `publish: ${body.reason}`);
+      const version = await snapshotBookVersion(db, id, actor.id, `publish: ${body.reason}`, { source: "publish", protected: true });
       await writeAudit(db, {
         actorId: actor.id,
         action: "school.book.publish",
@@ -580,6 +649,34 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
         ip: request.ip,
       });
       return reply.send({ id, status: "draft", reason: body.reason });
+    },
+  );
+
+  /** حذف نرم کتاب: بایگانی + غیرفعال‌سازی؛ سوابق یادگیری دست‌نخورده می‌ماند. */
+  app.delete(
+    "/v1/admin/school/books/:id",
+    { preHandler: [app.authenticate, app.requireAdmin("school.archive")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const { id } = parseInput(BookIdParams, request.params);
+      const body = parseInput(ReasonSchema, request.body ?? {});
+      const existing = await db.query<AdminBookRow>(`SELECT * FROM school_books WHERE id = $1`, [id]);
+      const book = existing.rows[0];
+      if (!book) throw notFound("کتاب پیدا نشد.");
+      if (book.status === "archived") throw conflict("این کتاب از قبل حذف یا بایگانی شده است.");
+      await db.query(
+        `UPDATE school_books SET status = 'archived', archived_at = now(), is_active = false, updated_at = now() WHERE id = $1`,
+        [id],
+      );
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "school.book.delete",
+        entity: "school_book",
+        entityId: id,
+        diff: { previousStatus: book.status, softDelete: true, reason: body.reason, adminReason: request.adminReason },
+        ip: request.ip,
+      });
+      return reply.send({ id, status: "archived", deleted: true, soft: true, reason: body.reason });
     },
   );
 
@@ -658,6 +755,34 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
         title: updated.rows[0]!.title,
         orderIndex: updated.rows[0]!.order_index,
       });
+    },
+  );
+
+  app.delete(
+    "/v1/admin/school/chapters/:id",
+    { preHandler: [app.authenticate, app.requireAdmin("school.write")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const { id } = parseInput(IdParams, request.params);
+      const updated = await db.query<{ book_id: string; title: string }>(
+        `UPDATE school_book_chapters c
+            SET archived_at = now(), is_active = false, updated_at = now()
+           FROM school_books b
+          WHERE c.id = $1 AND b.id = c.book_id AND b.status <> 'archived' AND c.archived_at IS NULL
+          RETURNING c.book_id, c.title`,
+        [id],
+      );
+      const row = updated.rows[0];
+      if (!row) throw notFound("فصل پیدا نشد یا قبلاً حذف شده است.");
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "school.chapter.delete",
+        entity: "school_book",
+        entityId: row.book_id,
+        diff: { chapterId: id, title: row.title, softDelete: true, adminReason: request.adminReason },
+        ip: request.ip,
+      });
+      return reply.send({ id, deleted: true, soft: true });
     },
   );
 
@@ -785,6 +910,9 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
         });
       }
 
+      reply.header("Deprecation", "true");
+      reply.header("Sunset", "Wed, 31 Mar 2027 00:00:00 GMT");
+      reply.header("Warning", '299 - "مسیر قدیمی ایمپورت تک‌فایل؛ از /v1/admin/school/imports با پیش‌نمایش استفاده کنید."');
       const parsed = await parseSchoolImport({ filename: file.filename, buffer });
       const prepared = parsed.chapters
         .map((chapter) => ({
@@ -924,6 +1052,34 @@ export async function registerSchoolAdminRoutes(app: FastifyInstance, deps: Rout
         chunkCount,
         version,
       });
+    },
+  );
+
+  app.delete(
+    "/v1/admin/school/lessons/:id",
+    { preHandler: [app.authenticate, app.requireAdmin("school.write")] },
+    async (request, reply) => {
+      const actor = currentUser(request);
+      const { id } = parseInput(IdParams, request.params);
+      const updated = await db.query<{ book_id: string; title: string }>(
+        `UPDATE school_book_lessons l
+            SET archived_at = now(), is_active = false, updated_at = now()
+           FROM school_books b
+          WHERE l.id = $1 AND b.id = l.book_id AND b.status <> 'archived' AND l.archived_at IS NULL
+          RETURNING l.book_id, l.title`,
+        [id],
+      );
+      const row = updated.rows[0];
+      if (!row) throw notFound("درس پیدا نشد یا قبلاً حذف شده است.");
+      await writeAudit(db, {
+        actorId: actor.id,
+        action: "school.lesson.delete",
+        entity: "school_book",
+        entityId: row.book_id,
+        diff: { lessonId: id, title: row.title, softDelete: true, adminReason: request.adminReason },
+        ip: request.ip,
+      });
+      return reply.send({ id, deleted: true, soft: true });
     },
   );
 }

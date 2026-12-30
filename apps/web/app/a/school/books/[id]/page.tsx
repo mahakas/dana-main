@@ -12,9 +12,24 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { apiFetch } from "@/lib/api";
+import { SchoolImage } from "@/components/school/SchoolImage";
 import { errorMessage, formatDate, formatNumber, formatPercent } from "@/lib/format";
 import { useLocale, useMessages } from "@/lib/locale-context";
-import type { SchoolBookDetail, SchoolMasteryStatus } from "@/lib/school-types";
+import type { SchoolBookDetail, SchoolImageRef, SchoolMasteryStatus } from "@/lib/school-types";
+
+interface LessonView {
+  lesson: {
+    id: string;
+    bookId: string;
+    chapterId: string;
+    chapterTitle: string;
+    title: string;
+    content: string;
+    page: number | null;
+    orderIndex: number;
+  };
+  images: SchoolImageRef[];
+}
 
 export default function SchoolBookPage() {
   const m = useMessages();
@@ -28,6 +43,8 @@ export default function SchoolBookPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<LessonView | null>(null);
+  const [viewerLoading, setViewerLoading] = useState<string | null>(null);
 
   async function load() {
     if (!bookId) return;
@@ -101,6 +118,19 @@ export default function SchoolBookPage() {
     } catch (threadError) {
       setActionError(errorMessage(threadError, m.common.error));
       setBusy(null);
+    }
+  }
+
+  async function openLesson(lessonId: string) {
+    setViewerLoading(lessonId);
+    setActionError(null);
+    try {
+      const result = await apiFetch<LessonView>(`/school/books/${bookId}/lessons/${lessonId}`);
+      setViewer(result);
+    } catch (viewError) {
+      setActionError(errorMessage(viewError, m.common.error));
+    } finally {
+      setViewerLoading(null);
     }
   }
 
@@ -261,6 +291,15 @@ export default function SchoolBookPage() {
                         <div className="flex flex-wrap gap-2">
                           <Button
                             size="sm"
+                            variant="ghost"
+                            loading={viewerLoading === lesson.id}
+                            onClick={() => void openLesson(lesson.id)}
+                          >
+                            <Icon name="book" size={15} />
+                            {t.studentViewLesson}
+                          </Button>
+                          <Button
+                            size="sm"
                             variant="secondary"
                             loading={busy === lesson.id}
                             onClick={() =>
@@ -292,6 +331,40 @@ export default function SchoolBookPage() {
             ))}
           </div>
         )}
+
+        {viewer ? (
+          <Card className="p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <CardTitle>{viewer.lesson.title}</CardTitle>
+                <CardDescription>
+                  {viewer.lesson.chapterTitle}
+                  {viewer.lesson.page ? ` · ${t.adminOrder}: ${formatNumber(viewer.lesson.page, locale)}` : ""}
+                </CardDescription>
+              </div>
+              <Button size="sm" variant="ghost" onClick={() => setViewer(null)}>
+                {t.adminClose}
+              </Button>
+            </div>
+            <div className="mt-4 whitespace-pre-wrap text-sm leading-8 text-text">{viewer.lesson.content}</div>
+            {viewer.images.length > 0 ? (
+              <div className="mt-5 border-t border-border/70 pt-4">
+                <p className="text-xs font-extrabold text-text">{t.studentLessonImages}</p>
+                <div className="mt-3 flex flex-wrap gap-4">
+                  {viewer.images.map((image) => (
+                    <SchoolImage
+                      key={image.assetId}
+                      src={image.contentUrl}
+                      alt={image.alt}
+                      caption={image.caption}
+                      className="max-w-full sm:max-w-[320px]"
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </Card>
+        ) : null}
 
         {detail.quizzes.length > 0 ? (
           <Card className="p-4 sm:p-5">

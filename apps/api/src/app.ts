@@ -69,6 +69,7 @@ import { registerPodcastRoutes } from "./modules/podcasts.js";
 import { registerQuizRoutes } from "./modules/quizzes.js";
 import { registerSchoolRoutes } from "./modules/school.js";
 import { registerSchoolAdminRoutes } from "./modules/schoolAdmin.js";
+import { registerSchoolResourceRoutes } from "./modules/schoolResources.js";
 import { registerTeacherRoutes } from "./modules/teacher.js";
 import { registerSupportRoutes } from "./modules/support.js";
 import { registerWhiteboardRoutes } from "./modules/whiteboards.js";
@@ -430,6 +431,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   await registerAdminAiRoutes(app, deps);
   await registerAdminContentRoutes(app, deps);
   await registerSchoolAdminRoutes(app, deps);
+  await registerSchoolResourceRoutes(app, deps);
   await registerCounselRoutes(app, deps);
   await registerVideoLibraryRoutes(app, deps);
   await registerVideoAiRoutes(app, deps);

@@ -11,6 +11,7 @@ import { Icon } from "@/components/ui/Icon";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { ChatActionButton, ChatBubble } from "@/components/chat/ChatBubble";
+import { SchoolImage } from "@/components/school/SchoolImage";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { Composer } from "@/components/chat/Composer";
 import { MessageFeedback } from "@/components/chat/MessageFeedback";
@@ -58,12 +59,39 @@ function parseDonePayload(data: string): SchoolDonePayload {
 }
 
 function toChatSources(sources: SchoolChatSource[]): ChatSource[] {
-  return sources.map((source) => ({
-    index: source.index,
-    materialId: source.lessonId || source.bookId,
-    title: source.lessonTitle ? `${source.bookTitle} — ${source.lessonTitle}` : source.bookTitle,
-    ...(source.page ? { page: source.page } : {}),
-  }));
+  return sources
+    .filter((source) => source.type !== "image" && source.index !== undefined)
+    .map((source) => ({
+      index: source.index ?? 0,
+      materialId: source.lessonId || source.bookId,
+      title: source.lessonTitle ? `${source.bookTitle ?? ""} — ${source.lessonTitle}` : (source.bookTitle ?? ""),
+      ...(source.page ? { page: source.page } : {}),
+    }));
+}
+
+/** تصاویر مرتبط با منابع پاسخ؛ فقط تصویرهای درس‌های بازیابی‌شده که API برگردانده است. */
+function SchoolSourceImages({ sources }: { sources: SchoolChatSource[] }) {
+  const images = sources.filter((source) => source.type === "image" && source.assetId && source.contentUrl);
+  if (images.length === 0) return null;
+  const seen = new Set<string>();
+  const unique = images.filter((image) => {
+    if (seen.has(image.assetId!)) return false;
+    seen.add(image.assetId!);
+    return true;
+  });
+  return (
+    <div className="mt-2 flex flex-wrap gap-3">
+      {unique.map((image) => (
+        <SchoolImage
+          key={image.assetId}
+          src={image.contentUrl!}
+          alt={image.alt ?? ""}
+          caption={image.caption}
+          className="max-w-[220px]"
+        />
+      ))}
+    </div>
+  );
 }
 
 export default function SchoolChatPage() {
@@ -755,6 +783,7 @@ export default function SchoolChatPage() {
                     {messages.map((message) => {
                       const isUser = message.role === "user";
                       return (
+                        <div key={message.id}>
                         <ChatBubble
                           key={message.id}
                           role={isUser ? "user" : "assistant"}
@@ -811,6 +840,8 @@ export default function SchoolChatPage() {
                             ) : undefined
                           }
                         />
+                        {!isUser ? <SchoolSourceImages sources={message.sources} /> : null}
+                        </div>
                       );
                     })}
 

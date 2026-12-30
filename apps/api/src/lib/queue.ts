@@ -52,6 +52,7 @@ export interface ExamImportJob {
 
 export interface ContentQueue {
   enqueueExamImport(jobId: string): Promise<void>;
+  enqueueSchoolImport(jobId: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -172,6 +173,15 @@ export function createContentQueue(redisUrl: string): ContentQueue {
     async enqueueExamImport(jobId) {
       await queue.add("exam-import", { jobId } satisfies ExamImportJob, {
         jobId: `exam-import-${jobId}`,
+        attempts: 2,
+        backoff: { type: "exponential", delay: 3_000 },
+        removeOnComplete: true,
+        removeOnFail: { count: 50 },
+      });
+    },
+    async enqueueSchoolImport(jobId) {
+      await queue.add("school-import", { jobId } satisfies ExamImportJob, {
+        jobId: `school-import-${jobId}`,
         attempts: 2,
         backoff: { type: "exponential", delay: 3_000 },
         removeOnComplete: true,

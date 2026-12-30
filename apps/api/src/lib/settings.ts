@@ -1132,6 +1132,32 @@ export const RUNTIME_SETTINGS = {
     descriptionEn:
       "Maximum JSON or Markdown import file size for exam archive content; enforced server-side and capped at 10 MB.",
   },
+  school_import_max_mb: {
+    group: "materials",
+    type: "number",
+    defaultValue: 30,
+    min: 1,
+    max: 100,
+    labelFa: "سقف حجم بستهٔ ایمپورت کتاب مدرسه (مگابایت)",
+    descriptionFa:
+      "حداکثر حجم فایل ZIP یا فایل متنی ورودی برای ایمپورت کتاب مدرسه؛ سمت سرور اعمال می‌شود و سقف بزرگ‌تر از ۱۰۰ مگابایت مجاز نیست.",
+    labelEn: "School book import package size limit (MB)",
+    descriptionEn:
+      "Maximum ZIP or text file size for School book import; enforced server-side and capped at 100 MB.",
+  },
+  school_storage_quota_mb: {
+    group: "materials",
+    type: "number",
+    defaultValue: 2048,
+    min: 64,
+    max: 100000,
+    labelFa: "سهمیهٔ فضای منابع مدرسه (مگابایت)",
+    descriptionFa:
+      "سقف نمایشی مصرف فضای کتاب‌ها و تصاویر مدرسه در پنل مدیریت؛ برای هشدار نزدیک‌شدن به سقف استفاده می‌شود و مانع آپلود نمی‌شود.",
+    labelEn: "School resource storage quota (MB)",
+    descriptionEn:
+      "Soft storage quota shown in the School admin panel for usage warnings; it does not block uploads.",
+  },
   notebook_enabled: {
     group: "learning",
     type: "boolean",

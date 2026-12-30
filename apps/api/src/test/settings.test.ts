@@ -132,6 +132,8 @@ describe("تنظیم‌های زمان‌اجرای ادمین", () => {
       "exam_archive_max_attempts_per_day",
       "content_import_progress_enabled",
       "content_import_max_mb",
+      "school_import_max_mb",
+      "school_storage_quota_mb",
       "notebook_enabled",
       "notebook_max_notes",
       "notebook_export_enabled",

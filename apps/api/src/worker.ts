@@ -9,6 +9,7 @@ import { processOralGradeJob, processPodcastJob, sweepExpiredMedia } from "./lib
 import { loadProviders } from "./lib/providers.js";
 import { createWorkerRedisConnection, CONTENT_QUEUE_NAME, MATERIAL_QUEUE_NAME, MEDIA_QUEUE_NAME } from "./lib/queue.js";
 import { processExamImportJob } from "./lib/contentImport.js";
+import { processSchoolImportJob, reconcileSchoolImportCleanup } from "./lib/schoolImportJobs.js";
 import { createMailer } from "./lib/mailer.js";
 import { readSettingValue } from "./lib/settings.js";
 import { createStorageOps } from "./lib/storage.js";
@@ -90,7 +91,11 @@ const contentWorker = new Worker(
   async (job) => {
     const jobId = (job.data as { jobId?: string } | null)?.jobId;
     if (!jobId) throw new Error("شناسه کار ایمپورت در job نیست");
-    await processExamImportJob(db, jobId);
+    if (job.name === "school-import") {
+      await processSchoolImportJob({ db, providers, storage }, jobId);
+    } else {
+      await processExamImportJob(db, jobId);
+    }
   },
   { connection, concurrency: 1 },
 );
@@ -192,6 +197,10 @@ async function runOutboxStorageCleanup(): Promise<void> {
       console.info(
         `پاک‌سازی outbox storage: دریافت ${summary.claimed}، موفق ${summary.completed}، retry ${summary.retryWait}، ناموفق دائمی ${summary.failedPermanent}`,
       );
+    }
+    const reconciled = await reconcileSchoolImportCleanup(db);
+    if (reconciled > 0) {
+      console.info(`همگام‌سازی پاک‌سازی ایمپورت مدرسه: ${reconciled} کار به‌روزرسانی شد.`);
     }
   } catch (error) {
     console.error(

@@ -16,7 +16,6 @@ import { z } from "zod";
 import type { RouteDeps } from "../app.js";
 import { currentUser } from "../lib/auth.js";
 import { generateJsonWithRetry } from "../lib/aiJson.js";
-import { embedQuestion, toVectorLiteral } from "../lib/embeddings.js";
 import { sampleChunksEvenly } from "../lib/materialContext.js";
 import { badRequest, conflict, forbidden, notFound, problem, resolveProblemLocale, tooManyRequests } from "../lib/problem.js";
 import {
@@ -27,7 +26,8 @@ import {
 } from "../lib/generation-control.js";
 import { isPartialMessage, parseChatAttachmentMaterials } from "../lib/serialize.js";
 import { aiForbiddenTerms, PUBLIC_MODEL_ALIAS } from "../lib/providers.js";
-import { rankRelevantChunks, truncateForPrompt } from "../lib/rag.js";
+import { truncateForPrompt } from "../lib/rag.js";
+import { loadLessonImages, retrieveSchoolChunks } from "../lib/schoolRetrieval.js";
 import { buildSchoolTutorMessages, suggestTeachingStyle } from "../lib/schoolTutor.js";
 import { SCHOOL_PLANNER_VERSION, buildSchoolPlan, dateKeyUtc, type PlanTaskType, type PlannerCalendarItem, type PlannerLessonCandidate, type PlannerRescheduledItem } from "../lib/schoolPlanner.js";
 import { recordAiUsage, releaseQuotaReservation, reserveQuota, secondsUntilTehranMidnight } from "../lib/usage.js";
@@ -287,11 +287,11 @@ async function loadProfile(db: RouteDeps["db"], userId: string) {
 
 async function loadPublishedBook(db: RouteDeps["db"], bookId: string): Promise<SchoolBookRow> {
   const result = await db.query<SchoolBookRow>(
-    `SELECT * FROM school_books WHERE id = $1 AND status = 'published'`,
+    `SELECT * FROM school_books WHERE id = $1 AND status = 'published' AND is_active = true`,
     [bookId],
   );
   const book = result.rows[0];
-  if (!book) throw notFound("کتاب پیدا نشد یا هنوز منتشر نشده است.");
+  if (!book) throw notFound("کتاب پیدا نشد، منتشر نشده یا در دسترس نیست.");
   return book;
 }
 
@@ -317,7 +317,8 @@ async function loadScope(
   if (lessonId) {
     const lesson = await db.query<{ id: string; chapter_id: string; title: string; book_id: string }>(
       `SELECT id, chapter_id, title, book_id FROM school_book_lessons
-        WHERE id = $1 AND book_id = $2 AND archived_at IS NULL`,
+        WHERE id = $1 AND book_id = $2 AND archived_at IS NULL AND staging_job_id IS NULL
+          AND is_active = true`,
       [lessonId, bookId],
     );
     const row = lesson.rows[0];
@@ -328,7 +329,8 @@ async function loadScope(
   }
   if (chapter) {
     const chapterRow = await db.query<{ id: string; title: string }>(
-      `SELECT id, title FROM school_book_chapters WHERE id = $1 AND book_id = $2 AND archived_at IS NULL`,
+      `SELECT id, title FROM school_book_chapters WHERE id = $1 AND book_id = $2 AND archived_at IS NULL
+          AND staging_job_id IS NULL AND is_active = true`,
       [chapter, bookId],
     );
     if (!chapterRow.rows[0]) throw notFound("فصل انتخابی در این کتاب پیدا نشد.");
@@ -470,9 +472,9 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
                 l.chapter_id, c.title AS chapter_title, l.id AS lesson_id,
                 m.status, m.evidence_count, m.mastery_estimate, p.last_studied_at
            FROM learner_school_books s
-           JOIN school_books b ON b.id = s.book_id AND b.status = 'published'
-           JOIN school_book_lessons l ON l.book_id = b.id AND l.archived_at IS NULL
-           JOIN school_book_chapters c ON c.id = l.chapter_id AND c.archived_at IS NULL
+           JOIN school_books b ON b.id = s.book_id AND b.status = 'published' AND b.is_active
+           JOIN school_book_lessons l ON l.book_id = b.id AND l.archived_at IS NULL AND l.staging_job_id IS NULL AND l.is_active
+           JOIN school_book_chapters c ON c.id = l.chapter_id AND c.archived_at IS NULL AND c.staging_job_id IS NULL AND c.is_active
            LEFT JOIN school_mastery m ON m.user_id = s.user_id AND m.scope_type = 'lesson' AND m.scope_id = l.id
            LEFT JOIN learner_lesson_progress p ON p.user_id = s.user_id AND p.lesson_id = l.id
           WHERE s.user_id = $1 AND s.removed_at IS NULL
@@ -552,13 +554,15 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
     const [chapters, lessons, chunks, mastery, progress, selected, quizzes] = await Promise.all([
       db.query<{ id: string; title: string; order_index: number }>(
         `SELECT id, title, order_index FROM school_book_chapters
-          WHERE book_id = $1 AND archived_at IS NULL ORDER BY order_index, created_at`,
+          WHERE book_id = $1 AND archived_at IS NULL AND staging_job_id IS NULL AND is_active
+          ORDER BY order_index, created_at`,
         [id],
       ),
       db.query<{ id: string; chapter_id: string; title: string; order_index: number; content_length: number }>(
         `SELECT id, chapter_id, title, order_index, char_length(content) AS content_length
            FROM school_book_lessons
-          WHERE book_id = $1 AND archived_at IS NULL ORDER BY chapter_id, order_index, created_at`,
+          WHERE book_id = $1 AND archived_at IS NULL AND staging_job_id IS NULL AND is_active
+          ORDER BY chapter_id, order_index, created_at`,
         [id],
       ),
       db.query<{ count: number }>(
@@ -589,6 +593,7 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
       ),
     ]);
 
+    const lessonImages = await loadLessonImages(db, lessons.rows.map((lesson) => lesson.id));
     const masteryMap = new Map(mastery.rows.map((row) => [`${row.scope_type}:${row.scope_id}`, {
       masteryEstimate: Number(row.mastery_estimate),
       confidence: Number(row.confidence),
@@ -623,6 +628,14 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
           title: lesson.title,
           orderIndex: lesson.order_index,
           contentLength: lesson.content_length,
+          images: (lessonImages.get(lesson.id) ?? []).map((image) => ({
+            assetId: image.assetId,
+            originalPath: image.originalPath,
+            alt: image.alt,
+            caption: image.caption,
+            page: image.page,
+            contentUrl: `/v1/school/assets/${image.assetId}?bookId=${id}`,
+          })),
           mastery: masteryMap.get(`lesson:${lesson.id}`) ?? { masteryEstimate: 0, confidence: 0, evidenceCount: 0, status: "no_evidence" },
           progress: progressMap.get(lesson.id) ?? null,
         })),
@@ -863,81 +876,14 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
     const safeQuestion = guarded.text;
     const styleSuggestion = suggestTeachingStyle(body.content, style);
 
-    // Retrieval is enforced in SQL to this exact book/edition and optional chapter/lesson.
-    let candidateChunks: Array<SchoolChunkRow & { title: string }> = [];
-    if (!body.outside) {
-      const scopedRows = await db.query<SchoolChunkRow>(
-        `SELECT k.id, k.chapter_id, k.lesson_id, k.idx, k.page, k.content,
-                b.title AS book_title, b.edition, c.title AS chapter_title, l.title AS lesson_title
-           FROM school_book_chunks k
-           JOIN school_books b ON b.id = k.book_id AND b.status = 'published'
-           JOIN school_book_chapters c ON c.id = k.chapter_id
-           JOIN school_book_lessons l ON l.id = k.lesson_id
-          WHERE k.book_id = $1 AND k.edition = $2
-            AND ($3::uuid IS NULL OR k.chapter_id = $3)
-            AND ($4::uuid IS NULL OR k.lesson_id = $4)
-          ORDER BY k.lesson_id, k.idx LIMIT 1000`,
-        [book.id, book.edition, scope.chapterId, scope.lessonId],
-      );
-      candidateChunks = scopedRows.rows.map((row) => ({
-        ...row,
-        title: `${row.book_title} — ${row.lesson_title}`,
-      }));
-
-      const embeddingsEnabled = await readSettingValue(db, "rag_embeddings_enabled");
-      if (embeddingsEnabled && candidateChunks.length > 0) {
-        const vector = await embedQuestion(providers, safeQuestion);
-        const literal = vector ? toVectorLiteral(vector) : null;
-        if (literal) {
-          try {
-            const semantic = await db.query<SchoolChunkRow & { similarity: number | null }>(
-              `SELECT k.id, k.chapter_id, k.lesson_id, k.idx, k.page, k.content,
-                      b.title AS book_title, b.edition, c.title AS chapter_title,
-                      l.title AS lesson_title,
-                      (1 - (k.embedding <=> $5::vector)) AS similarity
-                 FROM school_book_chunks k
-                 JOIN school_books b ON b.id = k.book_id AND b.status = 'published'
-                 JOIN school_book_chapters c ON c.id = k.chapter_id
-                 JOIN school_book_lessons l ON l.id = k.lesson_id
-                WHERE k.book_id = $1 AND k.edition = $2
-                  AND ($3::uuid IS NULL OR k.chapter_id = $3)
-                  AND ($4::uuid IS NULL OR k.lesson_id = $4)
-                  AND k.embedding IS NOT NULL
-                ORDER BY k.embedding <=> $5::vector LIMIT 20`,
-              [book.id, book.edition, scope.chapterId, scope.lessonId, literal],
-            );
-            const byId = new Map(candidateChunks.map((chunk) => [chunk.id, chunk]));
-            for (const row of semantic.rows) {
-              const chunk = byId.get(row.id);
-              if (chunk) chunk.similarity = row.similarity;
-              else {
-                byId.set(row.id, { ...row, title: `${row.book_title} — ${row.lesson_title}` });
-              }
-            }
-            candidateChunks = [...byId.values()];
-          } catch (embedError) {
-            request.log.warn({ err: embedError }, "جستجوی معنایی مدرسه ناموفق بود؛ جستجوی واژه‌ای ادامه می‌یابد");
-          }
-        }
-      }
-    }
-
+    // بازیابی مشترک (FTS + vector) با محدودهٔ دقیق کتاب/ویرایش و کتاب/فصل/درس فعال و منتشرشده.
     const ranked = body.outside
       ? []
-      : rankRelevantChunks(
-          safeQuestion,
-          candidateChunks.map((chunk) => ({
-            id: chunk.id,
-            content: chunk.content,
-            title: chunk.title,
-            materialId: chunk.lesson_id,
-            page: chunk.page,
-            idx: chunk.idx,
-            cosine: chunk.similarity ?? null,
-          })),
-          4,
+      : await retrieveSchoolChunks(
+          { db, providers },
+          { bookId: book.id, edition: book.edition, chapterId: scope.chapterId, lessonId: scope.lessonId, question: safeQuestion, limit: 4 },
         );
-    const byId = new Map(candidateChunks.map((chunk) => [chunk.id, chunk]));
+    const rankedChunks = ranked.map((chunk) => ({ item: chunk, chunk }));
 
     const baseMeta = {
       style,
@@ -948,7 +894,7 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
     };
 
     // No relevant evidence: no model call, honest not-found reply, offer outside-book explanation.
-    if (!body.outside && ranked.length === 0) {
+    if (!body.outside && rankedChunks.length === 0) {
       const content =
         "در محدودهٔ همین کتاب/درس انتخابی پاسخی پیدا نکردم. برای اینکه چیزی از خودم اضافه نکنم، خارج از کتاب توضیح نمی‌دهم؛ اگر اجازه بدهید، می‌توانم با برچسب «توضیح خارج از کتاب» یک توضیح تکمیلی بدهم.";
       const meta: MessageMeta = { ...baseMeta, notFound: true, outsideOffered: true };
@@ -971,13 +917,8 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
       });
     }
 
-    const rankedChunks: Array<{ item: (typeof ranked)[number]; chunk: SchoolChunkRow }> = [];
-    for (const item of ranked) {
-      const chunk = byId.get(item.chunk.id);
-      if (chunk) rankedChunks.push({ item, chunk });
-    }
     const context = rankedChunks.map((entry) => redactSensitiveText(entry.chunk.content));
-    const sources = rankedChunks.map((entry, index) => ({
+    const textSources = rankedChunks.map((entry, index) => ({
       index: index + 1,
       chunkId: entry.chunk.id,
       bookId: book.id,
@@ -989,6 +930,23 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
       lessonTitle: entry.chunk.lesson_title,
       ...(entry.chunk.page ? { page: entry.chunk.page } : {}),
     }));
+    const rankedImages = await loadLessonImages(db, [...new Set(rankedChunks.map((entry) => entry.chunk.lesson_id))]);
+    const imageSources = rankedChunks.flatMap((entry) =>
+      (rankedImages.get(entry.chunk.lesson_id) ?? []).map((image) => ({
+        type: "image",
+        assetId: image.assetId,
+        bookId: book.id,
+        chapterId: entry.chunk.chapter_id,
+        lessonId: entry.chunk.lesson_id,
+        lessonTitle: entry.chunk.lesson_title,
+        page: image.page ?? entry.chunk.page,
+        alt: image.alt,
+        caption: image.caption,
+        originalPath: image.originalPath,
+        contentUrl: `/v1/school/assets/${image.assetId}?bookId=${book.id}`,
+      })),
+    );
+    const sources = [...textSources, ...imageSources];
 
     const history: ChatMessage[] = historyRows
       .filter((row) => row.role === "user" || row.role === "assistant")
@@ -1154,80 +1112,13 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
     const safeQuestion = guarded.text;
     const styleSuggestion = suggestTeachingStyle(body.content, style);
 
-    let candidateChunks: Array<SchoolChunkRow & { title: string }> = [];
-    if (!body.outside && !identityProbe) {
-      const scopedRows = await db.query<SchoolChunkRow>(
-        `SELECT k.id, k.chapter_id, k.lesson_id, k.idx, k.page, k.content,
-                b.title AS book_title, b.edition, c.title AS chapter_title, l.title AS lesson_title
-           FROM school_book_chunks k
-           JOIN school_books b ON b.id = k.book_id AND b.status = 'published'
-           JOIN school_book_chapters c ON c.id = k.chapter_id
-           JOIN school_book_lessons l ON l.id = k.lesson_id
-          WHERE k.book_id = $1 AND k.edition = $2
-            AND ($3::uuid IS NULL OR k.chapter_id = $3)
-            AND ($4::uuid IS NULL OR k.lesson_id = $4)
-          ORDER BY k.lesson_id, k.idx LIMIT 1000`,
-        [book.id, book.edition, scope.chapterId, scope.lessonId],
-      );
-      candidateChunks = scopedRows.rows.map((row) => ({
-        ...row,
-        title: `${row.book_title} — ${row.lesson_title}`,
-      }));
-
-      const embeddingsEnabled = await readSettingValue(db, "rag_embeddings_enabled");
-      if (embeddingsEnabled && candidateChunks.length > 0) {
-        const vector = await embedQuestion(providers, safeQuestion);
-        const literal = vector ? toVectorLiteral(vector) : null;
-        if (literal) {
-          try {
-            const semantic = await db.query<SchoolChunkRow & { similarity: number | null }>(
-              `SELECT k.id, k.chapter_id, k.lesson_id, k.idx, k.page, k.content,
-                      b.title AS book_title, b.edition, c.title AS chapter_title,
-                      l.title AS lesson_title,
-                      (1 - (k.embedding <=> $5::vector)) AS similarity
-                 FROM school_book_chunks k
-                 JOIN school_books b ON b.id = k.book_id AND b.status = 'published'
-                 JOIN school_book_chapters c ON c.id = k.chapter_id
-                 JOIN school_book_lessons l ON l.id = k.lesson_id
-                WHERE k.book_id = $1 AND k.edition = $2
-                  AND ($3::uuid IS NULL OR k.chapter_id = $3)
-                  AND ($4::uuid IS NULL OR k.lesson_id = $4)
-                  AND k.embedding IS NOT NULL
-                ORDER BY k.embedding <=> $5::vector LIMIT 20`,
-              [book.id, book.edition, scope.chapterId, scope.lessonId, literal],
-            );
-            const byId = new Map(candidateChunks.map((chunk) => [chunk.id, chunk]));
-            for (const row of semantic.rows) {
-              const chunk = byId.get(row.id);
-              if (chunk) chunk.similarity = row.similarity;
-              else {
-                byId.set(row.id, { ...row, title: `${row.book_title} — ${row.lesson_title}` });
-              }
-            }
-            candidateChunks = [...byId.values()];
-          } catch (embedError) {
-            request.log.warn({ err: embedError }, "جستجوی معنایی مدرسه ناموفق بود؛ جستجوی واژه‌ای ادامه می‌یابد");
-          }
-        }
-      }
-    }
-
     const ranked = body.outside || identityProbe
       ? []
-      : rankRelevantChunks(
-          safeQuestion,
-          candidateChunks.map((chunk) => ({
-            id: chunk.id,
-            content: chunk.content,
-            title: chunk.title,
-            materialId: chunk.lesson_id,
-            page: chunk.page,
-            idx: chunk.idx,
-            cosine: chunk.similarity ?? null,
-          })),
-          4,
+      : await retrieveSchoolChunks(
+          { db, providers },
+          { bookId: book.id, edition: book.edition, chapterId: scope.chapterId, lessonId: scope.lessonId, question: safeQuestion, limit: 4 },
         );
-    const byId = new Map(candidateChunks.map((chunk) => [chunk.id, chunk]));
+    const rankedChunks = ranked.map((chunk) => ({ item: chunk, chunk }));
 
     const baseMeta = {
       style,
@@ -1237,11 +1128,6 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
       lessonId: scope.lessonId,
     };
 
-    const rankedChunks: Array<{ item: (typeof ranked)[number]; chunk: SchoolChunkRow }> = [];
-    for (const item of ranked) {
-      const chunk = byId.get(item.chunk.id);
-      if (chunk) rankedChunks.push({ item, chunk });
-    }
     const bookContext = rankedChunks.map((entry) => redactSensitiveText(entry.chunk.content));
     const bookSources = rankedChunks.map((entry, index) => ({
       index: index + 1,
@@ -1255,6 +1141,26 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
       lessonTitle: entry.chunk.lesson_title,
       ...(entry.chunk.page ? { page: entry.chunk.page } : {}),
     }));
+    const rankedImages: Awaited<ReturnType<typeof loadLessonImages>> = body.outside || identityProbe
+      ? new Map()
+      : await loadLessonImages(db, [...new Set(rankedChunks.map((entry) => entry.chunk.lesson_id))]);
+    const imageSources = body.outside || identityProbe
+      ? []
+      : rankedChunks.flatMap((entry) =>
+          (rankedImages.get(entry.chunk.lesson_id) ?? []).map((image) => ({
+            type: "image",
+            assetId: image.assetId,
+            bookId: book.id,
+            chapterId: entry.chunk.chapter_id,
+            lessonId: entry.chunk.lesson_id,
+            lessonTitle: entry.chunk.lesson_title,
+            page: image.page ?? entry.chunk.page,
+            alt: image.alt,
+            caption: image.caption,
+            originalPath: image.originalPath,
+            contentUrl: `/v1/school/assets/${image.assetId}?bookId=${book.id}`,
+          })),
+        );
 
     // پیوست کاربر (فایل/عکس) به‌عنوان منبع مجاز کنار کتاب خوانده می‌شود.
     const materialContext: string[] = [];
@@ -1297,7 +1203,7 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
       .map((row) => ({ role: row.role === "assistant" ? "assistant" : "user", content: redactSensitiveText(row.content) }));
     const scopeLabel = `${book.title}${scope.chapterTitle ? ` / ${scope.chapterTitle}` : ""}${scope.lessonTitle ? ` / ${scope.lessonTitle}` : ""}`;
     const context = body.outside ? [] : [...bookContext, ...materialContext];
-    const sources = body.outside ? [] : [...bookSources, ...materialSources];
+    const sources = body.outside ? [] : [...bookSources, ...materialSources, ...imageSources];
     const messages = buildSchoolTutorMessages({
       question: safeQuestion,
       history,
@@ -1462,6 +1368,79 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
     raw.end();
   });
 
+  // ===== Book viewer: safe lesson content + image delivery (student) =====
+  app.get("/v1/school/assets/:id", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const params = parseInput(z.object({ id: z.string().uuid() }), request.params);
+    const query = parseInput(z.object({ bookId: z.string().uuid().optional() }), request.query ?? {});
+    const result = await db.query<{ storage_key: string; mime_type: string }>(
+      `SELECT DISTINCT a.storage_key, a.mime_type
+         FROM school_book_assets a
+         JOIN school_lesson_assets la ON la.asset_id = a.id
+         JOIN school_book_lessons l ON l.id = la.lesson_id
+         JOIN school_book_chapters c ON c.id = l.chapter_id
+         JOIN school_books b ON b.id = a.book_id
+        WHERE a.id = $1 AND a.status = 'ready' AND a.staging_job_id IS NULL
+          AND b.status = 'published' AND b.is_active
+          AND c.archived_at IS NULL AND c.staging_job_id IS NULL AND c.is_active
+          AND l.archived_at IS NULL AND l.staging_job_id IS NULL AND l.is_active
+          AND ($2::uuid IS NULL OR b.id = $2)
+        LIMIT 1`,
+      [params.id, query.bookId ?? null],
+    );
+    const asset = result.rows[0];
+    if (!asset) throw notFound("تصویر پیدا نشد یا در دسترس نیست.");
+    const bytes = await deps.storage.read(asset.storage_key);
+    if (!bytes) throw notFound("فایل تصویر در دسترس نیست.");
+    reply.header("Content-Type", asset.mime_type);
+    reply.header("Content-Length", String(bytes.byteLength));
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Cache-Control", "private, max-age=300");
+    reply.header("Content-Disposition", "inline");
+    return reply.send(bytes);
+  });
+
+  app.get("/v1/school/books/:id/lessons/:lessonId", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const params = parseInput(z.object({ id: z.string().uuid(), lessonId: z.string().uuid() }), request.params);
+    const book = await loadPublishedBook(db, params.id);
+    const scope = await loadScope(db, book.id, null, params.lessonId);
+    const lessonResult = await db.query<{
+      id: string; chapter_id: string; chapter_title: string; title: string; content: string;
+      page: number | null; order_index: number;
+    }>(
+      `SELECT l.id, l.chapter_id, c.title AS chapter_title, l.title, l.content, l.page, l.order_index
+         FROM school_book_lessons l
+         JOIN school_book_chapters c ON c.id = l.chapter_id
+        WHERE l.id = $1 AND l.book_id = $2 AND l.archived_at IS NULL AND l.staging_job_id IS NULL AND l.is_active
+          AND c.archived_at IS NULL AND c.staging_job_id IS NULL AND c.is_active`,
+      [params.lessonId, book.id],
+    );
+    const lesson = lessonResult.rows[0];
+    if (!lesson) throw notFound("درس پیدا نشد یا در دسترس نیست.");
+    const images = (await loadLessonImages(db, [lesson.id])).get(lesson.id) ?? [];
+    return reply.send({
+      book: { id: book.id, title: book.title, edition: book.edition },
+      lesson: {
+        id: lesson.id,
+        bookId: book.id,
+        chapterId: lesson.chapter_id,
+        chapterTitle: lesson.chapter_title,
+        title: lesson.title,
+        content: lesson.content,
+        page: lesson.page,
+        orderIndex: lesson.order_index,
+      },
+      chapterId: scope.chapterId,
+      images: images.map((image) => ({
+        assetId: image.assetId,
+        originalPath: image.originalPath,
+        alt: image.alt,
+        caption: image.caption,
+        page: image.page,
+        contentUrl: `/v1/school/assets/${image.assetId}?bookId=${book.id}`,
+      })),
+    });
+  });
+
   // ===== School quiz creation (reuses existing quiz grading/attempt endpoints and quiz UI) =====
   app.post("/v1/school/books/:id/quizzes", { preHandler: [app.authenticate] }, async (request, reply) => {
     const user = currentUser(request);
@@ -1479,11 +1458,13 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
     }
 
     const chunks = await db.query<{ content: string }>(
-      `SELECT content FROM school_book_chunks
-        WHERE book_id = $1 AND edition = $2
-          AND ($3::uuid IS NULL OR chapter_id = $3)
-          AND ($4::uuid IS NULL OR lesson_id = $4)
-        ORDER BY lesson_id, idx LIMIT 1000`,
+      `SELECT k.content FROM school_book_chunks k
+         JOIN school_book_chapters c ON c.id = k.chapter_id AND c.archived_at IS NULL AND c.staging_job_id IS NULL AND c.is_active
+         JOIN school_book_lessons l ON l.id = k.lesson_id AND l.archived_at IS NULL AND l.staging_job_id IS NULL AND l.is_active
+        WHERE k.book_id = $1 AND k.edition = $2
+          AND ($3::uuid IS NULL OR k.chapter_id = $3)
+          AND ($4::uuid IS NULL OR k.lesson_id = $4)
+        ORDER BY k.lesson_id, k.idx LIMIT 1000`,
       [book.id, book.edition, scope.chapterId, scope.lessonId],
     );
     if (chunks.rows.length === 0) throw badRequest("برای این محدوده هنوز محتوای قابل آزمون ثبت نشده است.");
@@ -1683,9 +1664,9 @@ export async function registerSchoolRoutes(app: FastifyInstance, deps: RouteDeps
       `SELECT l.book_id, l.chapter_id, l.id AS lesson_id, l.title, b.title AS book_title,
               m.mastery_estimate, m.evidence_count, p.next_review_at, p.last_studied_at
          FROM learner_school_books s
-         JOIN school_books b ON b.id = s.book_id AND b.status = 'published'
-         JOIN school_book_lessons l ON l.book_id = b.id AND l.archived_at IS NULL
-         JOIN school_book_chapters c ON c.id = l.chapter_id AND c.archived_at IS NULL
+         JOIN school_books b ON b.id = s.book_id AND b.status = 'published' AND b.is_active
+         JOIN school_book_lessons l ON l.book_id = b.id AND l.archived_at IS NULL AND l.staging_job_id IS NULL AND l.is_active
+         JOIN school_book_chapters c ON c.id = l.chapter_id AND c.archived_at IS NULL AND c.staging_job_id IS NULL AND c.is_active
          LEFT JOIN school_mastery m ON m.user_id = s.user_id AND m.scope_type = 'lesson' AND m.scope_id = l.id
          LEFT JOIN learner_lesson_progress p ON p.user_id = s.user_id AND p.lesson_id = l.id
         WHERE s.user_id = $1 AND s.removed_at IS NULL
