@@ -30,7 +30,7 @@ export function ChatActionButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border/80 bg-surface px-3 text-[11px] font-semibold text-text-muted transition-all hover:border-primary/35 hover:bg-primary-soft hover:text-link active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+      className="inline-flex h-12 items-center gap-1.5 rounded-full border border-border/80 bg-surface px-3 text-[11px] font-semibold text-text-muted transition-all hover:border-primary/35 hover:bg-primary-soft hover:text-link active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:h-8"
     >
       <Icon name={icon} size={13} />
       {children}

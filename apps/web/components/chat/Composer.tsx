@@ -250,7 +250,7 @@ export function Composer({
             disabled={disabled}
             placeholder={placeholderText}
             aria-label={placeholderText}
-            className="block max-h-44 min-h-10 min-w-0 flex-1 resize-none rounded-[15px] bg-transparent px-3 py-1 text-sm leading-7 text-text outline-none sm:min-h-11 sm:py-1.5 placeholder:text-text-muted/70 disabled:cursor-not-allowed"
+            className="block max-h-44 min-h-12 min-w-0 flex-1 resize-none rounded-[15px] bg-transparent px-3 py-2 text-sm leading-7 text-text outline-none sm:min-h-11 sm:py-1.5 placeholder:text-text-muted/70 disabled:cursor-not-allowed"
           />
 
           {streaming ? (
@@ -259,7 +259,7 @@ export function Composer({
               onClick={onStop}
               aria-label={m.chat.stop}
               title={m.chat.stop}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-[14px] bg-danger/10 text-danger transition-all hover:bg-danger/15 active:scale-95"
+              className="grid h-12 w-12 shrink-0 place-items-center rounded-[14px] bg-danger/10 text-danger transition-all hover:bg-danger/15 active:scale-95 sm:h-10 sm:w-10"
             >
               <Icon name="stop" size={17} />
             </button>
@@ -270,7 +270,7 @@ export function Composer({
               disabled={!canSend}
               aria-label={m.chat.send}
               title={m.chat.send}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-[14px] bg-gradient-to-br from-primary to-iris text-white shadow-glow transition-all hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none"
+              className="grid h-12 w-12 shrink-0 place-items-center rounded-[14px] bg-gradient-to-br from-primary to-iris text-white shadow-glow transition-all hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none sm:h-10 sm:w-10"
             >
               <Icon name="send" size={17} className="rtl:-scale-x-100" />
             </button>
@@ -291,7 +291,7 @@ export function Composer({
                 disabled={disabled || streaming || attachDisabled}
                 aria-label={m.chat.attachFile}
                 title={m.chat.attachFile}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-text-muted transition-colors hover:bg-surface hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+              className="grid h-12 w-12 shrink-0 place-items-center rounded-full text-text-muted transition-colors hover:bg-surface hover:text-text disabled:cursor-not-allowed disabled:opacity-40 sm:h-9 sm:w-9"
               >
                 <Icon name="upload" size={18} />
               </button>
@@ -306,7 +306,7 @@ export function Composer({
               aria-expanded={mathOpen}
               aria-controls="chat-math-keyboard"
               className={cn(
-                "grid h-9 w-9 shrink-0 place-items-center rounded-full text-base font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                "grid h-12 w-12 shrink-0 place-items-center rounded-full text-base font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:h-9 sm:w-9",
                 mathOpen
                   ? "bg-primary-soft text-link"
                   : "text-text-muted hover:bg-surface hover:text-text",
@@ -324,7 +324,7 @@ export function Composer({
                 title={recording ? m.chat.voiceStop : m.chat.voiceRecord}
                 aria-pressed={recording}
                 className={cn(
-                  "grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                  "grid h-12 w-12 shrink-0 place-items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:h-9 sm:w-9",
                   recording
                     ? "animate-pulse bg-danger/10 text-danger"
                     : "text-text-muted hover:bg-surface hover:text-text",
@@ -367,7 +367,7 @@ export function Composer({
                     onClick={() => onModeChange(key)}
                     aria-pressed={active}
                     className={cn(
-                      "inline-flex h-8 items-center gap-1 rounded-full px-2 text-[11px] font-semibold transition-all active:scale-95",
+                      "inline-flex h-12 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-all active:scale-95 sm:h-8 sm:px-2",
                       active
                         ? "bg-surface text-link shadow-sm ring-1 ring-primary/25"
                         : "text-text-muted hover:text-text",

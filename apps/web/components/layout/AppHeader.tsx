@@ -70,7 +70,7 @@ export function AppHeader({
           type="button"
           onClick={onOpenMenu}
           aria-label={m.shell.menu}
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] text-text-muted transition-colors hover:bg-surface-2 hover:text-text lg:hidden"
+          className="grid h-12 w-12 shrink-0 place-items-center rounded-[12px] text-text-muted transition-colors hover:bg-surface-2 hover:text-text lg:hidden"
         >
           <Icon name="menu" size={20} />
         </button>
@@ -125,7 +125,7 @@ export function AppHeader({
           type="button"
           onClick={onOpenSearch}
           aria-label={m.shell.openSearch}
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-text-muted transition-colors hover:bg-surface-2 hover:text-text sm:hidden"
+          className="grid h-12 w-12 shrink-0 place-items-center rounded-full text-text-muted transition-colors hover:bg-surface-2 hover:text-text sm:hidden"
         >
           <Icon name="search" size={19} />
         </button>
@@ -152,7 +152,7 @@ export function AppHeader({
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             aria-label={m.shell.profileMenu}
-            className="flex items-center gap-2 rounded-full border border-transparent p-0.5 transition-colors hover:border-border hover:bg-surface-2"
+            className="flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-full border border-transparent p-0.5 transition-colors hover:border-border hover:bg-surface-2 md:min-h-0 md:min-w-0 md:justify-start"
           >
             <UserAvatar
               avatar={user?.avatar}

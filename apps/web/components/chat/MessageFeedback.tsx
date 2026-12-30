@@ -55,7 +55,7 @@ export function MessageFeedback({
 
   const buttonClass = (active: boolean, tone: "up" | "down") =>
     cn(
-      "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50",
+      "inline-flex h-12 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:h-8",
       active
         ? tone === "up"
           ? "border-success/45 bg-success/10 text-success"

@@ -95,7 +95,7 @@ export function NotificationBell() {
         aria-label={m.notifications.aria}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="relative grid h-10 w-10 place-items-center rounded-full text-text-muted transition-colors hover:bg-surface-2 hover:text-text"
+        className="relative grid h-12 w-12 place-items-center rounded-full text-text-muted transition-colors hover:bg-surface-2 hover:text-text sm:h-10 sm:w-10"
       >
         <Icon name="bell" size={19} />
         {unread > 0 ? (

@@ -156,7 +156,7 @@ export function ThreadsPanel({
               autoFocus
               aria-label={m.common.close}
               title={m.common.close}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] text-text-muted transition-colors hover:bg-surface-2 hover:text-text"
+              className="grid h-12 w-12 shrink-0 place-items-center rounded-[11px] text-text-muted transition-colors hover:bg-surface-2 hover:text-text sm:h-9 sm:w-9"
             >
               <Icon name="close" size={17} />
             </button>

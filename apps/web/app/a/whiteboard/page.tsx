@@ -434,7 +434,7 @@ export default function WhiteboardPage() {
                           aria-pressed={active}
                           onClick={() => setTool(option.value)}
                           className={cn(
-                            "inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-all active:scale-95",
+                            "inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-all active:scale-95 sm:h-9",
                             active
                               ? "bg-gradient-to-br from-primary to-iris text-white shadow-sm"
                               : "text-text-muted hover:bg-surface-2 hover:text-text",
@@ -460,7 +460,7 @@ export default function WhiteboardPage() {
                           aria-pressed={selected}
                           onClick={() => setColor(item)}
                           className={cn(
-                            "grid h-8 w-8 place-items-center rounded-full border-2 border-transparent transition-transform active:scale-90",
+                            "grid h-11 w-11 place-items-center rounded-full border-2 border-transparent transition-transform active:scale-90 sm:h-8 sm:w-8",
                             selected && "border-primary ring-2 ring-primary/25",
                           )}
                         >
@@ -490,7 +490,7 @@ export default function WhiteboardPage() {
                           aria-label={`${m.whiteboard.pen} ${formatNumber(value, locale)}`}
                           onClick={() => setPenWidth(value)}
                           className={cn(
-                            "grid h-9 w-9 place-items-center rounded-full transition-colors",
+                            "grid h-11 w-11 place-items-center rounded-full transition-colors sm:h-9 sm:w-9",
                             selected ? "bg-primary-soft text-link" : "text-text-muted hover:bg-surface-2",
                           )}
                         >
@@ -515,6 +515,7 @@ export default function WhiteboardPage() {
                       onClick={undoLast}
                       disabled={scene.strokes.length === 0 || replaying}
                       icon={<Icon name="rewind" size={14} />}
+                      className="h-11 min-w-11 px-2.5 sm:h-9 sm:min-w-0 sm:px-3.5"
                     >
                       <span className="hidden sm:inline">{m.whiteboard.undo}</span>
                     </Button>
@@ -524,11 +525,12 @@ export default function WhiteboardPage() {
                       onClick={clearBoard}
                       disabled={isEmptyBoard || replaying}
                       icon={<Icon name="trash" size={14} />}
+                      className="h-11 min-w-11 px-2.5 sm:h-9 sm:min-w-0 sm:px-3.5"
                     >
                       <span className="hidden sm:inline">{m.whiteboard.clear}</span>
                     </Button>
                     {replaying ? (
-                      <Button variant="secondary" size="sm" onClick={stopReplay} icon={<Icon name="stop" size={14} />}>
+                      <Button variant="secondary" size="sm" onClick={stopReplay} icon={<Icon name="stop" size={14} />} className="h-11 px-2.5 sm:h-9 sm:px-3.5">
                         {m.whiteboard.stopReplay}
                       </Button>
                     ) : (
@@ -538,6 +540,7 @@ export default function WhiteboardPage() {
                         onClick={startReplay}
                         disabled={scene.strokes.length === 0}
                         icon={<Icon name="play" size={14} />}
+                        className="h-11 px-2.5 sm:h-9 sm:px-3.5"
                       >
                         {m.whiteboard.replay}
                       </Button>
@@ -690,7 +693,7 @@ export default function WhiteboardPage() {
                 type="button"
                 aria-label={m.common.retry}
                 onClick={() => void loadBoards()}
-                className="grid h-8 w-8 place-items-center rounded-full border border-border bg-surface text-text-muted transition-colors hover:border-primary/40 hover:text-text"
+                className="grid h-11 w-11 place-items-center rounded-full border border-border bg-surface text-text-muted transition-colors hover:border-primary/40 hover:text-text sm:h-8 sm:w-8"
               >
                 <Icon name="refresh" size={14} />
               </button>
@@ -762,7 +765,7 @@ export default function WhiteboardPage() {
                             type="button"
                             aria-label={m.whiteboard.deleteBoard}
                             onClick={() => setDeletingId(board.id)}
-                            className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-text-muted transition-colors hover:bg-danger/10 hover:text-danger"
+                            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-text-muted transition-colors hover:bg-danger/10 hover:text-danger sm:h-8 sm:w-8"
                           >
                             <Icon name="trash" size={15} />
                           </button>
