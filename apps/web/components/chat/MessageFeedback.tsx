@@ -64,7 +64,7 @@ export function MessageFeedback({
     );
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className={cn("flex min-w-0 flex-col gap-2", editing && "w-full")}>
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={m.chat.feedbackAria}>
         <button
           type="button"
@@ -99,23 +99,23 @@ export function MessageFeedback({
 
       {rating === -1 && editing ? (
         <form
-          className="flex max-w-md flex-wrap items-end gap-2"
+          className="flex w-full max-w-md flex-col gap-2 sm:flex-row sm:items-end"
           onSubmit={(event) => {
             event.preventDefault();
             void save(-1, comment);
           }}
         >
-          <div className="min-w-56 flex-1">
+          <div className="w-full sm:min-w-0 sm:flex-1">
             <Input
-              aria-label={m.chat.feedbackCommentLabel}
+              label={m.chat.feedbackCommentLabel}
               placeholder={m.chat.feedbackCommentPlaceholder}
               value={comment}
               maxLength={500}
               onChange={(event) => setComment(event.target.value)}
-              className="h-9 text-xs"
+              className="h-12 text-base sm:h-10 sm:text-sm"
             />
           </div>
-          <Button size="sm" variant="secondary" type="submit" loading={busy}>
+          <Button size="sm" variant="secondary" type="submit" loading={busy} className="w-full sm:w-auto">
             {m.chat.feedbackCommentSave}
           </Button>
         </form>
