@@ -44,7 +44,7 @@ export async function generateMetadata(): Promise<Metadata> {
     appleWebApp: {
       capable: true,
       title: m.common.appName,
-      statusBarStyle: "default",
+      statusBarStyle: "black-translucent",
     },
     formatDetection: { telephone: false },
   };
@@ -68,7 +68,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} />
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: installPromptScript }} />
-        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: a11yScript }} />
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: a11yScript }} />
       </head>
       <body className="min-h-dvh bg-bg text-text">

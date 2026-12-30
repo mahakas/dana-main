@@ -27,8 +27,8 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     display: "standalone",
     display_override: ["standalone", "minimal-ui"],
     orientation: "portrait",
-    background_color: "#0d0d0d",
-    theme_color: "#0d0d0d",
+    background_color: "#070b18",
+    theme_color: "#070b18",
     categories: ["education", "productivity"],
     prefer_related_applications: false,
     icons: [
@@ -55,6 +55,22 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
         sizes: "any",
         type: "image/svg+xml",
         purpose: "any",
+      },
+    ],
+    screenshots: [
+      {
+        src: "/screenshots/dashboard.png",
+        sizes: "1440x900",
+        type: "image/png",
+        form_factor: "wide",
+        label: messages.meta.manifestName,
+      },
+      {
+        src: "/screenshots/chat.png",
+        sizes: "1440x900",
+        type: "image/png",
+        form_factor: "wide",
+        label: messages.nav.chat,
       },
     ],
     shortcuts: [

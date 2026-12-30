@@ -59,6 +59,12 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async redirects() {
+    return [
+      // فهرست کتاب‌ها داخل «مدرسه من» است؛ مسیر قدیمی با هدایت دائمی به آن می‌رود.
+      { source: "/a/school/books", destination: "/a/school", permanent: true },
+    ];
+  },
   async rewrites() {
     return [
       {

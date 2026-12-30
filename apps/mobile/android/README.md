@@ -5,7 +5,7 @@
 - JDK 17، Android SDK (build-tools + platform 34+)
 - `npm i -g @bubblewrap/cli`
 - دامنه HTTPS فعال با PWA معتبر (`manifest` + service worker + آیکون ۵۱۲)
-- پیش از `init`، مقدار `host` و نشانی‌های `iconUrl`/`assetlinks` در `twa-manifest.json` را از `app.dana.example` به دامنهٔ واقعی انتشار (مثلاً `https://dana.tail634400.ts.net`) تغییر بده؛ `app.dana.example` فقط جای‌نگهدار است.
+- `twa-manifest.json` هم‌اکنون روی دامنهٔ واقعی `dana-1.tail634400.ts.net` تنظیم است (نسخهٔ ۱.۰.۰). اگر دامنه عوض شد، `host` و نشانی‌های `iconUrl`/`maskableIconUrl`/`webManifestUrl` را به‌روز کن.
 
 بررسی PWA پیش از ساخت:
 
@@ -41,6 +41,7 @@ keytool -genkeypair -v -keystore ~/.keys/dana-release.jks -alias dana \
    `/.well-known/assetlinks.json` همان دامنه سرو می‌شود؛ کلید خصوصی کی‌استور
    هرگز در سرور یا مخزن ذخیره نمی‌شود.
 3. نام بسته پیش‌فرض `ir.dana.app` است و با env `ANDROID_PACKAGE_NAME` قابل تغییر است.
+4. تا وقتی اثر انگشت در پنل ادمین ذخیره نشده، `/.well-known/assetlinks.json` آرایهٔ خالی `[]` برمی‌گرداند؛ این طبیعی است.
 4. تست: `https://developers.google.com/digital-asset-links/tools/generator`
    و سپس `curl -fsS https://<domain>/.well-known/assetlinks.json`.
 
