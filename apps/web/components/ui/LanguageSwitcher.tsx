@@ -41,7 +41,7 @@ export function LanguageSwitcher({ className }: { className?: string }) {
             aria-pressed={active}
             onClick={() => pick(code)}
             className={cn(
-              "min-h-8 rounded-full px-2.5 text-[11px] font-bold transition-all",
+              "min-h-12 rounded-full px-3 text-[11px] font-bold transition-all sm:min-h-8 sm:px-2.5",
               active
                 ? "bg-primary text-white shadow-sm"
                 : "text-text-muted hover:bg-surface hover:text-text",

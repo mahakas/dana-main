@@ -37,7 +37,7 @@ export function ThemeToggle({ className }: { className?: string }) {
       title={label}
       className={
         className ??
-        "grid h-10 w-10 place-items-center rounded-[12px] border border-transparent text-text-muted transition-all hover:border-border hover:bg-surface-2 hover:text-text"
+        "grid h-12 w-12 place-items-center rounded-[12px] border border-transparent text-text-muted transition-all hover:border-border hover:bg-surface-2 hover:text-text sm:h-10 sm:w-10"
       }
     >
       <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />

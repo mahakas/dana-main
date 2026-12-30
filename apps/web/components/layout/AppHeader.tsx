@@ -140,7 +140,7 @@ export function AppHeader({
           {planLabel}
         </Link>
 
-        <div className="hidden items-center gap-1 md:flex">
+        <div className="hidden items-center gap-1 lg:flex">
           <LanguageSwitcher />
           <ThemeToggle />
         </div>
@@ -160,10 +160,10 @@ export function AppHeader({
               fallback={locale === "en" ? "D" : "د"}
               size={36}
             />
-              <span className="hidden max-w-28 truncate pe-1 text-xs font-bold text-text md:inline">
+              <span className="hidden max-w-28 truncate pe-1 text-xs font-bold text-text lg:inline">
                 {user?.name ?? m.shell.user}
               </span>
-              <Icon name="chevron" size={12} className="hidden text-text-muted md:block" />
+              <Icon name="chevron" size={12} className="hidden text-text-muted lg:block" />
           </button>
           <AnimatePresence>
             {menuOpen ? (
@@ -199,7 +199,7 @@ export function AppHeader({
                   </Link>
                 ) : null}
                 <div className="my-1.5 border-t border-border/70" />
-                <div className="flex items-center justify-between gap-2 px-2 py-1.5 md:hidden">
+                <div className="flex items-center justify-between gap-2 px-2 py-1.5 lg:hidden">
                   <LanguageSwitcher />
                   <ThemeToggle className="grid h-9 w-9 place-items-center rounded-[11px] text-text-muted hover:bg-surface-2 hover:text-text" />
                 </div>

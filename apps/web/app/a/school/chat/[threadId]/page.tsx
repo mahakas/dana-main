@@ -36,7 +36,7 @@ import type {
 const STYLES: SchoolTeachingStyle[] = ["simple", "complete", "concise", "example", "socratic"];
 
 const selectClass =
-  "h-9 rounded-[11px] border border-border bg-surface-2/45 px-3 text-xs text-text focus:border-primary focus:bg-surface focus:outline-none focus:ring-4 focus:ring-primary/12";
+  "h-12 rounded-[11px] border border-border bg-surface-2/45 px-3 text-xs text-text focus:border-primary focus:bg-surface focus:outline-none focus:ring-4 focus:ring-primary/12 sm:h-9";
 
 interface SchoolDonePayload {
   messageId?: string;
@@ -721,7 +721,7 @@ export default function SchoolChatPage() {
             </div>
             <div className="flex shrink-0 items-center gap-2 sm:flex-wrap sm:shrink">
               {thread?.bookId ? (
-                <Link href={`/a/school/books/${thread.bookId}`} className={buttonClasses({ variant: "ghost", size: "sm" })}>
+                <Link href={`/a/school/books/${thread.bookId}`} className={buttonClasses({ variant: "ghost", size: "sm", className: "h-12 sm:h-9" })}>
                   {t.chatBack}
                 </Link>
               ) : null}

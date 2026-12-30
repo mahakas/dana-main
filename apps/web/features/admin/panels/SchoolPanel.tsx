@@ -1089,7 +1089,7 @@ export function SchoolPanel() {
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               placeholder={t.adminReason}
-              className="!mt-1 !h-10"
+              className="!mt-1 !h-11 sm:!h-10"
             />
           </label>
           <Button variant="secondary" loading={loading} onClick={() => void loadList()}>
@@ -1111,7 +1111,7 @@ export function SchoolPanel() {
 
       {overview ? (
         <>
-          <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             {[
               ["کل کتاب‌ها", overview.counts.books_total],
               [t.adminPublished, overview.counts.published],
@@ -1237,7 +1237,7 @@ export function SchoolPanel() {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t.adminSearch}
-              className="!h-10"
+              className="!h-11 sm:!h-10"
               onKeyDown={(event) => {
                 if (event.key === "Enter") void loadList();
               }}
@@ -1247,30 +1247,30 @@ export function SchoolPanel() {
             </Button>
           </div>
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <select value={status} onChange={(event) => setStatus(event.target.value)} className={cn(selectClass, "!h-9")} aria-label={t.adminFilterStatus}>
+            <select value={status} onChange={(event) => setStatus(event.target.value)} className={cn(selectClass, "!h-11 sm:!h-9")} aria-label={t.adminFilterStatus}>
               <option value="all">{t.adminFilterStatus}: {t.adminAll}</option>
               <option value="draft">{t.adminDraft}</option>
               <option value="published">{t.adminPublished}</option>
               <option value="archived">{t.adminArchived}</option>
             </select>
-            <select value={active} onChange={(event) => setActive(event.target.value)} className={cn(selectClass, "!h-9")} aria-label={t.adminAvailability}>
+            <select value={active} onChange={(event) => setActive(event.target.value)} className={cn(selectClass, "!h-11 sm:!h-9")} aria-label={t.adminAvailability}>
               <option value="all">{t.adminAvailability}: {t.adminAll}</option>
               <option value="active">{t.adminFilterActive}</option>
               <option value="inactive">{t.adminFilterInactive}</option>
             </select>
-            <select value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)} className={cn(selectClass, "!h-9")} aria-label={t.adminFilterGrade}>
+            <select value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)} className={cn(selectClass, "!h-11 sm:!h-9")} aria-label={t.adminFilterGrade}>
               <option value="all">{t.adminFilterGrade}: {t.adminAll}</option>
               {GRADES.map((g) => (
                 <option key={g} value={g}>{t.grade} {g}</option>
               ))}
             </select>
-            <select value={educationPeriod} onChange={(event) => setEducationPeriod(event.target.value)} className={cn(selectClass, "!h-9")} aria-label={t.adminFilterPeriod}>
+            <select value={educationPeriod} onChange={(event) => setEducationPeriod(event.target.value)} className={cn(selectClass, "!h-11 sm:!h-9")} aria-label={t.adminFilterPeriod}>
               <option value="all">{t.adminFilterPeriod}: {t.adminAll}</option>
               <option value="primary">{t.periodPrimary}</option>
               <option value="lower_secondary">{t.periodLower}</option>
               <option value="upper_secondary">{t.periodUpper}</option>
             </select>
-            <select value={studyBranch} onChange={(event) => setStudyBranch(event.target.value)} className={cn(selectClass, "!h-9")} aria-label={t.adminFilterBranch}>
+            <select value={studyBranch} onChange={(event) => setStudyBranch(event.target.value)} className={cn(selectClass, "!h-11 sm:!h-9")} aria-label={t.adminFilterBranch}>
               <option value="all">{t.adminFilterBranch}: {t.adminAll}</option>
               <option value="theoretical">{t.branchTheoretical}</option>
               <option value="technical_vocational">{t.branchTechnical}</option>
@@ -1280,7 +1280,7 @@ export function SchoolPanel() {
               value={subjectFilter}
               onChange={(event) => setSubjectFilter(event.target.value)}
               placeholder={t.adminFilterSubject}
-              className="!h-9"
+              className="!h-11 sm:!h-9"
               onKeyDown={(event) => {
                 if (event.key === "Enter") void loadList();
               }}
@@ -1291,7 +1291,7 @@ export function SchoolPanel() {
           ) : books.length === 0 ? (
             <EmptyState icon="book" className="mt-4" title={t.adminNoBooks} />
           ) : (
-            <ul className="mt-4 max-h-[70dvh] space-y-2 overflow-y-auto">
+            <ul className="mt-4 space-y-2 sm:max-h-[70dvh] sm:overflow-y-auto">
               {books.map((book) => (
                 <li key={book.id}>
                   <button
@@ -1323,7 +1323,7 @@ export function SchoolPanel() {
           )}
         </Card>
 
-        <Card className="min-w-0 p-4 sm:p-5">
+        <Card className={cn("min-w-0 p-4 sm:p-5", !selectedId && "hidden lg:block")}>
           {!selectedId ? (
             <EmptyState icon="book" title={t.adminEmptyDetail} />
           ) : detailLoading && !detail ? (

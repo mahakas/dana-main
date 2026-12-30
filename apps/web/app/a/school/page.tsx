@@ -348,15 +348,15 @@ export default function SchoolPage() {
             <Alert tone="warning">{t.profileIncomplete}</Alert>
           ) : (
             <>
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
                 {[
                   { label: t.statsSelected, value: dashboard.stats.selectedBooks, tone: "text-link" },
                   { label: t.statsEvidence, value: dashboard.stats.evidenceCount, tone: "text-text" },
                   { label: t.statsSecure, value: dashboard.stats.secureLessons, tone: "text-success" },
                   { label: t.statsWeak, value: dashboard.stats.weakLessons, tone: "text-warning" },
                   { label: t.statsToday, value: `${formatNumber(dashboard.stats.todayDone, locale)}/${formatNumber(dashboard.stats.todayTasks, locale)}`, tone: "text-text" },
-                ].map((item) => (
-                  <Card key={item.label} className="p-4">
+                ].map((item, index) => (
+                  <Card key={item.label} className={cn("p-4", index === 4 && "col-span-2 sm:col-span-1")}>
                     <p className="text-xs text-text-muted">{item.label}</p>
                     <p className={cn("mt-2 text-2xl font-extrabold tabular-nums", item.tone)}>
                       {typeof item.value === "number" ? formatNumber(item.value, locale) : item.value}
@@ -365,7 +365,7 @@ export default function SchoolPage() {
                 ))}
               </div>
 
-              <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
+              <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.4fr_1fr]">
                 <Card>
                   <div className="flex items-start gap-3">
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[13px] bg-primary-soft text-link">
@@ -444,7 +444,7 @@ export default function SchoolPage() {
                     </Alert>
                   ) : null}
                   <div className="mt-4 flex flex-wrap items-end gap-2">
-                    <label className="min-w-[120px] flex-1 text-xs font-semibold text-text-muted">
+                    <label className="min-w-[120px] flex-1 basis-full text-xs font-semibold text-text-muted sm:basis-0">
                       {t.dailyMinutes}
                       <input
                         type="number"
@@ -630,19 +630,19 @@ export default function SchoolPage() {
                   <CardDescription>{t.libraryBody}</CardDescription>
                 </div>
               </div>
-              <div className="flex flex-wrap items-end gap-2">
+              <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
                 <Input
                   aria-label={t.search}
                   placeholder={t.searchPlaceholder}
                   value={bookQuery}
                   onChange={(event) => setBookQuery(event.target.value)}
-                  className="!h-10 w-56"
+                  className="!h-11 w-full sm:!h-10 sm:w-56"
                 />
                 <select
                   aria-label={t.grade}
                   value={bookGrade}
                   onChange={(event) => setBookGrade(event.target.value)}
-                  className={cn(selectClass, "!h-10 !w-auto")}
+                  className={cn(selectClass, "!h-11 !w-auto sm:!h-10")}
                 >
                   <option value="">{t.allGrades}</option>
                   {["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"].map((grade) => (
@@ -665,7 +665,7 @@ export default function SchoolPage() {
             ) : books.length === 0 ? (
               <EmptyState icon="book" className="mt-5" title={t.noBooks} description={t.noBooksBody} />
             ) : (
-              <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {books.map((book) => (
                   <article
                     key={book.id}

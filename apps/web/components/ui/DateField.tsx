@@ -236,7 +236,7 @@ function JalaliDateField({
             setParts({ jy: null, jm: null, jd: null });
             onChange("");
           }}
-          className="self-start text-xs font-bold text-text-muted underline-offset-4 transition-colors hover:text-danger hover:underline"
+          className="inline-flex min-h-11 items-center self-start text-xs font-bold text-text-muted underline-offset-4 transition-colors hover:text-danger hover:underline sm:min-h-0"
         >
           {m.profile.dateClear}
         </button>

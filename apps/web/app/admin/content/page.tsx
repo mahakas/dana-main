@@ -853,7 +853,7 @@ export default function AdminContentPage() {
                 setNotice(null);
               }}
               className={cn(
-                "shrink-0 rounded-[11px] border px-3.5 py-2 text-sm transition-all",
+                "inline-flex min-h-12 shrink-0 items-center rounded-[11px] border px-3.5 py-2 text-sm transition-all sm:min-h-0",
                 tab === item.value
                   ? "border-primary/40 bg-gradient-to-br from-primary to-iris font-bold text-white shadow-[0_10px_24px_-14px_rgb(var(--primary)/0.8)]"
                   : "border-transparent text-text-muted hover:bg-surface hover:text-text",
@@ -890,7 +890,7 @@ export default function AdminContentPage() {
                   aria-pressed={examStatus === item.value}
                   onClick={() => setExamStatus(item.value)}
                   className={cn(
-                    "rounded-full border px-3 py-1 text-xs transition-colors",
+                    "inline-flex min-h-11 items-center rounded-full border px-3.5 py-1 text-xs transition-colors sm:min-h-0 sm:px-3",
                     examStatus === item.value
                       ? "border-primary/40 bg-primary-soft font-bold text-text"
                       : "border-border text-text-muted hover:text-text",
@@ -1734,7 +1734,7 @@ export default function AdminContentPage() {
                   aria-pressed={requestStatus === item.value}
                   onClick={() => setRequestStatus(item.value)}
                   className={cn(
-                    "rounded-full border px-3 py-1 text-xs transition-colors",
+                    "inline-flex min-h-11 items-center rounded-full border px-3.5 py-1 text-xs transition-colors sm:min-h-0 sm:px-3",
                     requestStatus === item.value
                       ? "border-primary/40 bg-primary-soft font-bold text-text"
                       : "border-border text-text-muted hover:text-text",

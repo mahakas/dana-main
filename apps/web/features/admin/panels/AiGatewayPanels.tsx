@@ -407,7 +407,7 @@ export function AiGatewayPanel() {
           </div>
         ) : (
           <>
-            <div className="mt-4 grid gap-2 sm:grid-cols-4">
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
               <SummaryTile
                 label={m.admin.aiStatusLabel}
                 value={status?.healthy ? m.admin.aiHealthy : m.admin.aiUnhealthy}

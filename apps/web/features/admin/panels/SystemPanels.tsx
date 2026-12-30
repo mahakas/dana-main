@@ -974,6 +974,7 @@ export function SettingsPanel() {
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   async function load() {
     setLoading(true);
@@ -1152,7 +1153,7 @@ export function SettingsPanel() {
           aria-pressed={onlyChanged}
           onClick={() => setOnlyChanged((value) => !value)}
           className={cn(
-            "rounded-full border px-3 py-1.5 text-xs font-bold transition-colors",
+            "min-h-11 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors sm:min-h-0 sm:px-3",
             onlyChanged
               ? "border-primary/30 bg-primary-soft text-text"
               : "border-border text-text-muted hover:bg-surface-2 hover:text-text",
@@ -1185,12 +1186,24 @@ export function SettingsPanel() {
       <div className="mt-4 flex flex-col gap-3">
         {groups.map(({ group, items: groupItems }) => {
           const groupDirty = groupItems.filter((item) => draft[item.key] !== item.value).length;
+          // هنگام جستجو، فیلتر «تغییرکرده‌ها» یا وجود تغییر ذخیره‌نشده، گروه‌ها باز می‌مانند.
+          const isOpen = Boolean(normalizedSearch) || onlyChanged || groupDirty > 0 || Boolean(openGroups[group]);
           return (
             <Card key={group}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle className="text-sm" as="h3">
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => setOpenGroups((current) => ({ ...current, [group]: !current[group] }))}
+                className="flex min-h-12 w-full flex-wrap items-center justify-between gap-2 text-start sm:min-h-0"
+              >
+                <span className="flex items-center gap-2 text-sm font-extrabold text-text">
+                  <Icon
+                    name="chevron"
+                    size={14}
+                    className={cn("text-text-muted transition-transform", isOpen && "-rotate-90")}
+                  />
                   {m.admin.settingGroups[group as keyof typeof m.admin.settingGroups] ?? group}
-                </CardTitle>
+                </span>
                 <span className="flex items-center gap-1.5">
                   {groupDirty > 0 ? (
                     <Badge tone="warning">
@@ -1199,9 +1212,9 @@ export function SettingsPanel() {
                   ) : null}
                   <Badge tone="neutral">{formatNumber(groupItems.length, locale)}</Badge>
                 </span>
-              </div>
+              </button>
 
-              <div className="mt-2 divide-y divide-border/60">
+              <div className={cn("mt-2 divide-y divide-border/60", !isOpen && "hidden")}>
                 {groupItems.map((item) => {
                   const value = draft[item.key] ?? item.value;
                   const dirty = value !== item.value;
@@ -1240,7 +1253,7 @@ export function SettingsPanel() {
                                 setDraft((current) => ({ ...current, [item.key]: !(current[item.key] ?? item.value) }))
                               }
                               className={cn(
-                                "relative h-6 w-11 rounded-full transition-colors",
+                                "relative h-6 w-11 rounded-full transition-colors after:absolute after:-inset-3 after:content-['']",
                                 value === true ? "bg-primary" : "bg-border",
                               )}
                             >

@@ -238,7 +238,7 @@ function AdminConsole() {
                 type="button"
                 onClick={() => setMenuOpen(true)}
                 aria-label={m.shell.menu}
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] text-text-muted transition-colors hover:bg-surface-2 hover:text-text lg:hidden"
+                className="grid h-12 w-12 shrink-0 place-items-center rounded-[12px] text-text-muted transition-colors hover:bg-surface-2 hover:text-text lg:hidden"
               >
                 <Icon name="menu" size={20} />
               </button>
@@ -249,8 +249,10 @@ function AdminConsole() {
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <LanguageSwitcher />
-            <ThemeToggle />
+            <div className="hidden items-center gap-1.5 sm:flex">
+              <LanguageSwitcher />
+              <ThemeToggle />
+            </div>
             {authStage === "member" ? (
               <>
                 {member ? (
@@ -416,7 +418,7 @@ function AdminConsole() {
                   </div>
                   <Link
                     href="/a"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-semibold text-text-muted transition-colors hover:border-primary/35 hover:text-text"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-semibold text-text-muted transition-colors hover:border-primary/35 hover:text-text sm:min-h-0"
                   >
                     <Icon name="home" size={14} />
                     {m.nav.dashboard}
@@ -435,7 +437,7 @@ function AdminConsole() {
                       scroll={false}
                       aria-current={tab === value ? "page" : undefined}
                       className={cn(
-                        "inline-flex shrink-0 items-center gap-1.5 rounded-[11px] px-3.5 py-2 text-[13px] transition-colors",
+                        "inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-[11px] px-3.5 py-2 text-[13px] transition-colors",
                         tab === value
                           ? "border border-primary/25 bg-primary-soft font-bold text-text"
                           : "border border-transparent text-text-muted hover:bg-surface-2 hover:text-text",
