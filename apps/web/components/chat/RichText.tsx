@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import "katex/dist/katex.min.css";
 import katex from "katex";
 import { cn } from "@/lib/cn";
 import { classifySection, type SectionKind } from "@/lib/chat-sections";

@@ -335,7 +335,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative flex min-h-[58px] flex-col items-center justify-center gap-1 px-1 text-[10px] font-semibold transition-colors",
+                    "relative flex min-h-[52px] flex-col items-center justify-center gap-1 px-1 text-[10px] font-semibold transition-colors",
                     active ? "text-link" : "text-text-muted",
                   )}
                 >
@@ -363,7 +363,7 @@ export function Shell({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-haspopup="dialog"
-              className="flex min-h-[58px] w-full flex-col items-center justify-center gap-1 px-1 text-[10px] font-semibold text-text-muted transition-colors"
+              className="flex min-h-[52px] w-full flex-col items-center justify-center gap-1 px-1 text-[10px] font-semibold text-text-muted transition-colors"
             >
               <span className="grid h-8 w-10 place-items-center rounded-[11px]">
                 <Icon name="menu" size={19} />

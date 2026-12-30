@@ -191,13 +191,13 @@ export function ChatBubble({
         </div>
 
         {isUser ? (
-          <div className="max-w-[min(100%,640px)] rounded-[20px] ltr:rounded-se-[6px] rtl:rounded-ss-[6px] border border-primary/25 bg-gradient-to-br from-primary-soft via-primary-soft/90 to-iris-soft/75 px-4 py-3 text-text shadow-[0_14px_32px_-24px_rgb(var(--primary)/0.6)] sm:px-5">
+          <div className="max-w-[min(100%,640px)] rounded-[20px] ltr:rounded-se-[6px] rtl:rounded-ss-[6px] border border-primary/25 bg-gradient-to-br from-primary-soft via-primary-soft/90 to-iris-soft/75 px-3.5 py-2.5 text-text shadow-[0_14px_32px_-24px_rgb(var(--primary)/0.6)] sm:px-4 sm:py-3">
             <RichText content={content} className="text-[13.5px] leading-7 sm:text-sm" />
           </div>
         ) : (
           <div
             className={cn(
-              "surface-card relative rounded-[20px] ltr:rounded-ss-[6px] rtl:rounded-se-[6px] px-4 py-4 sm:px-5 sm:py-5",
+              "surface-card relative rounded-[20px] ltr:rounded-ss-[6px] rtl:rounded-se-[6px] px-3.5 py-3 sm:px-5 sm:py-5",
               streaming && !content && "py-4 sm:py-4",
             )}
           >

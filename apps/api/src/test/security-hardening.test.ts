@@ -13,6 +13,7 @@ import {
 } from "./helpers.js";
 
 const PHONE = "09999000001";
+const OTP_HASH_123456 = await hashOtp("123456");
 const LINK_CODE_ID = "12121212-1212-4121-8121-121212121212";
 
 describe("TRUST_PROXY", () => {
@@ -142,7 +143,7 @@ describe("هم‌زمانی اتمیک", () => {
               rows: [
                 {
                   id: OTP_ID,
-                  code_hash: hashOtp("123456"),
+                  code_hash: OTP_HASH_123456,
                   attempts: 0,
                   expires_at: new Date(Date.now() + 60_000).toISOString(),
                 },
@@ -231,7 +232,7 @@ describe("هم‌زمانی اتمیک", () => {
                 {
                   id: LINK_CODE_ID,
                   child_user_id: TARGET_USER_ID,
-                  code_hash: hashOtp("123456"),
+                  code_hash: OTP_HASH_123456,
                   attempts: 0,
                   expires_at: "2027-01-01T00:00:00.000Z",
                 },

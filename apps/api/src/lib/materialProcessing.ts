@@ -153,6 +153,7 @@ export async function processMaterial(
     if (!buffer || buffer.byteLength === 0) {
       throw badRequest("فایل آپلودشده یافت نشد؛ دوباره آپلود کنید.");
     }
+    const bufferBytes = buffer.byteLength;
 
     const extracted = await extractUploadText(
       {
@@ -173,7 +174,7 @@ export async function processMaterial(
     const { maxTokens, overlapTokens } = await readChunkTokenSettings(deps.db);
     const chunks = buildChunksFromExtracted(extracted, maxTokens, overlapTokens);
     const embeddings = await buildChunkEmbeddings(deps, material.user_id, chunks);
-    await replaceChunksAndMarkReady(deps, material, extracted, buffer.byteLength, chunks, embeddings);
+    await replaceChunksAndMarkReady(deps, material, extracted, bufferBytes, chunks, embeddings);
 
     const fresh = await loadMaterial(deps.db, materialId);
     if (!fresh) throw new Error("مادهٔ درسی بعد از پردازش پیدا نشد.");

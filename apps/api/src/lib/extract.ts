@@ -48,6 +48,9 @@ export interface UploadSource {
 /** سقف متن استخراج‌شده؛ بیشتر از این یعنی فایل باید به بخش‌های کوچک‌تر تقسیم شود. */
 export const MAX_EXTRACTED_CHARS = 2_000_000;
 
+/** سقف حجم فایل ورودی برای جلوگیری از مصرف حافظهٔ زیاد در پردازش PDF/OCR/Whisper. */
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
 /** بالای این اطمینان (۰ تا ۱۰۰)، خوانش مستقیم پذیرفته می‌شود و چرخش‌های دیگر امتحان نمی‌شوند. */
 const OCR_ACCEPT_CONFIDENCE = 60;
 /** پایین‌تر از این اطمینان، متن تصویر ناخواناست و فایل با پیام روشن رد می‌شود، نه اینکه متن آشغال به‌عنوان ماده آماده شود. */
@@ -312,6 +315,9 @@ export async function extractUploadText(
   source: UploadSource,
   options: ExtractOptions = {},
 ): Promise<ExtractedUpload> {
+  if (source.buffer.byteLength > MAX_UPLOAD_BYTES) {
+    throw badRequest("فایل بزرگ‌تر از حد مجاز است؛ آن را به بخش‌های کوچک‌تر تقسیم کنید.");
+  }
   const ext = extensionOf(source.filename);
   const definition = EXTENSIONS[ext];
   if (!definition) {

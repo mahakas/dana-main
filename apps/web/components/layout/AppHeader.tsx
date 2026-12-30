@@ -65,7 +65,7 @@ export function AppHeader({
         aria-hidden
         className="pointer-events-none absolute inset-y-0 start-0 end-[-100vw] -z-10 bg-bg/80 backdrop-blur-xl"
       />
-      <div className="flex h-16 items-center gap-2 px-3 sm:gap-3 sm:px-6 lg:h-[72px] lg:px-8">
+      <div className="flex h-14 items-center gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:h-[72px] lg:px-8">
         <button
           type="button"
           onClick={onOpenMenu}

@@ -198,7 +198,8 @@ export async function registerTeacherRoutes(app: FastifyInstance, deps: RouteDep
         [classJoinCodeLookup(code, env.JWT_SECRET)],
       );
       if (clash.rows[0]) continue;
-      if (!legacy.rows.some((row) => verifyOtpHash(code, row.join_code_hash))) return code;
+      const legacyMatches = await Promise.all(legacy.rows.map((row) => verifyOtpHash(code, row.join_code_hash)));
+      if (!legacyMatches.some(Boolean)) return code;
     }
     // برخورد تصادفی ۸ بار پشت سر هم عملاً ناممکن است؛ خطای خوانا بهتر از کد تکراری است.
     throw problem({
@@ -278,10 +279,11 @@ export async function registerTeacherRoutes(app: FastifyInstance, deps: RouteDep
     await assertTeacherEnabled();
     requireTeacher(user.role);
     const joinCode = await generateUniqueJoinCode();
+    const joinCodeHash = await hashOtp(joinCode);
     const inserted = await db.query<ClassRow>(
       `INSERT INTO teacher_classes (teacher_user_id, name, join_code_hash, join_code_lookup)
        VALUES ($1, $2, $3, $4) RETURNING *`,
-      [user.id, body.name, hashOtp(joinCode), classJoinCodeLookup(joinCode, env.JWT_SECRET)],
+      [user.id, body.name, joinCodeHash, classJoinCodeLookup(joinCode, env.JWT_SECRET)],
     );
     const row = inserted.rows[0];
     if (!row) {
@@ -351,9 +353,10 @@ export async function registerTeacherRoutes(app: FastifyInstance, deps: RouteDep
     requireTeacher(user.role);
     const klass = await loadOwnedClass(user.id, id);
     const joinCode = await generateUniqueJoinCode();
+    const joinCodeHash = await hashOtp(joinCode);
     await db.query(
       `UPDATE teacher_classes SET join_code_hash = $2, join_code_lookup = $3, updated_at = now() WHERE id = $1`,
-      [klass.id, hashOtp(joinCode), classJoinCodeLookup(joinCode, env.JWT_SECRET)],
+      [klass.id, joinCodeHash, classJoinCodeLookup(joinCode, env.JWT_SECRET)],
     );
     return reply.send({ classId: klass.id, joinCode });
   });
@@ -469,7 +472,10 @@ export async function registerTeacherRoutes(app: FastifyInstance, deps: RouteDep
         `SELECT * FROM teacher_classes WHERE join_code_lookup IS NULL`,
         [],
       );
-      klass = legacyResult.rows.find((row) => verifyOtpHash(body.code, row.join_code_hash));
+      const legacyMatches = await Promise.all(
+        legacyResult.rows.map(async (row) => ({ row, ok: await verifyOtpHash(body.code, row.join_code_hash) })),
+      );
+      klass = legacyMatches.find((m) => m.ok)?.row;
       if (klass) {
         await db.query(
           `UPDATE teacher_classes SET join_code_lookup = $2 WHERE id = $1 AND join_code_lookup IS NULL`,

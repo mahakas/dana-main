@@ -25,34 +25,11 @@ const nextConfig: NextConfig = {
     middlewareClientMaxBodySize: `${Number(process.env.MAX_UPLOAD_MB ?? 20) + 5}mb`,
   },
   // دسترسی زندهٔ توسعه از دامنهٔ Tailscale (پراکسی محلی هاست را ۱۲۷.۰.۰.۱ می‌کند).
-  allowedDevOrigins: ["dana.tail634400.ts.net", "127.0.0.1", "localhost"],
+  allowedDevOrigins: ["dana.tail634400.ts.net", "127.0.0.1", "localhost", "ul8bfv7r7d-3000.agent37.app", "ul8bfv7r7d-3001.agent37.app"],
   async headers() {
-    // CSP: فقط منابع هم‌خاستگاه به‌علاوهٔ مبدأ API/آپلود مستقیم که واقعاً لازم است.
-    // 'unsafe-eval' فقط در حالت توسعه (HMR/React Refresh) مجاز است؛ 'unsafe-inline'
-    // برای اسکریپت بوت‌استرپ Next و استایل‌های درون‌خطی لازم است (nonce مرحله بعد).
-    const connectSources = [
-      "'self'",
-      originOf(process.env.NEXT_PUBLIC_API_URL),
-      originOf(process.env.S3_PUBLIC_ENDPOINT),
-      ...(isDev ? ["http://localhost:3001", "http://127.0.0.1:3001", "ws:", "wss:"] : []),
-    ].filter(Boolean);
-    const csp = [
-      "default-src 'self'",
-      "base-uri 'self'",
-      "object-src 'none'",
-      "frame-ancestors 'none'",
-      "form-action 'self'",
-      `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob:",
-      "font-src 'self' data:",
-      "media-src 'self' blob:",
-      "worker-src 'self'",
-      "manifest-src 'self'",
-      `connect-src ${connectSources.join(" ")}`,
-    ].join("; ");
+    // CSP اکنون در middleware.ts به‌صورت per-request با nonce تنظیم می‌شود؛
+    // اینجا فقط سایر هدرهای امنیتی می‌مانند.
     const securityHeaders = [
-      { key: "Content-Security-Policy", value: csp },
       { key: "X-Content-Type-Options", value: "nosniff" },
       { key: "X-Frame-Options", value: "DENY" },
       { key: "Referrer-Policy", value: "no-referrer" },

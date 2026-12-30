@@ -61,6 +61,17 @@ export function extractDoneText(data: string): string | null {
   return null;
 }
 
+/** شناسهٔ پیام ذخیره‌شده در رویداد done؛ برای ثبت بازخورد روی همان ردیف سرور. */
+export function parseDoneMessageId(data: string): string | null {
+  if (!data) return null;
+  try {
+    const parsed = JSON.parse(data) as Record<string, unknown>;
+    return typeof parsed.messageId === "string" && parsed.messageId ? parsed.messageId : null;
+  } catch {
+    return null;
+  }
+}
+
 /** منابع رویداد done سرور؛ شکل نامعتبر نیمی‌حذف می‌شود تا نمایش هرگز نشکند. */
 export function parseDoneSources(data: string): ChatSource[] | undefined {
   try {

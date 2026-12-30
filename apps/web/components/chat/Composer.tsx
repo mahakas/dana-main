@@ -250,7 +250,7 @@ export function Composer({
             disabled={disabled}
             placeholder={placeholderText}
             aria-label={placeholderText}
-            className="block max-h-44 min-h-11 min-w-0 flex-1 resize-none rounded-[15px] bg-transparent px-3 py-1.5 text-sm leading-7 text-text outline-none placeholder:text-text-muted/70 disabled:cursor-not-allowed"
+            className="block max-h-44 min-h-10 min-w-0 flex-1 resize-none rounded-[15px] bg-transparent px-3 py-1 text-sm leading-7 text-text outline-none sm:min-h-11 sm:py-1.5 placeholder:text-text-muted/70 disabled:cursor-not-allowed"
           />
 
           {streaming ? (
@@ -277,7 +277,7 @@ export function Composer({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-2.5 py-1.5 sm:px-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-2 py-1 sm:px-3 sm:py-1.5">
           <div
             className="flex items-center gap-0.5 rounded-full border border-border/70 bg-surface-2/50 p-0.5"
             role="group"
@@ -391,7 +391,7 @@ export function Composer({
       ) : null}
 
       {hint ? (
-        <p className="flex items-center justify-center gap-1.5 text-center text-[10.5px] leading-5 text-text-muted">
+        <p className="hidden items-center justify-center gap-1.5 text-center text-[10.5px] leading-5 text-text-muted sm:flex">
           <Icon name="info" size={12} className="shrink-0" />
           {hint}
         </p>

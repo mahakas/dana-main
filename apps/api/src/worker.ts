@@ -37,7 +37,7 @@ const worker = new Worker(
   async (job) => {
     await processMaterialJob({ db, env, providers, storage }, { name: job.name, data: job.data });
   },
-  { connection, concurrency: 2 },
+  { connection, concurrency: 1 },
 );
 
 worker.on("completed", (job) => {

@@ -1,18 +1,27 @@
-import { createHash, createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+import { createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
+
+/** نسخهٔ async scrypt (promisified) تا event loop بلاک نشود. */
+const scryptAsync = promisify(scrypt) as (
+  password: string | Buffer,
+  salt: string | Buffer,
+  keylen: number,
+  options?: { cost?: number; blockSize?: number; parallelization?: number; maxmem?: number },
+) => Promise<Buffer>;
 
 /** OTP هرگز خام ذخیره نمی‌شود؛ scrypt با نمک تصادفی. */
-export function hashOtp(code: string): string {
+export async function hashOtp(code: string): Promise<string> {
   const salt = randomBytes(16).toString("hex");
-  const hash = scryptSync(code, salt, 32).toString("hex");
+  const hash = (await scryptAsync(code, salt, 32)).toString("hex");
   return `scrypt$${salt}$${hash}`;
 }
 
-export function verifyOtpHash(code: string, stored: string): boolean {
+export async function verifyOtpHash(code: string, stored: string): Promise<boolean> {
   const [scheme, salt, hash] = stored.split("$");
   if (scheme !== "scrypt" || !salt || !hash) return false;
   const expected = Buffer.from(hash, "hex");
   if (expected.length === 0) return false;
-  const actual = scryptSync(code, salt, expected.length);
+  const actual = await scryptAsync(code, salt, expected.length);
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 

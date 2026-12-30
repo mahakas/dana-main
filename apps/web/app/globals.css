@@ -225,11 +225,11 @@
   }
 
   .bottom-nav-offset {
-    padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(3.25rem + env(safe-area-inset-bottom, 0px));
   }
 
   .chat-shell {
-    height: calc(100dvh - 4rem - 5.25rem - env(safe-area-inset-bottom, 0px));
+    height: calc(100dvh - 3.5rem - 3.25rem - env(safe-area-inset-bottom, 0px));
   }
 
   @media (min-width: 1024px) {

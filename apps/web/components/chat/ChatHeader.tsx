@@ -43,14 +43,14 @@ export function ChatHeader({
 
   return (
     <header className="relative z-20 shrink-0 border-b border-border/70 bg-surface/75 backdrop-blur-xl">
-      <div className="flex h-[68px] items-center gap-2 px-3 sm:h-[76px] sm:gap-3 sm:px-5">
+      <div className="flex h-[54px] items-center gap-2 px-3 sm:h-[76px] sm:gap-3 sm:px-5">
         <button
           type="button"
           onClick={onOpenThreads}
           aria-label={m.chat.showThreads}
           aria-haspopup="dialog"
           aria-expanded={threadsOpen}
-          className="relative grid h-10 w-10 shrink-0 place-items-center rounded-[12px] border border-border bg-surface text-text-muted transition-colors hover:border-primary/40 hover:text-text md:hidden"
+          className="relative grid h-9 w-9 shrink-0 place-items-center rounded-[12px] border border-border bg-surface text-text-muted transition-colors hover:border-primary/40 hover:text-text md:hidden"
         >
           <Icon name="chat" size={17} />
           {threadCount > 0 ? (
@@ -60,8 +60,8 @@ export function ChatHeader({
           ) : null}
         </button>
 
-        <span aria-hidden className="relative shrink-0">
-          <RobotAvatar size="md" className="h-12 w-12 sm:h-14 sm:w-14" />
+        <span aria-hidden className="relative h-9 w-9 shrink-0 sm:h-14 sm:w-14">
+          <RobotAvatar size="md" className="!h-full !w-full" />
           <span
             className={cn(
               "absolute -bottom-0.5 -end-0.5 h-3 w-3 rounded-full border-2 border-surface",
@@ -131,7 +131,7 @@ export function ChatHeader({
           disabled={creatingThread}
           aria-label={m.chat.newThread}
           title={m.chat.newThread}
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center gap-1.5 rounded-[13px] border border-primary/25 bg-primary-soft text-[11px] font-bold text-link transition-colors hover:border-primary/45 hover:bg-primary-soft/80 disabled:cursor-not-allowed disabled:opacity-50 md:hidden"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-[13px] border border-primary/25 bg-primary-soft text-[11px] font-bold text-link transition-colors hover:border-primary/45 hover:bg-primary-soft/80 disabled:cursor-not-allowed disabled:opacity-50 md:hidden"
         >
           {creatingThread ? (
             <span

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { computeStreak, loadGamification, tehranDayKey, tehranYearNow } from "../lib/gamification.js";
 import { hashOtp } from "../lib/otp.js";
+const OTP_HASH_123456 = await hashOtp("123456");
+const OTP_HASH_ABC234 = await hashOtp("ABC234");
 import {
   TARGET_USER_ID,
   USER_ID,
@@ -299,7 +301,7 @@ describe("لینک والد و داشبورد", () => {
   const codeRow = {
     id: LINK_CODE_ID,
     child_user_id: TARGET_USER_ID,
-    code_hash: hashOtp("123456"),
+    code_hash: OTP_HASH_123456,
     attempts: 0,
     expires_at: "2027-01-01T00:00:00.000Z",
   };
@@ -794,7 +796,7 @@ describe("نقش معلم و کلاس", () => {
       id: CLASS_ID,
       teacher_user_id: TEACHER_ID,
       name: "ریاضی نهم",
-      join_code_hash: hashOtp("ABC234"),
+      join_code_hash: OTP_HASH_ABC234,
       created_at: ISO_NOW,
     };
     const joinDb = fakeDb(
@@ -881,7 +883,7 @@ describe("نقش معلم و کلاس", () => {
       id: CLASS_ID,
       teacher_user_id: TEACHER_ID,
       name: "ریاضی نهم",
-      join_code_hash: hashOtp("ABC234"),
+      join_code_hash: OTP_HASH_ABC234,
       created_at: ISO_NOW,
     };
     const ownedHandler: FakeHandler = (sql) =>

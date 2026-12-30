@@ -7,6 +7,7 @@ import {
   type GamificationStatus,
 } from "../lib/gamification.js";
 import { classJoinCodeLookup, hashOtp } from "../lib/otp.js";
+const OTP_HASH_ABC234 = await hashOtp("ABC234");
 import { buildProgressReportLines, buildReportHtml } from "../lib/report.js";
 import { RUNTIME_SETTINGS } from "../lib/settings.js";
 import type { Mailer } from "../lib/mailer.js";
@@ -607,7 +608,7 @@ describe("عضویت کلاس با جست‌وجوی ایندکس‌دار و ط
     id: CLASS_ID,
     teacher_user_id: TEACHER_ID,
     name: "ریاضی نهم",
-    join_code_hash: hashOtp("ABC234"),
+    join_code_hash: OTP_HASH_ABC234,
     join_code_lookup: "lookup-hash",
     created_at: ISO_NOW,
   };

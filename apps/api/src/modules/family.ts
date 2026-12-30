@@ -202,10 +202,11 @@ export async function registerFamilyRoutes(app: FastifyInstance, deps: RouteDeps
       `UPDATE family_link_codes SET consumed_at = now() WHERE child_user_id = $1 AND consumed_at IS NULL`,
       [user.id],
     );
+    const codeHash = await hashOtp(code);
     const inserted = await db.query<{ id: string; expires_at: string | Date }>(
       `INSERT INTO family_link_codes (child_user_id, code_hash, expires_at)
        VALUES ($1, $2, $3) RETURNING id, expires_at`,
-      [user.id, hashOtp(code), expiresAt.toISOString()],
+      [user.id, codeHash, expiresAt.toISOString()],
     );
     const row = inserted.rows[0];
     if (!row) {
@@ -249,7 +250,7 @@ export async function registerFamilyRoutes(app: FastifyInstance, deps: RouteDeps
       ]);
       throw conflict("تعداد تلاش برای این کد تمام شده است؛ از فرزندتان کد تازه بخواهید.");
     }
-    if (!verifyOtpHash(body.code, linkCode.code_hash)) {
+    if (!(await verifyOtpHash(body.code, linkCode.code_hash))) {
       // افزایش اتمیک و سقف‌دار تلاش تا درخواست‌های هم‌زمان از سقف عبور نکنند.
       const incremented = await db.query<{ attempts: number }>(
         `UPDATE family_link_codes SET attempts = attempts + 1

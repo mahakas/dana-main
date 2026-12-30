@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import "@fontsource-variable/vazirmatn";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
-import "katex/dist/katex.min.css";
 import "./globals.css";
 import { ToastProvider } from "@/components/ui/Toast";
 import { MotionProvider } from "@/components/motion/MotionProvider";
@@ -11,6 +10,7 @@ import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
 import { LocaleProvider } from "@/lib/locale-context";
 import { localeDir } from "@/lib/i18n";
 import { getServerLocale } from "@/lib/locale-server";
+import { headers } from "next/headers";
 
 const themeScript = `(function(){try{var t=localStorage.getItem("dana.theme");if(t==="light"||t==="dark"){document.documentElement.dataset.theme=t}}catch(e){}})();`;
 
@@ -62,13 +62,14 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const { locale, enabledLocales, messages } = await getServerLocale();
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang={locale} dir={localeDir(locale)} data-theme="dark" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-        <script dangerouslySetInnerHTML={{ __html: installPromptScript }} />
-        <script dangerouslySetInnerHTML={{ __html: a11yScript }} />
-        <script dangerouslySetInnerHTML={{ __html: a11yScript }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: installPromptScript }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: a11yScript }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: a11yScript }} />
       </head>
       <body className="min-h-dvh bg-bg text-text">
         <ServiceWorkerRegister />

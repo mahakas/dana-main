@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { hashPassword } from "../lib/password.js";
+import { hashOtp } from "../lib/otp.js";
 import { OTP_ID, USER_ID, fakeDb, makeTestApp, userRow } from "./helpers.js";
 
 const EMAIL = "sara@example.com";
 const PASSWORD = "correct horse battery";
+const PASSWORD_HASH = await hashPassword(PASSWORD);
+const OTP_HASH = await hashOtp("123456");
 const SESSION_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
 const usersHandler = (sql: string) =>
@@ -70,7 +73,7 @@ describe("auth: ورود با ایمیل و رمز و روش‌های ورود",
               rows: [
                 userRow({
                   email: EMAIL,
-                  password_hash: hashPassword(PASSWORD),
+                  password_hash: PASSWORD_HASH,
                   password_failed_attempts: 0,
                   password_locked_until: null,
                 }),
@@ -103,7 +106,7 @@ describe("auth: ورود با ایمیل و رمز و روش‌های ورود",
               rows: [
                 userRow({
                   email: EMAIL,
-                  password_hash: hashPassword(PASSWORD),
+                  password_hash: PASSWORD_HASH,
                   password_failed_attempts: 0,
                   password_locked_until: null,
                 }),
@@ -134,7 +137,7 @@ describe("auth: ورود با ایمیل و رمز و روش‌های ورود",
               rows: [
                 userRow({
                   email: EMAIL,
-                  password_hash: hashPassword(PASSWORD),
+                  password_hash: PASSWORD_HASH,
                   password_locked_until: new Date(Date.now() + 10 * 60_000).toISOString(),
                 }),
               ],
@@ -188,7 +191,7 @@ describe("auth: ورود با ایمیل و رمز و روش‌های ورود",
               rows: [
                 {
                   id: OTP_ID,
-                  code_hash: hashOtp("123456"),
+                  code_hash: OTP_HASH,
                   attempts: 0,
                   expires_at: new Date(Date.now() + 60_000).toISOString(),
                 },

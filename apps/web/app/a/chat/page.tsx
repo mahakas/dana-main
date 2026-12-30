@@ -15,6 +15,7 @@ import { WelcomePanel } from "@/components/chat/WelcomePanel";
 import { ApiError, apiFetch, apiStream, apiUploadForm, uploadMaterialFile, type UploadProgress } from "@/lib/api";
 import {
   extractDoneText,
+  parseDoneMessageId,
   parseDoneSources,
   parseEventMessage,
   parseUsage,
@@ -379,6 +380,7 @@ export default function ChatPage() {
     assistantPartial = false,
     assistantSources?: ChatSource[],
     userMaterials?: { id: string; title: string }[],
+    assistantId?: string | null,
   ) {
     if (activeThreadRef.current !== threadId) return;
     const now = new Date().toISOString();
@@ -394,7 +396,7 @@ export default function ChatPage() {
       ...(assistantContent
         ? [
             {
-              id: `local-ai-${now}`,
+              id: assistantId ?? `local-ai-${now}`,
               role: "assistant" as const,
               content: assistantContent,
               createdAt: now,
@@ -451,6 +453,7 @@ export default function ChatPage() {
     let full = "";
     let failed = false;
     let doneSources: ChatSource[] | undefined;
+    let doneMessageId: string | null = null;
 
     try {
       const response = await apiStream(
@@ -472,6 +475,7 @@ export default function ChatPage() {
           throw new Error(parseEventMessage(event.data) ?? m.chat.errorStream);
         } else if (event.event === "done") {
           doneSources = parseDoneSources(event.data);
+          doneMessageId = parseDoneMessageId(event.data);
           if (!full) {
             const doneText = extractDoneText(event.data);
             if (doneText) {
@@ -515,6 +519,7 @@ export default function ChatPage() {
           stopRequestedRef.current,
           doneSources,
           attachment ? [attachment] : undefined,
+          doneMessageId,
         );
         setPendingUser(null);
         setPendingUserMaterials(null);
@@ -573,7 +578,7 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="chat-shell flex min-w-0 gap-3 overflow-hidden p-2 sm:p-3">
+    <div className="chat-shell flex min-w-0 gap-3 overflow-hidden p-1.5 sm:p-3">
       <aside className="hidden w-[240px] min-w-0 shrink-0 overflow-hidden rounded-[22px] border border-border/70 bg-surface/35 shadow-card backdrop-blur-xl md:flex xl:w-[260px]">
         <ThreadsPanel {...panelProps} />
       </aside>
@@ -631,12 +636,12 @@ export default function ChatPage() {
           <div
             ref={scrollRef}
             onScroll={handleScroll}
-            className="h-full overflow-y-auto px-3 py-5 sm:px-6 sm:py-7"
+            className="h-full overflow-y-auto px-3 py-3 sm:px-6 sm:py-7"
             role="log"
             aria-live="polite"
             aria-busy={streaming}
           >
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 sm:gap-6">
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 sm:gap-6">
               {messagesLoading ? (
                 <div className="space-y-6" role="status" aria-label={m.common.loading}>
                   <div className="flex items-start gap-3">

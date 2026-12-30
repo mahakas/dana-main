@@ -136,11 +136,12 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: RouteDeps):
 
     let row: UserRow | undefined;
     try {
+      const passwordHash = await hashPassword(body.password);
       const inserted = await db.query<UserRow>(
         `INSERT INTO users (email, password_hash, name, email_verified_at)
          VALUES ($1, $2, $3, now())
          RETURNING *`,
-        [body.email, hashPassword(body.password), body.name],
+        [body.email, passwordHash, body.name],
       );
       row = inserted.rows[0];
     } catch (error) {
@@ -168,7 +169,7 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: RouteDeps):
     const user = found.rows[0];
     if (!user || !user.password_hash) {
       // زمان پاسخ برای ایمیل ناموجود شبیه ایمیل موجود باشد تا ایمیل‌ها شمارش نشوند.
-      burnPasswordTime(body.password);
+      await burnPasswordTime(body.password);
       throw unauthorized("ایمیل یا رمز عبور درست نیست.");
     }
     if (user.password_locked_until && new Date(user.password_locked_until).getTime() > Date.now()) {
@@ -177,7 +178,7 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: RouteDeps):
         `به دلیل تلاش‌های ناموفق زیاد، ورود این حساب موقتاً قفل است؛ ${PASSWORD_LOCK_MINUTES} دقیقه بعد دوباره تلاش کنید.`,
       );
     }
-    if (!verifyPassword(body.password, user.password_hash)) {
+    if (!(await verifyPassword(body.password, user.password_hash))) {
       // افزایش اتمیک تلاش و قفل موقت پس از رسیدن به سقف.
       await db.query(
         `UPDATE users SET
@@ -265,11 +266,12 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: RouteDeps):
       });
     }
     const code = isProduction ? generateOtp() : env.OTP_DEV_CODE;
+    const codeHash = await hashOtp(code);
     const inserted = await db.query<{ id: string }>(
       `INSERT INTO otp_codes (target, code_hash, purpose, ip, expires_at)
        VALUES ($1, $2, 'login', $3, now() + make_interval(secs => $4))
        RETURNING id`,
-      [body.phone, hashOtp(code), request.ip, otpTtlSeconds],
+      [body.phone, codeHash, request.ip, otpTtlSeconds],
     );
 
     if (!isProduction) {
@@ -315,7 +317,7 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: RouteDeps):
       await db.query(`UPDATE otp_codes SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL`, [otp.id]);
       throw unauthorized("تعداد تلاش‌های ناموفق زیاد است؛ کد جدید بگیرید.");
     }
-    if (!verifyOtpHash(body.code, otp.code_hash)) {
+    if (!(await verifyOtpHash(body.code, otp.code_hash))) {
       // افزایش اتمیک و سقف‌دار تلاش: درخواست‌های هم‌زمان نمی‌توانند از سقف عبور کنند.
       const incremented = await db.query<{ attempts: number }>(
         `UPDATE otp_codes SET attempts = attempts + 1

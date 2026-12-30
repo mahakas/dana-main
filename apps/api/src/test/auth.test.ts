@@ -3,6 +3,7 @@ import { hashOtp } from "../lib/otp.js";
 import { OTP_ID, USER_ID, fakeDb, makeTestApp, userRow } from "./helpers.js";
 
 const PHONE = "09999000001";
+const OTP_HASH = await hashOtp("123456");
 const SESSION_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
 describe("auth: توکن و OTP", () => {
@@ -152,7 +153,7 @@ describe("auth: توکن و OTP", () => {
               rows: [
                 {
                   id: OTP_ID,
-                  code_hash: hashOtp("123456"),
+                  code_hash: OTP_HASH,
                   attempts: 3,
                   expires_at: new Date(Date.now() + 60_000).toISOString(),
                 },
@@ -181,7 +182,7 @@ describe("auth: توکن و OTP", () => {
               rows: [
                 {
                   id: OTP_ID,
-                  code_hash: hashOtp("123456"),
+                  code_hash: OTP_HASH,
                   attempts: 0,
                   expires_at: new Date(Date.now() + 60_000).toISOString(),
                 },
@@ -210,7 +211,7 @@ describe("auth: توکن و OTP", () => {
               rows: [
                 {
                   id: OTP_ID,
-                  code_hash: hashOtp("123456"),
+                  code_hash: OTP_HASH,
                   attempts: 0,
                   expires_at: new Date(Date.now() + 60_000).toISOString(),
                 },
@@ -252,7 +253,7 @@ describe("auth: توکن و OTP", () => {
               rows: [
                 {
                   id: OTP_ID,
-                  code_hash: hashOtp("123456"),
+                  code_hash: OTP_HASH,
                   attempts: 0,
                   expires_at: new Date(Date.now() + 60_000).toISOString(),
                 },
@@ -312,7 +313,7 @@ describe("auth: توکن و OTP", () => {
               rows: [
                 {
                   id: OTP_ID,
-                  code_hash: hashOtp("123456"),
+                  code_hash: OTP_HASH,
                   attempts: 5,
                   expires_at: new Date(Date.now() + 60_000).toISOString(),
                 },

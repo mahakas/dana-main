@@ -653,7 +653,7 @@ export default function SchoolChatPage() {
   }
 
   return (
-    <div className="chat-shell flex min-w-0 gap-3 overflow-hidden p-2 sm:p-3">
+    <div className="chat-shell flex min-w-0 gap-3 overflow-hidden p-1.5 sm:p-3">
       <aside className="hidden w-[240px] min-w-0 shrink-0 overflow-hidden rounded-[22px] border border-border/70 bg-surface/35 shadow-card backdrop-blur-xl md:flex xl:w-[260px]">
         <ThreadsPanel {...panelProps} />
       </aside>
@@ -707,19 +707,19 @@ export default function SchoolChatPage() {
             onNewThread={() => void createThread()}
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-2.5 sm:px-5">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <div className="flex flex-nowrap items-center justify-between gap-2 border-b border-border/70 px-4 py-1.5 sm:flex-wrap sm:px-5 sm:py-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto whitespace-nowrap sm:flex-initial sm:flex-wrap sm:overflow-visible sm:whitespace-normal">
               <Badge tone="primary">{t.chatTitle}</Badge>
               {thread ? (
                 <>
                   <Badge>{thread.bookTitle ?? "—"}</Badge>
                   {thread.chapterTitle ? <Badge>{thread.chapterTitle}</Badge> : null}
                   {thread.lessonTitle ? <Badge>{thread.lessonTitle}</Badge> : null}
-                  <Badge>{t.adminEdition} {thread.edition ?? "—"}</Badge>
+                  <Badge className="hidden sm:inline-flex">{t.adminEdition} {thread.edition ?? "—"}</Badge>
                 </>
               ) : null}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2 sm:flex-wrap sm:shrink">
               {thread?.bookId ? (
                 <Link href={`/a/school/books/${thread.bookId}`} className={buttonClasses({ variant: "ghost", size: "sm" })}>
                   {t.chatBack}
@@ -748,12 +748,12 @@ export default function SchoolChatPage() {
             <div
               ref={scrollRef}
               onScroll={handleScroll}
-              className="h-full overflow-y-auto px-3 py-5 sm:px-6 sm:py-7"
+              className="h-full overflow-y-auto px-3 py-3 sm:px-6 sm:py-7"
               role="log"
               aria-live="polite"
               aria-busy={streaming}
             >
-              <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 sm:gap-6">
+              <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 sm:gap-6">
                 {messagesLoading ? (
                   <div className="space-y-6" role="status" aria-label={m.common.loading}>
                     <div className="flex items-start gap-3">
