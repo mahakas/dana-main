@@ -25,15 +25,18 @@ export function ChatActionButton({
   onClick: () => void;
   disabled?: boolean;
 }) {
+  const label = typeof children === "string" ? children : undefined;
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="inline-flex h-12 items-center gap-1.5 rounded-full border border-border/80 bg-surface px-3 text-[11px] font-semibold text-text-muted transition-all hover:border-primary/35 hover:bg-primary-soft hover:text-link active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:h-8"
+      aria-label={label}
+      title={label}
+      className="inline-flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-border/80 bg-surface text-[11px] font-semibold text-text-muted transition-all hover:border-primary/35 hover:bg-primary-soft hover:text-link active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:h-8 sm:w-auto sm:px-3"
     >
-      <Icon name={icon} size={13} />
-      {children}
+      <Icon name={icon} size={15} />
+      <span className="sr-only sm:not-sr-only">{children}</span>
     </button>
   );
 }

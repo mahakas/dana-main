@@ -55,7 +55,7 @@ export function MessageFeedback({
 
   const buttonClass = (active: boolean, tone: "up" | "down") =>
     cn(
-      "inline-flex h-12 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:h-8",
+      "inline-flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border text-[11px] font-semibold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:h-8 sm:w-auto sm:px-3",
       active
         ? tone === "up"
           ? "border-success/45 bg-success/10 text-success"
@@ -69,22 +69,26 @@ export function MessageFeedback({
         <button
           type="button"
           aria-pressed={rating === 1}
+          aria-label={m.chat.feedbackHelpful}
+          title={m.chat.feedbackHelpful}
           disabled={disabled || busy}
           onClick={() => void save(1, comment)}
           className={buttonClass(rating === 1, "up")}
         >
-          <Icon name="award" size={13} />
-          {m.chat.feedbackHelpful}
+          <Icon name="award" size={15} />
+          <span className="sr-only sm:not-sr-only">{m.chat.feedbackHelpful}</span>
         </button>
         <button
           type="button"
           aria-pressed={rating === -1}
+          aria-label={m.chat.feedbackNotHelpful}
+          title={m.chat.feedbackNotHelpful}
           disabled={disabled || busy}
           onClick={() => void save(-1, comment)}
           className={buttonClass(rating === -1, "down")}
         >
-          <Icon name="alert" size={13} />
-          {m.chat.feedbackNotHelpful}
+          <Icon name="alert" size={15} />
+          <span className="sr-only sm:not-sr-only">{m.chat.feedbackNotHelpful}</span>
         </button>
         {rating !== null ? (
           <span aria-live="polite" className="text-[11px] text-text-muted">
